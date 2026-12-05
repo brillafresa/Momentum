@@ -1,6 +1,6 @@
 # app.py
 # -*- coding: utf-8 -*-
-# KRW Momentum Radar - v5.1.2
+# KRW Momentum Radar - v5.1.3
 # 
 # 주요 기능:
 # - FMS(Fast Momentum Score) 기반 모멘텀 분석 (v5.0 alive_pullback nonlinear)
@@ -45,6 +45,7 @@ from adapters.ui_data_bundle import (
     build_detail_view_atom,
     build_fms_action_series,
     clear_ui_session_caches,
+    format_detail_view_caption,
     momentum_table_column_order,
     reconcile_detail_selection,
     rolling_close_median,
@@ -118,7 +119,7 @@ def classify(sym):
 # ------------------------------
 # 페이지/스타일
 # ------------------------------
-st.set_page_config(page_title="KRW Momentum Radar v5.1.2", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v5.1.3", page_icon="⚡", layout="wide")
 st.markdown("""
 <style>
 .block-container {padding-top: 0.8rem;}
@@ -908,7 +909,7 @@ with st.spinner("종목명(풀네임) 로딩 중…(최초 1회만 다소 지연
     NAME_MAP = fetch_long_names(list(prices_krw.columns))
 
 
-st.title("⚡ KRW Momentum Radar v5.1.2")
+st.title("⚡ KRW Momentum Radar v5.1.3")
 
 
 
@@ -1091,7 +1092,7 @@ else:
             "캐시를 초기화한 뒤 다시 시도해 주세요."
         )
     else:
-        st.caption(f"**{atom.symbol}** · {atom.display_name}")
+        st.caption(format_detail_view_caption(atom))
         s_full = atom.series_krw.dropna()
         win_map = {"1M": 21, "3M": 63, "6M": 126, "1Y": 252, "2Y": 504}
         win = win_map.get(period, 126)

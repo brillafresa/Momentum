@@ -282,6 +282,38 @@ class DetailViewAtom:
         return True
 
 
+def format_detail_view_caption(atom: DetailViewAtom) -> str:
+    """Caption above the detail chart: symbol · name · FMS · 적립/편출.
+
+    Uses the atom's bound ``fms_row`` when present so the label cannot drift
+    from the selected symbol. Missing/non-finite FMS omits the score and shows
+    ``-`` for the action.
+    """
+    parts: List[str] = [f"**{atom.symbol}**", str(atom.display_name)]
+    row = atom.fms_row
+    if row is None or "FMS" not in row.index:
+        parts.append(f"{MOMENTUM_ACTION_COL} {FMS_ACTION_MISSING}")
+        return " · ".join(parts)
+
+    fms = row["FMS"]
+    tradeable: Any = True
+    if "Tradeable" in row.index:
+        tradeable = row["Tradeable"]
+    elif "Filter_Status" in row.index:
+        tradeable = str(row["Filter_Status"]) == "정상"
+    action = classify_fms_action(fms, tradeable)
+    try:
+        fms_f = float(fms)
+        if np.isfinite(fms_f):
+            parts.append(f"FMS {fms_f:.2f}")
+        else:
+            parts.append("FMS -")
+    except (TypeError, ValueError):
+        parts.append("FMS -")
+    parts.append(f"{MOMENTUM_ACTION_COL} {action}")
+    return " · ".join(parts)
+
+
 def build_detail_view_atom(
     symbol: str,
     prices_krw: pd.DataFrame,

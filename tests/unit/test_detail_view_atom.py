@@ -17,7 +17,11 @@ import pandas as pd
 
 from adapters.ui_data_bundle import (
     DetailViewAtom,
+    FMS_ACTION_300K,
+    FMS_ACTION_HOLD,
+    MOMENTUM_ACTION_COL,
     build_detail_view_atom,
+    format_detail_view_caption,
     reconcile_detail_selection,
 )
 
@@ -36,7 +40,8 @@ def _prices():
 def _mom():
     return pd.DataFrame(
         {
-            "FMS": [1.0, 2.0],
+            "FMS": [7.5, 8.0],
+            "Tradeable": [True, False],
             "R_1M": [0.1, -0.1],
             "AboveEMA50": [1.0, 0.0],
             "R_3M": [0.2, 0.0],
@@ -65,6 +70,35 @@ def test_build_atom_binds_symbol_series_and_name():
     assert atom.fms_row is not None
     assert atom.fms_row.name == "AAA"
     assert atom.period_key == "3M"
+
+
+def test_format_detail_view_caption_includes_fms_and_action():
+    prices = _prices()
+    atom = build_detail_view_atom(
+        "AAA",
+        prices,
+        name_map={"AAA": "Alpha Co"},
+        mom=_mom(),
+        period_key="3M",
+    )
+    assert atom is not None
+    caption = format_detail_view_caption(atom)
+    assert "**AAA**" in caption
+    assert "Alpha Co" in caption
+    assert "FMS 7.50" in caption
+    assert f"{MOMENTUM_ACTION_COL} {FMS_ACTION_300K}" in caption
+
+    atom_dq = build_detail_view_atom(
+        "BBB",
+        prices,
+        name_map={"BBB": "Beta Co"},
+        mom=_mom(),
+        period_key="3M",
+    )
+    assert atom_dq is not None
+    cap_dq = format_detail_view_caption(atom_dq)
+    assert "FMS 8.00" in cap_dq
+    assert f"{MOMENTUM_ACTION_COL} {FMS_ACTION_HOLD}" in cap_dq
 
 
 def test_build_atom_missing_symbol_returns_none():

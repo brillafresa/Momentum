@@ -5,6 +5,17 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [5.1.3] - 2026-12-05
+
+### 추가
+
+- **세부 보기 캡션**: 종목코드·종목명 옆에 `FMS`와 `적립/편출` 상태 표시
+  (`format_detail_view_caption`, atom의 `fms_row` 기준).
+
+### 검증 하네스
+
+- `test_detail_view_atom.test_format_detail_view_caption_includes_fms_and_action`
+
 ## [5.1.2] - 2026-12-05
 
 ### 수정

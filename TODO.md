@@ -1,13 +1,18 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-05** (KST) · 제품 버전 **v5.1.2**
+> 최종 갱신: **2026-12-05** (KST) · 제품 버전 **v5.1.3**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-05 — 세부보기 캡션에 FMS·적립/편출 (v5.1.3)
+
+- [x] `format_detail_view_caption` + app caption
+- [x] pytest: `test_format_detail_view_caption_includes_fms_and_action`
 
 ### 2026-12-05 — 세부보기 스케일 Tradeable 제외 버그 (v5.1.2)
 
@@ -273,9 +278,10 @@
 
 ## 지금 당장 (Next — 우선순위 순)
 
-> **2026-12-05**: v5.1.2 세부보기 스케일 수정. FMS alive_pullback 수식 불변.  
+> **2026-12-05**: v5.1.3 세부보기 캡션 FMS·적립/편출. FMS alive_pullback 수식 불변.  
 > 다음 기본 축은 사용자 명시 UI pain, 또는 중기 엔트리포인트/adapters 잔여 정리.
 
+- [x] **2026-12-05 세부보기 캡션**: 종목코드·명 + FMS + 적립/편출
 - [x] **2026-12-05 세부보기 스케일**: Tradeable=False도 유한 FMS면 y-range 포함
 - [x] **2026-12-05 적립/편출 컬럼**: FMS 직후 액션 라벨 (config 컷)
 - [x] **2026-12-05 FMS/Tradeable 분리**: `-999` 폐기 · `Tradeable` · 스캔 tradeable_only

@@ -4,7 +4,7 @@
 > 이 프로젝트의 모든 코드 수정·기능 추가·버그 수정은 본 문서의 원칙을 따른다.  
 > 문서와 코드가 상충하면 우선순위는 **1) 실제 동작 소스코드 → 2) `.cursorrules` → 3) 본 문서 및 `docs/*.md`**.
 
-최종 갱신: 2026-12-05 (KST) · 제품 버전 v5.1.2
+최종 갱신: 2026-12-05 (KST) · 제품 버전 v5.1.3
 
 ---
 
@@ -15,7 +15,7 @@
 | 자산 | 역할 | 검증 방법 |
 |------|------|-----------|
 | `adapters/ui_data_bundle.py` (`fingerprint_price_panel` / `DetailViewAtom` / `reconcile_detail_selection`) | 세부보기 심볼↔시계열 원자 결합 · 세션 번들 지문 | `test_ui_panel_fingerprint.py` / `test_detail_view_atom.py` |
-| `adapters/ui_data_bundle.py` (`classify_fms_action` / `build_fms_action_series` / `momentum_table_column_order` / `symbols_for_detail_chart_scale`) | 적립/편출 라벨 · 컬럼 순서 · 세부보기 스케일(유한 FMS) | `test_momentum_table_action.py` |
+| `adapters/ui_data_bundle.py` (`classify_fms_action` / `build_fms_action_series` / `momentum_table_column_order` / `symbols_for_detail_chart_scale` / `format_detail_view_caption`) | 적립/편출 · 컬럼 순서 · 세부보기 스케일·캡션 | `test_momentum_table_action.py` / `test_detail_view_atom.py` |
 | `config.FMS_ACTION_CUT_{300K,200K,EXIT}` | UI 액션 컷오프 (백테스트 튜닝용) | 동일 |
 | `core/indicators.py` (`rolling_close_median`) | **MED3** SSOT (세부보기 차트 + 거래적합성 하방리스크) | `test_indicators` / `test_detail_chart_med3` |
 | `adapters/ui_data_bundle.py` (`rolling_close_median` re-export) | app 세부보기 차트 orchestration | `test_detail_chart_med3` (core≡adapters) |
