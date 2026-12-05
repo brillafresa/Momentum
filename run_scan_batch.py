@@ -6,9 +6,9 @@ KRW Momentum Radar - 배치 스캔 실행기 (CLI)
 강제 유니버스 스캔 → (선택) 관심종목 가격 패널 구성 →
 analysis_utils의 단일 FMS/필터 로직으로 결과 산출 및 저장.
 
-v5.0.0 production FMS(``alive_pullback``)는 **절대 점수**라 관심종목
-reference 패널이 점수에 영향을 주지 않는다. 관심종목은 스캔 대상 제외·
-거래적합성 사전 걸러내기에만 쓰인다.
+v5.1.0 production FMS(``alive_pullback``)는 **절대 점수**라 관심종목
+reference 패널이 점수에 영향을 주지 않는다. 관심종목은 스캔 대상 제외에만
+쓰이며, 거래적합성은 스캔 결과의 ``Tradeable`` 플래그로 저장 단계에서 걸러낸다.
 
 사용법:
     python run_scan_batch.py [--mode FREE|IRP] [--skip-universe-update]
@@ -69,27 +69,20 @@ def main() -> int:
     print(f"[Batch] 📥 Loading watchlist ({mode_label})...")
     watchlist = load_watchlist([], mode=mode)
 
-    # Watchlist에서 실격 종목 필터링 (이미 보유·관심 목록에서 거래부적합 제외)
+    # Warm disk cache for watchlist OHLC only — do NOT shrink watchlist.
+    # v5.1.0: full watchlist remains the scan-exclusion set; Tradeable filtering
+    # happens at save_scan_results time, not by reintroducing DQ names into scan.
     if watchlist:
-        from analysis_utils import calculate_tradeability_filters
         from adapters.price_cache import make_caching_yfinance_adapter
         md = make_caching_yfinance_adapter()
         watchlist_ohlc, _ = md.get_ohlc(watchlist, '1y', '1d')
         if not watchlist_ohlc.empty:
-            watchlist_flags, _ = calculate_tradeability_filters(watchlist_ohlc, watchlist)
-            valid_watchlist = [s for s in watchlist if s in watchlist_flags and not watchlist_flags[s]]
-            if len(valid_watchlist) != len(watchlist):
-                print(
-                    f"[Batch] ⚠️ Filtered {len(watchlist) - len(valid_watchlist)} "
-                    "disqualified symbols from watchlist"
-                )
-                watchlist = valid_watchlist
-            print(f"[Batch] Disk market cache warmed for watchlist OHLC ({len(watchlist)} symbols)")
-        else:
             print(
-                "[Batch] ⚠️ Failed to download watchlist OHLC; "
-                "skipping tradeability filter on watchlist"
+                f"[Batch] Disk market cache warmed for watchlist OHLC "
+                f"({len(watchlist)} symbols; exclusion set unchanged)"
             )
+        else:
+            print("[Batch] ⚠️ Failed to download watchlist OHLC for cache warm")
 
     # API 호환용으로 watchlist 가격 패널을 넘길 수 있으나 v5 절대 FMS에는 미사용.
     ref_prices = None
@@ -143,10 +136,13 @@ def main() -> int:
 
     print(
         f"[Batch] ✅ Scored {len(results)} symbols; "
-        f"saving FMS ≥ {DEFAULT_FMS_THRESHOLD} ({mode_label})..."
+        f"saving FMS ≥ {DEFAULT_FMS_THRESHOLD} & Tradeable ({mode_label})..."
     )
     save_success, save_msg, saved_count = save_scan_results(
-        results, fms_threshold=DEFAULT_FMS_THRESHOLD, mode=mode
+        results,
+        fms_threshold=DEFAULT_FMS_THRESHOLD,
+        mode=mode,
+        tradeable_only=True,
     )
     print(f"[Batch] {save_msg}")
 

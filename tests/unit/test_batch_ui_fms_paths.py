@@ -71,12 +71,13 @@ def test_staggered_calendars_preserve_native_asof_and_match_fms(
                 assert pd.isna(batch.loc[batch.index > native_last, col]).all()
 
     result = compare_fms_paths(ui, batch, synthetic_ohlc)
-    finite = result.comparison[
-        (result.comparison["FMS_UI"] != -999.0)
-        & (result.comparison["FMS_Batch"] != -999.0)
-    ]
-    assert not finite.empty
-    assert float(finite["abs_d"].max()) < 1e-9
+    cmp = result.comparison
+    assert not cmp.empty
+    assert float(cmp["abs_d"].max()) < 1e-9
+    if "Tradeable_UI" in cmp.columns and "Tradeable_Batch" in cmp.columns:
+        assert (cmp["Tradeable_UI"] == cmp["Tradeable_Batch"]).all()
+    if "Filter_UI" in cmp.columns and "Filter_Batch" in cmp.columns:
+        assert (cmp["Filter_UI"] == cmp["Filter_Batch"]).all()
 
 
 def test_late_listing_kept_by_ui_and_batch_coverage() -> None:

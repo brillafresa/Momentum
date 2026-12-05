@@ -58,7 +58,8 @@ def test_calibration_family_matches_core_scorer() -> None:
     )
 
 
-def test_production_scorer_applies_disqualification() -> None:
+def test_production_scorer_ignores_disqualified_symbols() -> None:
+    """v5.1.0: disqualified_symbols is API-compat no-op; FMS stays pure."""
     idx = pd.date_range("2024-01-01", periods=80, freq="B")
     prices = pd.DataFrame(
         {
@@ -68,11 +69,13 @@ def test_production_scorer_applies_disqualification() -> None:
         index=idx,
     )
     feats = build_panel_feature_frame(prices)
-    scores = score_production_fms_features(
+    plain = score_production_fms_features(feats)
+    with_dq = score_production_fms_features(
         feats, disqualified_symbols={"BAD"}
     )
-    assert scores.loc["BAD"] == pytest.approx(-999.0)
-    assert scores.loc["OK"] != pytest.approx(-999.0)
+    pd.testing.assert_series_equal(plain, with_dq, check_names=False)
+    assert with_dq.loc["BAD"] != pytest.approx(-999.0)
+    assert with_dq.loc["OK"] != pytest.approx(-999.0)
 
 
 @pytest.mark.skipif(not CASH_PANEL.exists(), reason="cash fixture missing")

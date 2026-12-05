@@ -1,6 +1,6 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v5.0.15**는 다국가 주식 시장의 모멘텀을 실시간으로 분석하고 시각화하는 Streamlit 웹 애플리케이션입니다.
+⚡ **KRW Momentum Radar v5.1.1**는 다국가 주식 시장의 모멘텀을 실시간으로 분석하고 시각화하는 Streamlit 웹 애플리케이션입니다.
 
 ## 🌟 주요 기능
 
@@ -164,7 +164,7 @@ NL→비중첩 피처→비선형 MC로 피팅한 **`alive_pullback`** 절대 �
 - 가산: 최근 1주 수익·회복(alive), 중간 조정 후 회복(`MID_DIP_RECOVERY`),
   이전 추세 지지, 절대 `R_3M` softplus 바닥, 최근 상승일 폭·grind
 - 감점: 최근이 약할 때의 `STALE_AFTER_RUN`, 단발 급등 비중(`RECENT_JUMP_SHARE_5D`)
-- 앱·배치 동일 절대 수식; 거래적합성 필터의 `FMS=-999` 정책은 기존과 동일
+- 앱·배치 동일 절대 수식; 거래적합성은 `Tradeable`/`Filter_Status`로 분리 (v5.1.0, FMS에 `-999` 없음)
 - SSOT: `core/fms_features.py` (`PRODUCTION_ALIVE_PULLBACK_PARAMS`)
 
 ## 🔁 FMS 재보정(원점 재피팅)
@@ -227,7 +227,14 @@ python -m calibration.fms_recalib_plot_residuals
 
 ## 📝 버전 히스토리
 
-### v5.0.15 (현재)
+### v5.1.1 (현재)
+- **모멘텀 테이블 `적립/편출`**: FMS 직후 30만/20만/적립중단/편출 (config 컷 7.5/4.5/1.5)
+
+### v5.1.0
+- **FMS / Tradeable 분리**: 거래적합성 실격 시 `FMS=-999` 덮어쓰기 폐기. 순수 alive_pullback FMS 유지 + `Tradeable` bool
+- 스캔 저장/로드 `tradeable_only=True`; 배치 watchlist 실격 재유입 제거; ΔFMS용 d1/d5는 OHLC 생략
+
+### v5.0.15
 
 - 반복적 하방리스크: **종가 MED3(3일 중앙값)** 대비 -7% (20일 내 ≥4일 실격; SMA5 대체)
 - MED3 SSOT: `core.indicators.rolling_close_median` (차트·필터 공유; FMS 입력 아님)

@@ -5,6 +5,49 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [5.1.1] - 2026-12-05
+
+### 추가
+
+- **모멘텀 테이블 `적립/편출` 컬럼**: 순수 FMS(+Tradeable)로 `30만` / `20만` /
+  `적립중단` / `편출` 표시. `FMS` 바로 다음(2번째) 컬럼.
+- 임계치 `config.FMS_ACTION_CUT_{300K,200K,EXIT}` (7.5 / 4.5 / 1.5); 분류 헬퍼는
+  `adapters/ui_data_bundle.classify_fms_action` (반올림 전 FMS 기준).
+- `Tradeable=False`이고 FMS≥exit 컷이면 `적립중단` (고FMS 실격 종목 오편출 방지).
+
+### 검증 하네스
+
+- `tests/unit/test_momentum_table_action.py` — 경계값 · Tradeable · 컬럼 순서
+- work-plan: `docs/work-plans/2026-12-05-momentum-table-action.md`
+
+### 문서
+
+- `docs/README_BATCH.md`: v5.1 Tradeable 저장 필터 · watchlist 제외 집합 정책 동기화
+- `docs/README.md` work-plans 포인터 · `FMS_RECALIBRATION_WORKFLOW` Tradeable 경계 문구
+
+## [5.1.0] - 2026-12-05
+
+### 변경
+
+- **FMS / 거래적합성 분리**: 거래적합성 실격 시 `FMS = -999` 덮어쓰기를 폐기.
+  `FMS`는 항상 순수 `alive_pullback` 절대 점수. 신규 컬럼 `Tradeable` (bool) +
+  기존 `Filter_Status`로 신규 매수·배치 후보 적합 여부만 표현.
+- **배치 저장/로드**: `save_scan_results` / `load_latest_scan_results`에
+  `tradeable_only=True`(기본) — `FMS >= threshold` AND `Tradeable == True`.
+  CSV `Tradeable` NaN은 fail-closed(`False`). 구 CSV는 `Filter_Status`/`FMS!=-999` 폴백.
+- **배치 watchlist**: 실격 종목을 관심종목에서 빼 스캔 대상으로 재유입시키던 로직 제거.
+  관심종목 전체가 스캔 제외 집합으로 유지.
+- **ΔFMS**: `d1`/`d5` 스냅샷은 `ohlc_data=None`으로 순수 FMS만 계산 (tradeability 중복 생략).
+- `alive_pullback` 수식·동결 파라미터·TR/MED3 임계값은 **불변**.
+
+### 검증 하네스
+
+- `test_fms_scoring`: CRASHY `Tradeable=False` · 순수 FMS 유한 · OHLC 유무 FMS 동일
+- `test_fms_alive_pullback_production`: `disqualified_symbols` no-op
+- `test_scan_results_tradeable_filter`: save/load 격리 · NaN fail-closed · 구 CSV 폴백
+- `test_batch_ui_fms_paths` / `harness.compare_batch_ui_fms`: Tradeable 일치
+- work-plan: `docs/work-plans/2026-12-05-decouple-fms-tradeable.md`
+
 ## [5.0.15] - 2026-11-16
 
 ### 변경

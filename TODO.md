@@ -1,13 +1,33 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-11-16** (KST) · 제품 버전 **v5.0.15**
+> 최종 갱신: **2026-12-05** (KST) · 제품 버전 **v5.1.1**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-05 — 모멘텀 테이블 적립/편출 컬럼 (v5.1.1)
+
+- [x] `config.FMS_ACTION_CUT_*` + `classify_fms_action` / `build_fms_action_series`
+- [x] `momentum_table_column_order` → `adapters/ui_data_bundle` (app Streamlit 분리)
+- [x] 모멘텀 테이블: FMS 직후 `적립/편출`; 반올림 전 mom FMS로 계산
+- [x] pytest: `test_momentum_table_action` · 전체 스위트
+- [x] work-plan: `docs/work-plans/2026-12-05-momentum-table-action.md`
+- [x] 푸시 전 정리: 프로덕션↔하네스 경계 · `docs/README_BATCH` Tradeable 동기화 ·
+  import/`py_compile` 스모크 · 운영 `config` Mock 경로 없음
+
+### 2026-12-05 — FMS / Tradeable 분리 (-999 폐기) (v5.1.0)
+
+- [x] production FMS `-999` 덮어쓰기 제거 · `Tradeable` bool 컬럼 추가
+- [x] 스캔 save/load `tradeable_only` · NaN fail-closed · 구 CSV 폴백
+- [x] 배치 watchlist 실격 축소 제거 (전체 제외 집합 유지)
+- [x] `momentum_now_and_delta` d1/d5 `ohlc_data=None`
+- [x] pytest: scoring · alive_pullback · scan filter · batch_ui paths · 전체 스위트
+- [x] 문서/버전 SSOT: CHANGELOG · HARNESS_RULES · TODO · .cursorrules · README · work-plan
+- [x] work-plan: `docs/work-plans/2026-12-05-decouple-fms-tradeable.md`
 
 ### 2026-11-16 — 거래적합성 하방리스크 MED3 (v5.0.15)
 
@@ -217,7 +237,8 @@
 | 자산 | 검증 내용 | 실행 |
 |------|-----------|------|
 | `tests/unit/test_fms_cash_like_gate.py` | 현금성 게이트 · relative-Z centering · zero variance | (pytest 포함) |
-| `tests/unit/test_fms_scoring.py` | 골든 순위, CRASHY→-999, **reference 상대평가**, NaN, yfinance 미호출 | `python -m pytest` |
+| `tests/unit/test_fms_scoring.py` | 골든 순위, CRASHY Tradeable=False, **reference 불변**, NaN, yfinance 미호출 | `python -m pytest` |
+| `tests/unit/test_scan_results_tradeable_filter.py` | save/load tradeable_only · NaN fail-closed · 구 CSV | (pytest 포함) |
 | `tests/unit/test_fms_recent_continuation.py` | soft R² quality / r1_bad continuation 면제 / stale vs recent | (pytest 포함) |
 | `tests/contract/test_prefilter_not_stricter_than_local.py` | Finviz Perf 사전필터 ≤ 로컬 | (pytest 포함) |
 | `tests/unit/test_fms_horizon_map.py` | 복리/√t 매핑, R²=63d 불변 | (pytest 포함) |
@@ -233,6 +254,7 @@
 | `tests/unit/test_hk_universe_loader.py` | FREE HK 병합 / IRP 제외 | (pytest 포함) |
 | `tests/unit/test_finviz_screener_pagination.py` | Finviz 페이지 재시도·partial fallback · **fv-table 총건수/`data-ticker`** (인라인 Mock HTML) | `python -m pytest tests/unit/test_finviz_screener_pagination.py -q` |
 | `tests/unit/test_detail_chart_med3.py` | MED3 overlay · mean≠median · core≡adapters re-export | `python -m pytest tests/unit/test_detail_chart_med3.py -q` |
+| `tests/unit/test_momentum_table_action.py` | 적립/편출 경계·Tradeable·컬럼 순서 (UI 전용) | `python -m pytest tests/unit/test_momentum_table_action.py -q` |
 | `scripts/build_hk_universe_from_indices.py` | HK 유니버스 LIVE 재생성 (운영 미import) | `python scripts/build_hk_universe_from_indices.py` |
 | `tests/contract/test_no_network_in_core.py` | `core/` 네트워크 import 금지 | (pytest 포함) |
 | `harness/run_fms_snapshot.py` | fixture → FMS 테이블 육안 확인 | `python -m harness.run_fms_snapshot` |
@@ -244,9 +266,11 @@
 
 ## 지금 당장 (Next — 우선순위 순)
 
-> **2026-11-16**: v5.0.15 하방리스크 SMA5→MED3. FMS alive_pullback 불변.  
-> 다음 기본 축은 추가 UI 작업(사용자 명시) 또는 중기 엔트리포인트/adapters 잔여 정리.
+> **2026-12-05**: v5.1.1 적립/편출 컬럼 완료. FMS alive_pullback 수식 불변.  
+> 다음 기본 축은 사용자 명시 UI pain, 또는 중기 엔트리포인트/adapters 잔여 정리.
 
+- [x] **2026-12-05 적립/편출 컬럼**: FMS 직후 액션 라벨 (config 컷)
+- [x] **2026-12-05 FMS/Tradeable 분리**: `-999` 폐기 · `Tradeable` · 스캔 tradeable_only
 - [x] **2026-11-16 하방리스크 MED3**: `(low/MED3_t)-1 < -7%` × ≥4일/20d
 - [x] **2026-11-16 세부보기 MED3**: 5일 MA → 3일 종가 중앙값(차트)
 - [x] **2026-10-19 Finviz fv-table**: toolbar 총건수 + `data-ticker` 그리드 파서 (FREE 유니버스 0건 복구)

@@ -77,7 +77,15 @@ def main(argv: list[str] | None = None) -> int:
     result = run(args.prices, ohlc_path, args.top)
     cols = [
         c
-        for c in ["FMS", "ΔFMS_1D", "ΔFMS_5D", "Filter_Status", "R_1M", "R_3M"]
+        for c in [
+            "FMS",
+            "Tradeable",
+            "ΔFMS_1D",
+            "ΔFMS_5D",
+            "Filter_Status",
+            "R_1M",
+            "R_3M",
+        ]
         if c in result.columns
     ]
     print(result[cols].to_string())

@@ -20,11 +20,18 @@ FMS_FORMULA = (
     "+ w_prior*SEG_RET_21_63*(0.5+PRIOR_SUPPORT) + w_abs*softplus(R_3M-floor) "
     "+ w_breadth*(RECENT_UP_DAYS_5D/5) + w_grind*grind + w_eff*softplus(TREND_EFFICIENCY_REWARD_15D)"
     ") / (1 + w_stale_run*STALE_AFTER_RUN + w_jump_share*softplus(RECENT_JUMP_SHARE_5D-0.55)); "
-    "absolute path score (no watchlist Z); tradeability may force FMS=-999"
+    "absolute path score (no watchlist Z); tradeability is Tradeable(bool), not FMS overwrite"
 )
 
 # 기본 설정
 # Batch / scan save threshold used by run_scan_batch.
-# v5.0.0 scores are absolute; softplus floor keeps weak absolute-return paths near 0
-# while disqualified names remain -999. Keep CLI default at 0.0.
+# v5.1.0 scores are absolute pure FMS; softplus floor keeps weak absolute-return
+# paths near 0. Disqualified names keep pure FMS but Tradeable=False and are
+# excluded from scan save/load when tradeable_only=True. Keep CLI default at 0.0.
 DEFAULT_FMS_THRESHOLD = 0.0
+
+# UI momentum-table action cuts (적립/편출). Tune from backtests without
+# touching classify logic — see adapters.ui_data_bundle.classify_fms_action.
+FMS_ACTION_CUT_300K = 7.5  # 30만 원 적립 하한 (inclusive)
+FMS_ACTION_CUT_200K = 4.5  # 20만 원 적립 하한 (inclusive)
+FMS_ACTION_CUT_EXIT = 1.5  # 편출(분할매도) 상한 (exclusive: FMS < this → 편출)

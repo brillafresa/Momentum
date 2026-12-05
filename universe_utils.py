@@ -743,15 +743,61 @@ def load_korean_universe():
     except Exception as e:
         return False, [], f"한국 유니버스 파일 로드 중 오류: {str(e)}"
 
-def save_scan_results(scan_results_df, fms_threshold=2.0, mode: str = MODE_FREE):
+def _parse_tradeable_series(series: pd.Series) -> pd.Series:
+    """Parse CSV/bool Tradeable values; NaN and unknown → False (fail-closed)."""
+    def _one(v) -> bool:
+        if v is None or (isinstance(v, float) and pd.isna(v)):
+            return False
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, (int, float)) and not pd.isna(v):
+            return bool(v) and v != 0
+        s = str(v).strip().lower()
+        if s in {"true", "1", "yes", "y", "t"}:
+            return True
+        if s in {"false", "0", "no", "n", "f", ""}:
+            return False
+        return False  # unknown → fail-closed
+
+    return series.map(_one).astype(bool)
+
+
+def _apply_tradeable_filter(
+    df: pd.DataFrame, *, tradeable_only: bool
+) -> Tuple[pd.DataFrame, int]:
+    """Filter to Tradeable==True when requested; return (filtered, n_excluded)."""
+    if not tradeable_only or df.empty:
+        return df, 0
+    if "Tradeable" in df.columns:
+        mask = _parse_tradeable_series(df["Tradeable"])
+        filtered = df.loc[mask].copy()
+        return filtered, int((~mask).sum())
+    # Legacy CSV fallback: Filter_Status == 정상 and FMS != -999
+    mask = pd.Series(True, index=df.index)
+    if "Filter_Status" in df.columns:
+        mask &= df["Filter_Status"].astype(str) == "정상"
+    if "FMS" in df.columns:
+        mask &= df["FMS"].astype(float) != -999.0
+    filtered = df.loc[mask].copy()
+    return filtered, int((~mask).sum())
+
+
+def save_scan_results(
+    scan_results_df,
+    fms_threshold=2.0,
+    mode: str = MODE_FREE,
+    tradeable_only: bool = True,
+):
     """
     FMS 스캔 결과를 모드별 파일로 저장합니다.
-    FMS 임계값 이상인 종목만 저장합니다.
+    FMS 임계값 이상인 종목만 저장합니다. ``tradeable_only``(기본 True)이면
+    ``Tradeable == True``만 저장합니다 (신규 편입 후보용).
     
     Args:
         scan_results_df (pd.DataFrame): 스캔 결과 DataFrame
         fms_threshold (float): FMS 임계값 (기본값: 2.0)
         mode (str): 계좌 모드 ("FREE" 또는 "IRP", 기본값: "FREE")
+        tradeable_only (bool): Tradeable==True만 저장 (기본값: True)
     
     Returns:
         tuple: (success, message, saved_count)
@@ -762,6 +808,10 @@ def save_scan_results(scan_results_df, fms_threshold=2.0, mode: str = MODE_FREE)
         
         # FMS 임계값 이상인 종목만 필터링
         filtered_results = scan_results_df[scan_results_df['FMS'] >= fms_threshold].copy()
+        n_below_fms = len(scan_results_df) - len(filtered_results)
+        filtered_results, n_not_tradeable = _apply_tradeable_filter(
+            filtered_results, tradeable_only=tradeable_only
+        )
         
         if filtered_results.empty:
             return False, f"FMS {fms_threshold} 이상인 종목이 없습니다.", 0
@@ -784,18 +834,34 @@ def save_scan_results(scan_results_df, fms_threshold=2.0, mode: str = MODE_FREE)
         latest_pointer = os.path.join(scan_results_dir, f"latest_scan_results_{mode_suffix}.csv")
         filtered_results.to_csv(latest_pointer, index=True)
         
-        return True, f"스캔 결과 저장 완료: {len(filtered_results)}개 종목 (FMS ≥ {fms_threshold})", len(filtered_results)
+        extra = ""
+        if tradeable_only and n_not_tradeable:
+            extra = f", Tradeable 제외 {n_not_tradeable}개"
+        if n_below_fms:
+            extra += f", FMS<{fms_threshold} 제외 {n_below_fms}개"
+        return (
+            True,
+            f"스캔 결과 저장 완료: {len(filtered_results)}개 종목 "
+            f"(FMS ≥ {fms_threshold}{extra})",
+            len(filtered_results),
+        )
         
     except Exception as e:
         return False, f"스캔 결과 저장 중 오류: {str(e)}", 0
 
-def load_latest_scan_results(fms_threshold=2.0, mode: str = MODE_FREE):
+def load_latest_scan_results(
+    fms_threshold=2.0,
+    mode: str = MODE_FREE,
+    tradeable_only: bool = True,
+):
     """
     모드별 가장 최근의 스캔 결과 파일을 로드합니다.
     
     Args:
         fms_threshold (float): FMS 임계값 (기본값: 2.0)
         mode (str): 계좌 모드 ("FREE" 또는 "IRP", 기본값: "FREE")
+        tradeable_only (bool): Tradeable==True만 반환 (기본값: True).
+            Tradeable 컬럼이 없으면 Filter_Status/FMS!=-999 폴백.
     
     Returns:
         tuple: (success, results_df, message)
@@ -830,6 +896,10 @@ def load_latest_scan_results(fms_threshold=2.0, mode: str = MODE_FREE):
             filtered_results = results_df[results_df['FMS'] >= fms_threshold].copy()
         else:
             filtered_results = results_df
+
+        filtered_results, _ = _apply_tradeable_filter(
+            filtered_results, tradeable_only=tradeable_only
+        )
         
         # 파일 수정 시간 정보
         file_mtime = os.path.getmtime(latest_file)

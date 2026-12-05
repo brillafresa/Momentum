@@ -121,14 +121,18 @@ def sample_borderline_fms(sample_size: int) -> int:
         print('[Prefilter] No scores produced.')
         return 1
 
-    scored = results[results['FMS'] > -900].copy()  # exclude -999 disqualifications
+    if 'Tradeable' in results.columns:
+        scored = results[results['Tradeable'].astype(bool)].copy()
+    else:
+        # Legacy CSV / pre-v5.1 fallback
+        scored = results[results['FMS'] > -900].copy()
     n_disq = len(results) - len(scored)
     r4col = 'R_4M' if 'R_4M' in scored.columns else 'R_6M'
     border = scored[(scored['R_3M'] <= 0.0) | (scored[r4col] <= 0.0)]
     passing = scored[(scored['R_3M'] > 0.0) & (scored[r4col] > 0.0)]
 
     print()
-    print(f'[Prefilter] scored={len(scored)}  disqualified(-999)={n_disq}')
+    print(f'[Prefilter] scored={len(scored)}  not_tradeable={n_disq}')
     print(f'[Prefilter] borderline band (current filter would discard): {len(border)}')
     for thr in (0.0, 0.5, 1.0):
         print(f'  band FMS > {thr}: {int((border["FMS"] > thr).sum())} / {len(border)}')

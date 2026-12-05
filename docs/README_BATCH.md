@@ -60,10 +60,12 @@
 - **v5.0.13:** 스크리너 HTML은 `fv-table` 그리드다. 총건수는 `.fv-table_toolbar-count`, 티커는 `data-ticker`. `#pageSelect` / `screener_table`이 없어도 페이지 수는 `ceil(총건수/20)`. 회귀: `python -m pytest tests/unit/test_finviz_screener_pagination.py -q`.
 - 개발 시 Finviz 갱신 생략: `python run_scan_batch.py --skip-universe-update`
 - 티커 첫 글자 중복(`AAPL`→`AAAPL`) 보정은 레거시 텍스트용으로 남아 있다. 현재 그리드는 `data-ticker`를 쓰므로 이 보정이 돌지 않는 것이 정상이다.
-- 앱과 동일한 FMS/거래 적합성 필터 로직(`analysis_utils.py`)을 사용합니다.
-- **v5.0.0 절대 FMS** (`alive_pullback`): 관심종목 reference 패널은 점수에 **영향 없음**.
-  관심종목은 스캔 대상 제외·거래적합성 걸러내기에만 쓰이며, 비어 있어도 스캔을 중단하지 않습니다.
-  `DEFAULT_FMS_THRESHOLD=0.0`은 저장 하한(절대 점수 ≥ 0)입니다.
+- 앱과 동일한 FMS/거래 적합성 로직(`core.fms` via `analysis_utils` 셔임)을 사용합니다.
+- **v5.1.0+ 절대 FMS** (`alive_pullback`): 관심종목 reference 패널은 점수에 **영향 없음**.
+  관심종목 **전체**가 스캔 제외 집합이다 (실격 종목을 watchlist에서 빼 재유입시키지 않음).
+  거래적합성은 결과의 `Tradeable`/`Filter_Status`로 표현하며 FMS를 `-999`로 덮어쓰지 않는다.
+  `save_scan_results(..., tradeable_only=True)`가 `FMS ≥ DEFAULT_FMS_THRESHOLD`(기본 0.0)
+  **AND** `Tradeable == True`인 후보만 저장한다.
 - **가격은 Adj Close(배당 조정) 기준**입니다. OHLC 거래적합성 필터는 원시 High/Low/Close를 사용합니다.
 - yfinance 레이트리밋(`Too Many Requests` / `shared._ERRORS`)은 지수 백오프(최대 ~40회, 대기 상한 120초)로 재시도합니다.
 - 청크 간 대기·outer batch로 전체 유니버스 커버리지를 우선합니다(속도보다 완료).

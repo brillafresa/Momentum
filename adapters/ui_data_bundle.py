@@ -8,16 +8,151 @@ mismatch chart data.
 ``rolling_close_median`` is re-exported from ``core.indicators`` (MED3 SSOT)
 for detail-chart orchestration. Tradeability uses the same core helper;
 alive_pullback FMS does not.
+
+Momentum-table action labels (``classify_fms_action``) are UI-only; they do not
+alter production FMS scoring.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+import numpy as np
 import pandas as pd
 
+from config import (
+    FMS_ACTION_CUT_200K,
+    FMS_ACTION_CUT_300K,
+    FMS_ACTION_CUT_EXIT,
+)
+from core.fms_features import MOMENTUM_TABLE_FMS_FEATURE_ORDER
 from core.indicators import rolling_close_median  # noqa: F401 — re-export for app.py
+
+# Momentum-table action column (display name) and labels.
+MOMENTUM_ACTION_COL = "적립/편출"
+FMS_ACTION_300K = "30만"
+FMS_ACTION_200K = "20만"
+FMS_ACTION_HOLD = "적립중단"
+FMS_ACTION_EXIT = "편출"
+FMS_ACTION_MISSING = "-"
+
+
+def _as_bool_tradeable(value: Any) -> bool:
+    """Parse a Tradeable-like value; NaN/None/unknown → False (fail-closed)."""
+    if value is None:
+        return False
+    try:
+        if pd.isna(value):
+            return False
+    except (TypeError, ValueError):
+        pass
+    if isinstance(value, (bool, np.bool_)):
+        return bool(value)
+    if isinstance(value, (int, float, np.integer, np.floating)):
+        return bool(value) and value != 0
+    s = str(value).strip().lower()
+    if s in {"true", "1", "yes", "y", "t"}:
+        return True
+    return False
+
+
+def classify_fms_action(
+    fms: Any,
+    tradeable: Any = True,
+    *,
+    cut_300k: float = FMS_ACTION_CUT_300K,
+    cut_200k: float = FMS_ACTION_CUT_200K,
+    cut_exit: float = FMS_ACTION_CUT_EXIT,
+) -> str:
+    """Map pure FMS (+ tradeability) to a momentum-table action label.
+
+    Priority:
+    1. non-finite FMS → ``-``
+    2. FMS < cut_exit → ``편출`` (ignores tradeable)
+    3. not tradeable → ``적립중단``
+    4. FMS >= cut_300k → ``30만``
+    5. FMS >= cut_200k → ``20만``
+    6. else → ``적립중단``
+    """
+    try:
+        f = float(fms)
+    except (TypeError, ValueError):
+        return FMS_ACTION_MISSING
+    if not np.isfinite(f):
+        return FMS_ACTION_MISSING
+    if f < cut_exit:
+        return FMS_ACTION_EXIT
+    if not _as_bool_tradeable(tradeable):
+        return FMS_ACTION_HOLD
+    if f >= cut_300k:
+        return FMS_ACTION_300K
+    if f >= cut_200k:
+        return FMS_ACTION_200K
+    return FMS_ACTION_HOLD
+
+
+def build_fms_action_series(
+    mom_df: pd.DataFrame,
+    *,
+    cut_300k: float = FMS_ACTION_CUT_300K,
+    cut_200k: float = FMS_ACTION_CUT_200K,
+    cut_exit: float = FMS_ACTION_CUT_EXIT,
+) -> pd.Series:
+    """Build ``적립/편출`` labels for a momentum snapshot DataFrame.
+
+    Uses ``Tradeable`` when present; else ``Filter_Status == \"정상\"``;
+    else treats all rows as tradeable.
+    """
+    if mom_df is None or mom_df.empty or "FMS" not in mom_df.columns:
+        return pd.Series(dtype=object, name=MOMENTUM_ACTION_COL)
+
+    if "Tradeable" in mom_df.columns:
+        tradeable = mom_df["Tradeable"].map(_as_bool_tradeable)
+    elif "Filter_Status" in mom_df.columns:
+        tradeable = mom_df["Filter_Status"].astype(str) == "정상"
+    else:
+        tradeable = pd.Series(True, index=mom_df.index)
+
+    labels = [
+        classify_fms_action(
+            fms,
+            is_tr,
+            cut_300k=cut_300k,
+            cut_200k=cut_200k,
+            cut_exit=cut_exit,
+        )
+        for fms, is_tr in zip(mom_df["FMS"], tradeable)
+    ]
+    return pd.Series(labels, index=mom_df.index, name=MOMENTUM_ACTION_COL)
+
+
+def momentum_table_column_order(
+    available_columns: Iterable[str],
+    feature_order: Sequence[str] = MOMENTUM_TABLE_FMS_FEATURE_ORDER,
+) -> List[str]:
+    """Order momentum-table columns: FMS → action → features → deltas/filter.
+
+    ``available_columns`` is the set of columns present on the display frame.
+    Missing names are skipped.
+    """
+    available = list(available_columns)
+    column_order: List[str] = []
+    if "Symbol" in available:
+        column_order.append("Symbol")
+    if "FMS" in available:
+        column_order.append("FMS")
+    if MOMENTUM_ACTION_COL in available:
+        column_order.append(MOMENTUM_ACTION_COL)
+    for col in feature_order:
+        if col in available and col not in column_order:
+            column_order.append(col)
+    for col in ("ΔFMS_1D", "ΔFMS_5D", "Tradeable", "Filter_Status"):
+        if col in available and col not in column_order:
+            column_order.append(col)
+    remaining = sorted(c for c in available if c not in column_order)
+    column_order.extend(remaining)
+    return column_order
 
 
 def _ts_key(ts: Any) -> Optional[str]:

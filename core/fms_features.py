@@ -789,19 +789,21 @@ def score_production_fms_features(
     disqualified_symbols: Optional[set[str]] = None,
     apply_cash_gate: bool = True,
 ) -> pd.Series:
-    """Score production FMS (v5.0.0 alive_pullback).
+    """Score production FMS (v5.1.0 alive_pullback; pure absolute score).
 
     Absolute nonlinear score over SEG_* / residual features. ``reference_features``
     and ``apply_cash_gate`` are accepted for API compatibility but unused — the
     absolute-return floor and stale/jump penalties replace the old relative-Z
-    cash gate. Tradeability disqualification still forces ``FMS = -999``.
+    cash gate.
+
+    ``disqualified_symbols`` is retained for call-site compatibility but is a
+    **no-op** since v5.1.0. Tradeability is expressed as ``Tradeable`` /
+    ``Filter_Status`` on the snapshot DataFrame, not by overwriting FMS.
     """
-    del reference_features, apply_cash_gate  # API compat; absolute scorer
+    del reference_features, apply_cash_gate, disqualified_symbols  # API compat
     score = score_alive_pullback_from_params(
         features, PRODUCTION_ALIVE_PULLBACK_PARAMS
     )
-    if disqualified_symbols:
-        score.loc[score.index.intersection(disqualified_symbols)] = -999.0
     return score.rename("FMS")
 
 

@@ -1,6 +1,6 @@
 # app.py
 # -*- coding: utf-8 -*-
-# KRW Momentum Radar - v5.0.15
+# KRW Momentum Radar - v5.1.1
 # 
 # 주요 기능:
 # - FMS(Fast Momentum Score) 기반 모멘텀 분석 (v5.0 alive_pullback nonlinear)
@@ -28,7 +28,6 @@ from watchlist_utils import (
     load_watchlist, save_watchlist, add_to_watchlist, remove_from_watchlist, 
     export_watchlist_to_csv, import_watchlist_from_csv, MODE_FREE, MODE_IRP
 )
-from core.fms_features import MOMENTUM_TABLE_FMS_FEATURE_ORDER
 from analysis_utils import (
     align_bday_ffill,
     calculate_tradeability_filters as _au_trade_filters,
@@ -40,13 +39,21 @@ from adapters.ui_data_bundle import (
     DETAIL_ATOM_CACHE_KEY,
     DETAIL_INDEX_KEY,
     DETAIL_SELECT_KEY,
+    MOMENTUM_ACTION_COL,
     SESSION_BUNDLE_FP_KEY,
     SESSION_BUNDLE_KEY,
     build_detail_view_atom,
+    build_fms_action_series,
     clear_ui_session_caches,
+    momentum_table_column_order,
     reconcile_detail_selection,
     rolling_close_median,
     watchlist_bundle_key,
+)
+from config import (
+    FMS_ACTION_CUT_200K,
+    FMS_ACTION_CUT_300K,
+    FMS_ACTION_CUT_EXIT,
 )
 from calibration_utils import (
     create_snapshot_id,
@@ -110,7 +117,7 @@ def classify(sym):
 # ------------------------------
 # 페이지/스타일
 # ------------------------------
-st.set_page_config(page_title="KRW Momentum Radar v5.0.15", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v5.1.1", page_icon="⚡", layout="wide")
 st.markdown("""
 <style>
 .block-container {padding-top: 0.8rem;}
@@ -395,7 +402,9 @@ with st.sidebar.expander("🚀 신규 종목 탐색", expanded=False):
             st.error(f"배치 스캔 시작 실패: {e}")
     
     # 배치 스캔 결과 표시 (모드별)
-    success, scan_results_df, load_msg = load_latest_scan_results(fms_threshold=0.0, mode=current_mode)
+    success, scan_results_df, load_msg = load_latest_scan_results(
+        fms_threshold=0.0, mode=current_mode, tradeable_only=True
+    )
     if success and not scan_results_df.empty:
         st.divider()
         mode_label = "자유투자계좌" if current_mode == MODE_FREE else "퇴직연금IRP"
@@ -543,9 +552,10 @@ with st.sidebar.expander("🔧 도구 및 도움말", expanded=False):
     # FMS 설명 (SSOT: core/fms.py · config.FMS_FORMULA — UI 문구는 여기와 동기화)
     st.markdown("**📊 FMS (Fast Momentum Score)**")
     
-    st.markdown(f"""
+    st.markdown(
+        f"""
     **현재 적용 상태:**
-    - 아래 설명은 앱·배치가 실제 사용하는 **production v5.0.0 FMS**입니다.
+    - 아래 설명은 앱·배치가 실제 사용하는 **production v5.1 FMS**입니다.
     - **alive_pullback** 비선형 수식(비중첩 SEG_* + 잔차 피처)이며,
       관심종목 상대 Z-score / 현금성 게이트는 사용하지 않습니다(절대 경로 점수).
 
@@ -573,12 +583,19 @@ with st.sidebar.expander("🔧 도구 및 도움말", expanded=False):
     **추가 필터 (거래 적합성)**  
     - True Range 기반 **치명적 변동성 30% 초과** 또는  
       **20일 내 종가 MED3(3일 중앙값) 대비 -7% 미만 저가 4일 이상**이면
-      FMS = -999 로 실격 처리합니다.
+      ``Tradeable = False``로 표시합니다. **FMS는 순수 모멘텀 점수를 유지**하고,
+      신규 스캔 후보 저장/로드에서만 거래적합성 결격 종목을 제외합니다.
+
+    **모멘텀 테이블 적립/편출**  
+    - 순수 FMS 기준: ≥{FMS_ACTION_CUT_300K} → 30만, ≥{FMS_ACTION_CUT_200K} → 20만,
+      <{FMS_ACTION_CUT_EXIT} → 편출, 그 사이 → 적립중단.
+    - ``Tradeable=False``이면서 FMS≥{FMS_ACTION_CUT_EXIT}이면 적립중단(고FMS 실격 종목 오편출 방지).
 
     **한 줄 요약:**
     - **“이전 지지 + 최근 회복이 확인된 연속 상승”을 선호하고,
       “절대 저수익·죽은 대상승 정체·단발 급등”을 억제하는 비선형 점수입니다.**
-    """)
+    """
+    )
 
 
 def calculate_minimum_data_period(rv_window=63, tail_days=10):
@@ -890,7 +907,7 @@ with st.spinner("종목명(풀네임) 로딩 중…(최초 1회만 다소 지연
     NAME_MAP = fetch_long_names(list(prices_krw.columns))
 
 
-st.title("⚡ KRW Momentum Radar v5.0.15")
+st.title("⚡ KRW Momentum Radar v5.1.1")
 
 
 
@@ -1128,10 +1145,18 @@ else:
             pad = (mx - mn) * 0.05
             return (mn - pad, mx + pad)
 
-        valid_for_scale = [
-            sym for sym in ordered_options
-            if sym in mom.index and not pd.isna(mom.loc[sym, "FMS"]) and mom.loc[sym, "FMS"] != -999.0
-        ]
+        def _is_tradeable_for_scale(sym: str) -> bool:
+            if sym not in mom.index or pd.isna(mom.loc[sym, "FMS"]):
+                return False
+            if "Tradeable" in mom.columns:
+                val = mom.loc[sym, "Tradeable"]
+                if pd.isna(val):
+                    return False
+                return bool(val)
+            # Legacy fallback before Tradeable column existed
+            return mom.loc[sym, "FMS"] != -999.0
+
+        valid_for_scale = [sym for sym in ordered_options if _is_tradeable_for_scale(sym)]
         base_prices = prices_krw[valid_for_scale] if valid_for_scale else prices_krw[ordered_options]
         y_global_log = _global_rebased_log_range(base_prices, period)
         y_dd_global = _global_drawdown_range(base_prices, period)
@@ -1490,6 +1515,8 @@ st.plotly_chart(fig_mv, use_container_width=True)
 # ------------------------------
 st.subheader("모멘텀 테이블 (가속/추세/수익률)")
 disp = mom.copy()
+# Action labels from unrounded mom FMS (before display rounding).
+disp[MOMENTUM_ACTION_COL] = build_fms_action_series(mom)
 
 # Percent-like return / position columns (fraction → %)
 for c in ["R_1M", "R_3M", "AboveEMA50"]:
@@ -1503,25 +1530,6 @@ if "R2_3M" in disp:
 for c in ["FMS", "ΔFMS_1D", "ΔFMS_5D"]:
     if c in disp:
         disp[c] = disp[c].round(2)
-
-
-def momentum_table_column_order(available_columns):
-    """FMS → FMS-impact features → deltas/filter → rest."""
-    column_order = []
-    if "Symbol" in available_columns:
-        column_order.append("Symbol")
-    if "FMS" in available_columns:
-        column_order.append("FMS")
-    for col in MOMENTUM_TABLE_FMS_FEATURE_ORDER:
-        if col in available_columns and col not in column_order:
-            column_order.append(col)
-    for col in ("ΔFMS_1D", "ΔFMS_5D", "Filter_Status"):
-        if col in available_columns and col not in column_order:
-            column_order.append(col)
-    remaining = sorted(c for c in available_columns if c not in column_order)
-    column_order.extend(remaining)
-    return column_order
-
 
 final_column_order = [
     col for col in momentum_table_column_order(list(disp.columns)) if col in disp.columns
@@ -1910,12 +1918,13 @@ with st.expander("디버그 로그 / 진단 (복사해서 붙여넣기 가능)")
                 "detailed_debug": filter_debug_details
             }
             
-            # 실격된 종목 요약 표시 (읽기 쉽게)
-            st.markdown("### 🚫 실격된 종목 목록")
+            # 실격된 종목 요약 표시 (읽기 쉽게) — 순수 FMS도 함께 표시
+            st.markdown("### 🚫 실격된 종목 목록 (Tradeable=False)")
             summary_data = []
             for symbol in disqualified_all.index:
                 filter_status = str(disqualified_all.loc[symbol, 'Filter_Status'])
                 debug_info = filter_debug_details.get(symbol, {})
+                pure_fms = disqualified_all.loc[symbol, "FMS"] if "FMS" in disqualified_all.columns else None
                 
                 # 국가 분류 추가
                 country = classify(symbol)
@@ -1925,6 +1934,8 @@ with st.expander("디버그 로그 / 진단 (복사해서 붙여넣기 가능)")
                 summary_info = {
                     "종목": symbol,
                     "국가": country_name,
+                    "FMS(순수)": None if pure_fms is None or pd.isna(pure_fms) else round(float(pure_fms), 2),
+                    "Tradeable": False,
                     "필터 상태": filter_status,
                     "OHLC 데이터": "✅" if debug_info.get('has_ohlc') else "❌",
                     "데이터 포인트": debug_info.get('data_points', 0),

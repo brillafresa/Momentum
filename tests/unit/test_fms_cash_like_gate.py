@@ -243,10 +243,11 @@ def test_penalties_and_r3m_term_not_boosted_by_gate() -> None:
     assert gated <= ungated
 
 
-def test_tradeability_minus_999_unchanged(
+def test_tradeability_sets_not_tradeable_keeps_pure_fms(
     synthetic_prices_krw: pd.DataFrame,
     synthetic_ohlc: pd.DataFrame,
 ) -> None:
+    """v5.1.0: CRASHY is Tradeable=False but FMS remains finite pure score."""
     symbols = list(synthetic_prices_krw.columns)
     result = momentum_now_and_delta(
         synthetic_prices_krw,
@@ -254,7 +255,10 @@ def test_tradeability_minus_999_unchanged(
         ohlc_data=synthetic_ohlc,
         symbols=symbols,
     )
-    assert float(result.loc["CRASHY", "FMS"]) == -999.0
+    assert bool(result.loc["CRASHY", "Tradeable"]) is False
+    fms = float(result.loc["CRASHY", "FMS"])
+    assert np.isfinite(fms)
+    assert fms != -999.0
 
 
 def test_existing_golden_rank_order_preserved(

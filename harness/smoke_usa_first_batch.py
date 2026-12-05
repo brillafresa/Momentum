@@ -121,8 +121,13 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[usa-first] scored={len(results)} markets={dict(markets)} stats={adapter.stats}")
 
     kept = results[results["FMS"] >= DEFAULT_FMS_THRESHOLD]
+    if "Tradeable" in results.columns:
+        kept = kept[kept["Tradeable"].astype(bool)]
     kept_m = Counter(classify(str(i)) for i in kept.index)
-    print(f"[usa-first] FMS>={DEFAULT_FMS_THRESHOLD}: n={len(kept)} markets={dict(kept_m)}")
+    print(
+        f"[usa-first] FMS>={DEFAULT_FMS_THRESHOLD} & Tradeable: "
+        f"n={len(kept)} markets={dict(kept_m)}"
+    )
 
     ok = True
     for m in ("USA", "KOR", "HKG"):
@@ -130,7 +135,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[usa-first] FAIL: no scored rows for {m}")
             ok = False
         if kept_m.get(m, 0) < 1:
-            print(f"[usa-first] FAIL: no FMS>={DEFAULT_FMS_THRESHOLD} rows for {m}")
+            print(
+                f"[usa-first] FAIL: no FMS>={DEFAULT_FMS_THRESHOLD} "
+                f"& Tradeable rows for {m}"
+            )
             ok = False
 
     if not ok:
@@ -138,7 +146,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.save:
         success, msg, n = save_scan_results(
-            results, fms_threshold=DEFAULT_FMS_THRESHOLD, mode=MODE_FREE
+            results,
+            fms_threshold=DEFAULT_FMS_THRESHOLD,
+            mode=MODE_FREE,
+            tradeable_only=True,
         )
         print(f"[usa-first] save: success={success} n={n} msg={msg}")
     else:

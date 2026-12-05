@@ -4,17 +4,19 @@
 > 이 프로젝트의 모든 코드 수정·기능 추가·버그 수정은 본 문서의 원칙을 따른다.  
 > 문서와 코드가 상충하면 우선순위는 **1) 실제 동작 소스코드 → 2) `.cursorrules` → 3) 본 문서 및 `docs/*.md`**.
 
-최종 갱신: 2026-11-16 (KST) · 제품 버전 v5.0.15
+최종 갱신: 2026-12-05 (KST) · 제품 버전 v5.1.1
 
 ---
 
-## 0. 현재 구축된 검증 하네스 (v5.0.x)
+## 0. 현재 구축된 검증 하네스 (v5.1.x)
 
-### UI / 시장 데이터 캐시 (v5.0.3 / v5.0.14–5.0.15)
+### UI / 시장 데이터 캐시 (v5.0.3 / v5.0.14–5.0.15 / v5.1.1)
 
 | 자산 | 역할 | 검증 방법 |
 |------|------|-----------|
 | `adapters/ui_data_bundle.py` (`fingerprint_price_panel` / `DetailViewAtom` / `reconcile_detail_selection`) | 세부보기 심볼↔시계열 원자 결합 · 세션 번들 지문 | `test_ui_panel_fingerprint.py` / `test_detail_view_atom.py` |
+| `adapters/ui_data_bundle.py` (`classify_fms_action` / `build_fms_action_series` / `momentum_table_column_order`) | 모멘텀 테이블 **적립/편출** 라벨 · 컬럼 순서 | `test_momentum_table_action.py` |
+| `config.FMS_ACTION_CUT_{300K,200K,EXIT}` | UI 액션 컷오프 (백테스트 튜닝용) | 동일 |
 | `core/indicators.py` (`rolling_close_median`) | **MED3** SSOT (세부보기 차트 + 거래적합성 하방리스크) | `test_indicators` / `test_detail_chart_med3` |
 | `adapters/ui_data_bundle.py` (`rolling_close_median` re-export) | app 세부보기 차트 orchestration | `test_detail_chart_med3` (core≡adapters) |
 | `adapters/price_cache.py` (`needs_refresh` / `cache_covers_request` / `DiskPriceCache` / `CachingMarketDataAdapter`) | 배치·UI 공유 디스크 캐시 · **warm-only** probe · **period-sufficient HIT** | `test_price_cache_freshness.py` / `harness.smoke_multi_market_batch` / `harness.smoke_usa_first_batch` |
@@ -23,16 +25,18 @@
 
 | 자산 | 역할 | 검증 방법 |
 |------|------|-----------|
-| `core/fms_features.py` (`PRODUCTION_ALIVE_PULLBACK_PARAMS` / `score_alive_pullback_from_params` / `score_production_fms_features`) | **v5.0 production SSOT**: alive_pullback 절대 비선형 점수 | `test_fms_alive_pullback_production.py` / `test_nonlinear_mc_features.py` |
-| `core/fms_features.py` (`score_legacy_sparse_fms_features` / `cash_like_strength`) | **v4.6–v4.7 archived** sparse+상대Z+현금 게이트 | `test_fms_cash_like_gate.py` / `harness.compare_cash_like_gate` |
-| `core/fms.py` (`compute_fms_snapshot` / `momentum_now_and_delta` / `score_fms_from_feature_frame`) | production orchestration · `-999` · ΔFMS | fixture; `analysis_utils` 셔임 |
+| `core/fms_features.py` (`PRODUCTION_ALIVE_PULLBACK_PARAMS` / `score_alive_pullback_from_params` / `score_production_fms_features`) | **v5.1 production SSOT**: alive_pullback 절대 비선형 점수 (`disqualified_symbols` no-op) | `test_fms_alive_pullback_production.py` / `test_nonlinear_mc_features.py` |
+| `core/fms_features.py` (`score_legacy_sparse_fms_features` / `cash_like_strength`) | **v4.6–v4.7 archived** sparse+상대Z+현금 게이트 (`-999` 유지) | `test_fms_cash_like_gate.py` / `harness.compare_cash_like_gate` |
+| `core/fms.py` (`compute_fms_snapshot` / `momentum_now_and_delta` / `score_fms_from_feature_frame`) | production orchestration · **`Tradeable`** · `Filter_Status` · ΔFMS | fixture; `analysis_utils` 셔임 |
+| `universe_utils.save/load_scan_results` | 스캔 영속화 · `tradeable_only` · NaN fail-closed | `test_scan_results_tradeable_filter.py` |
 | `core/fms.py` (`score_legacy_fms_from_feature_frame` / `FmsScoreParams`) | **pre-v4.6 archived formula** (tune 스크립트·회귀만) | `test_fms_params` / `test_fms_vol_tune` / `test_fms_recent_continuation` |
 | `core/indicators.py` | `ema` / **`rolling_close_median`(MED3)** / `returns_pct` / `r_squared_3m` / `last_vol_annualized` / `mask_non_positive_prices` / **`harmonize_calendar`(native as-of · native-span coverage)** / `align_bday_ffill` | `tests/unit/test_indicators.py` / `test_native_asof_calendar.py` |
 | `core/tradeability.py` | True Range 치명적 변동성 · **MED3 하방리스크** 실격 | `tests/unit/test_tradeability.py` |
-| `tests/fixtures/synthetic_*.csv` + `golden_fms_ranks.json` | 체크인 Mock 패널 (seed=42) | 골든 순위·실격 |
+| `tests/fixtures/synthetic_*.csv` + `golden_fms_ranks.json` | 체크인 Mock 패널 (seed=42) | 골든 순위 · `not_tradeable` |
 | `tests/fixtures/cash_like_paths_prices_krw.csv` | 현금성/채권/주식 경로 Mock | 레거시 게이트 + v5 저순위 계약 |
-| `tests/unit/test_fms_scoring.py` | 골든 순위 / `-999` / **reference 불변(절대 점수)** / 결측 / yfinance 미호출 | `python -m pytest` |
-| `tests/unit/test_fms_alive_pullback_production.py` | 동결 파라미터 · core≡calibration family · `-999` | (pytest 포함) |
+| `tests/unit/test_fms_scoring.py` | 골든 순위 / **Tradeable** / FMS↔OHLC 독립 / **reference 불변** / 결측 / yfinance 미호출 | `python -m pytest` |
+| `tests/unit/test_fms_alive_pullback_production.py` | 동결 파라미터 · core≡calibration family · disqualified no-op | (pytest 포함) |
+| `tests/unit/test_scan_results_tradeable_filter.py` | save/load `tradeable_only` · NaN fail-closed · 구 CSV 폴백 | (pytest 포함) |
 | `tests/unit/test_nonlinear_mc_features.py` | SEG_* 비중첩 · MID_DIP · STALE 게이트 · family 등록 | (pytest 포함) |
 | `tests/unit/test_fms_recalib_parity.py` | feature-frame scorer ≡ snapshot FMS (동일 패널) | (pytest 포함) |
 | `tests/unit/test_fms_features.py` | 3M visible-window 피처 방향성·결측 안전 | (pytest 포함) |
@@ -62,12 +66,31 @@
 | `scripts/fixtures/prefilter_band_sample_fms.csv` | Finviz 사전필터 경계 밴드 실측 증거 (LIVE 산출) | 수동 참고 |
 | `scripts/analyze_prefilter_impact.py` | Finviz 사전필터 tightness 실측 (LIVE; 운영 미import) | `python scripts/analyze_prefilter_impact.py` |
 
+**v5.1.1 검증 요약 (2026-12-05 — 모멘텀 테이블 적립/편출)**
+
+1. 컷오프는 `config.FMS_ACTION_CUT_*`만; 라벨/컬럼명은 `ui_data_bundle` 상수.
+2. 우선순위: 비유한 → `-`; `<exit` → 편출; not Tradeable → 적립중단; ≥300k/200k → 30만/20만; else 적립중단.
+3. Tradeable NaN fail-closed; 표시 FMS 반올림 **전** 원본으로 분류.
+4. 컬럼 순서: `FMS` 직후 `적립/편출` (`momentum_table_column_order` in adapters).
+5. `core/fms*` 불변. work-plan: `docs/work-plans/2026-12-05-momentum-table-action.md`.
+
+**v5.1.0 검증 요약 (2026-12-05 — FMS / Tradeable 분리)**
+
+1. production `score_production_fms_features`는 `disqualified_symbols` no-op; FMS에 `-999` 없음.
+2. `_mom_snapshot`은 `Tradeable` (bool) + `Filter_Status`를 별도 컬럼으로 유지.
+3. OHLC 유무와 무관하게 동일 패널의 FMS bit-identical (`test_fms_scoring`).
+4. 합성 fixture: `TREND_UP > MILD_UP > FLAT > CRASHY`(순수 FMS) · CRASHY `not_tradeable`.
+5. 스캔 save/load `tradeable_only=True`; CSV NaN→False fail-closed; 구 CSV 폴백.
+6. `momentum_now_and_delta`의 d1/d5는 `ohlc_data=None` (순수 FMS만).
+7. legacy sparse scorer의 `-999`는 아카이브 회귀용으로 유지.
+8. work-plan: `docs/work-plans/2026-12-05-decouple-fms-tradeable.md`.
+
 **v5.0.0 검증 요약 (alive_pullback 절대 비선형)**
 
 1. 앱·배치 동일 `momentum_now_and_delta` / `score_production_fms_features` 경로.
 2. reference panel 변경해도 FMS 불변 (절대 점수); API는 `reference_prices_krw`를 받지만 무시.
 3. 정답셋 full inv 0.146 / Spearman 0.877 vs production-v4.7 benchmark 0.274 / 0.566.
-4. 합성 fixture 골든 순위 `TREND_UP > MILD_UP > FLAT > CRASHY(-999)` 유지.
+4. 합성 fixture 골든 순위 `TREND_UP > MILD_UP > FLAT > CRASHY` 유지 (v5.1부터 `-999` 없음).
 5. calibration `alive_pullback` family score ≡ `core.score_alive_pullback_from_params`.
 6. 레거시 sparse+cash gate는 harness에서만 회귀; production 미사용.
 
@@ -299,7 +322,7 @@
 
 ### 2026-07-20 세션 — UI (v4.4.8)
 
-- 세부보기 하단 Drawdown: 선택 기간·관심종목 전체 min/max로 y-range 고정 (상단 Rebased 100과 동일; FMS=-999 제외).
+- 세부보기 하단 Drawdown: 선택 기간·관심종목 전체 min/max로 y-range 고정 (상단 Rebased 100과 동일; Tradeable=False 제외).
 - `관심종목 초기화` 버튼 제거 — 운영 실수 방지.
 
 ### 가격 / 배당 정책 (확정)
@@ -370,11 +393,11 @@ Streamlit Cloud 호환을 위해 **`app.py`, `run_scan_batch.py`는 루트에 �
 
 - 위치: `tests/` (pytest), 수동 실험: `harness/`, 보조 스크립트: `scripts/`
 - 필수 엣지 케이스 예시:
-  - 극단 변동성 / True Range 실격 → FMS = `-999`
+  - 극단 변동성 / True Range 실격 → `Tradeable=False` (FMS는 순수 점수 유지; v5.1.0)
   - 결측·전 구간 NaN 컬럼
   - 최근 IPO leading NaN vs 긴 피어 패널 → **native-span coverage**로 유지
     (유니온 달력 길이 분모 금지; v5.0.6)
-  - OHLC 없음(필터 스킵) vs OHLC 있음
+  - OHLC 없음(필터 스킵 → 전원 Tradeable=True) vs OHLC 있음
   - production v4.7: reference 변경 시 점수 변동, 미지정 시 target self-reference
   - reference 유효값 부족/zero variance 축은 기여 0
 - `core/` 네트워크 import 금지는 `tests/contract/`로 강제한다.
@@ -409,7 +432,8 @@ Streamlit Cloud 호환을 위해 **`app.py`, `run_scan_batch.py`는 루트에 �
    - 먼저 하네스에서 전/후 점수·순위·inversion 지표를 비교한다.
    - 의도된 변경이면 골든 fixture를 **명시적으로** 갱신하고 `CHANGELOG.md` / `TODO.md`에 사유를 남긴다.
    - “테스트만 맞추기” 위한 silent golden 변경 금지.
-4. **필터(`-999`)와 스코어를 혼동하지 않는다.** OHLC fixture 유무를 테스트 이름·문서에 명시한다.
+4. **필터(`Tradeable`)와 스코어를 혼동하지 않는다.** OHLC fixture 유무를 테스트 이름·문서에 명시한다.
+   (v5.1.0 이전 골든의 `-999`는 역사적 계약; production은 더 이상 FMS를 덮어쓰지 않는다.)
 5. **재현성:** RNG·시드·날짜 인덱스·컬럼 순서를 fixture에 고정한다.
 6. **캘린더 coverage**는 컬럼 `[first_valid, last_valid]` 밀도다. 상장 전 leading
    NaN을 유니온 패널 길이에 나눠 「데이터 부족」으로 보지 않는다 (v5.0.6).

@@ -215,6 +215,10 @@ def compare_fms_paths(
         cmp["Filter_UI"] = ui_mom["Filter_Status"]
     if "Filter_Status" in batch_mom.columns:
         cmp["Filter_Batch"] = batch_mom["Filter_Status"]
+    if "Tradeable" in ui_mom.columns:
+        cmp["Tradeable_UI"] = ui_mom["Tradeable"]
+    if "Tradeable" in batch_mom.columns:
+        cmp["Tradeable_Batch"] = batch_mom["Tradeable"]
     cmp = cmp.sort_values("abs_d", ascending=False)
     return PathCompareResult(
         comparison=cmp,
@@ -242,35 +246,34 @@ def summarize_comparison(result: PathCompareResult) -> str:
         lines.append("No overlapping symbols to compare.")
         return "\n".join(lines)
 
-    # Keep -999 rows separately from finite-score stats
-    dq = cmp[(cmp["FMS_UI"] == -999.0) | (cmp["FMS_Batch"] == -999.0)]
-    both_finite = cmp[(cmp["FMS_UI"] != -999.0) & (cmp["FMS_Batch"] != -999.0)]
-
-    lines.append(f"Both finite FMS: {len(both_finite)} / common {len(cmp)}")
-    if not dq.empty:
-        flip = dq[dq["FMS_UI"] != dq["FMS_Batch"]]
+    # v5.1.0: all FMS are pure/finite; Tradeable is the tradeability gate.
+    both = cmp
+    lines.append(f"Common FMS pairs: {len(both)}")
+    if "Tradeable_UI" in cmp.columns and "Tradeable_Batch" in cmp.columns:
+        trade_mismatch = cmp[cmp["Tradeable_UI"] != cmp["Tradeable_Batch"]]
+        n_nt = int((~cmp["Tradeable_UI"].astype(bool)).sum())
         lines.append(
-            f"Tradeability -999 involved: {len(dq)} "
-            f"(path disagreement on -999: {len(flip)})"
+            f"Not tradeable (UI): {n_nt}; "
+            f"Tradeable path disagreement: {len(trade_mismatch)}"
         )
 
-    if both_finite.empty:
-        lines.append("No finite-FMS pairs.")
+    if both.empty:
+        lines.append("No FMS pairs.")
         return "\n".join(lines)
 
-    abs_d = both_finite["abs_d"]
+    abs_d = both["abs_d"]
     lines.append(
-        "dFMS (Batch - UI) among finite pairs -- "
+        "dFMS (Batch - UI) among common pairs -- "
         f"max|d|={abs_d.max():.6f}, median|d|={abs_d.median():.6f}, "
         f"mean|d|={abs_d.mean():.6f}, "
-        f"exact match (|d|<1e-12)={int((abs_d < 1e-12).sum())}/{len(both_finite)}, "
+        f"exact match (|d|<1e-12)={int((abs_d < 1e-12).sum())}/{len(both)}, "
         f"|d|>=0.01={int((abs_d >= 0.01).sum())}, "
         f"|d|>=0.1={int((abs_d >= 0.1).sum())}"
     )
-    rank_ui = both_finite["FMS_UI"].rank(ascending=False)
-    rank_batch = both_finite["FMS_Batch"].rank(ascending=False)
+    rank_ui = both["FMS_UI"].rank(ascending=False)
+    rank_batch = both["FMS_Batch"].rank(ascending=False)
     spearman = rank_ui.corr(rank_batch, method="pearson")
-    lines.append(f"Rank correlation (finite): {spearman:.4f}")
+    lines.append(f"Rank correlation: {spearman:.4f}")
     return "\n".join(lines)
 
 

@@ -10,8 +10,9 @@ synthetic KRW / OHLC fixtures — no live market API.
 Covered behaviors
 -----------------
 - Golden rank order (TREND_UP > MILD_UP > FLAT > CRASHY)
-- Tradeability disqualification → FMS == -999 for CRASHY
-- Missing OHLC skips -999 filter path
+- Tradeability → Tradeable=False for CRASHY; FMS stays finite pure score
+- FMS identical with/without OHLC (score independent of tradeability)
+- Missing OHLC → all Tradeable=True
 - yfinance.download is never called
 - All-NaN column does not crash scoring
 - Non-positive price glitches do not emit ``log`` RuntimeWarnings
@@ -52,7 +53,7 @@ def test_momentum_now_and_delta_rank_order_matches_golden(
     synthetic_ohlc: pd.DataFrame,
     golden_fms_ranks: Dict[str, Any],
 ) -> None:
-    """Strong trend should outrank mild/flat; CRASHY is filtered to -999."""
+    """Strong trend should outrank mild/flat; CRASHY keeps pure FMS, not tradeable."""
     symbols = list(synthetic_prices_krw.columns)
     result = momentum_now_and_delta(
         synthetic_prices_krw,
@@ -62,11 +63,41 @@ def test_momentum_now_and_delta_rank_order_matches_golden(
     )
 
     assert list(result.index) == golden_fms_ranks["symbols_desc_fms"]
-    for symbol, expected in golden_fms_ranks["disqualified"].items():
-        assert result.loc[symbol, "FMS"] == pytest.approx(expected)
+    assert "Tradeable" in result.columns
+    for symbol in golden_fms_ranks["not_tradeable"]:
+        assert bool(result.loc[symbol, "Tradeable"]) is False
+        assert str(result.loc[symbol, "Filter_Status"]) != "정상"
+        fms = float(result.loc[symbol, "FMS"])
+        assert np.isfinite(fms)
+        assert fms != -999.0
     assert "NAIVE_KELLY_20D" not in result.columns
     assert "R_YTD" not in result.columns
     assert "R_1W" not in result.columns
+
+
+def test_fms_independent_of_ohlc_tradeability(
+    synthetic_prices_krw: pd.DataFrame,
+    synthetic_ohlc: pd.DataFrame,
+) -> None:
+    """Pure FMS must be identical whether tradeability filters run or not."""
+    symbols = list(synthetic_prices_krw.columns)
+    with_ohlc = compute_fms_snapshot(
+        synthetic_prices_krw,
+        reference_prices_krw=synthetic_prices_krw,
+        ohlc_data=synthetic_ohlc,
+        symbols=symbols,
+    )
+    without_ohlc = compute_fms_snapshot(
+        synthetic_prices_krw,
+        reference_prices_krw=synthetic_prices_krw,
+        ohlc_data=None,
+        symbols=symbols,
+    )
+    pd.testing.assert_series_equal(
+        with_ohlc["FMS"], without_ohlc["FMS"], check_names=False
+    )
+    assert bool(with_ohlc.loc["CRASHY", "Tradeable"]) is False
+    assert bool(without_ohlc.loc["CRASHY", "Tradeable"]) is True
 
 
 def test_reference_panel_does_not_change_production_fms(
@@ -136,12 +167,17 @@ def test_compute_fms_snapshot_matches_momentum_fms_column(
     )
     aligned = snap["FMS"].reindex(full.index)
     pd.testing.assert_series_equal(aligned, full["FMS"], check_names=False)
+    pd.testing.assert_series_equal(
+        snap["Tradeable"].reindex(full.index),
+        full["Tradeable"],
+        check_names=False,
+    )
 
 
-def test_missing_ohlc_skips_disqualification(
+def test_missing_ohlc_marks_all_tradeable(
     synthetic_prices_krw: pd.DataFrame,
 ) -> None:
-    """Without OHLC, tradeability filter does not force FMS=-999."""
+    """Without OHLC, tradeability is not evaluated — all Tradeable=True."""
     symbols = list(synthetic_prices_krw.columns)
     result = momentum_now_and_delta(
         synthetic_prices_krw,
@@ -151,6 +187,8 @@ def test_missing_ohlc_skips_disqualification(
     )
     assert (result["FMS"] == -999).sum() == 0
     assert result["FMS"].notna().all()
+    assert result["Tradeable"].all()
+    assert (result["Filter_Status"] == "정상").all()
 
 
 def test_fms_scoring_does_not_call_yfinance_download(

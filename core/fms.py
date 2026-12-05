@@ -449,11 +449,12 @@ def score_fms_from_feature_frame(
     reference_features: Optional[pd.DataFrame] = None,
     disqualified_symbols: Optional[set] = None,
 ) -> pd.Series:
-    """Score production FMS (v5.0.0 alive_pullback absolute nonlinear).
+    """Score production FMS (v5.1.0 alive_pullback absolute nonlinear).
 
     ``reference_features`` is accepted for API compatibility with batch/app
-    call sites but is unused by the absolute scorer. Pass disqualified symbols
-    to force tradeability ``FMS = -999``.
+    call sites but is unused by the absolute scorer. ``disqualified_symbols``
+    is also accepted for API compatibility but is a no-op since v5.1.0
+    (tradeability is ``Tradeable`` / ``Filter_Status``, not FMS overwrite).
     """
     return score_production_fms_features(
         features,
@@ -474,13 +475,6 @@ def _mom_snapshot(prices_krw: pd.DataFrame, reference_prices_krw: Optional[pd.Da
     if ohlc_data is not None and symbols is not None:
         disqualification_flags, filter_reasons = calculate_tradeability_filters(ohlc_data, symbols)
 
-    disqualified_symbols = set()
-    if disqualification_flags:
-        disqualified_symbols = {
-            sym for sym, is_disq in disqualification_flags.items()
-            if is_disq and sym in prices_krw.columns
-        }
-
     feature_symbols = symbols if symbols is not None else list(prices_krw.columns)
     production_features = build_panel_feature_frame(
         prices_krw, symbols=feature_symbols
@@ -492,14 +486,27 @@ def _mom_snapshot(prices_krw: pd.DataFrame, reference_prices_krw: Optional[pd.Da
             reference_prices_krw,
             symbols=list(reference_prices_krw.columns),
         )
+    # Pure alive_pullback FMS — tradeability never overwrites the score.
     FMS = score_fms_from_feature_frame(
         production_features,
         reference_features=reference_features,
-        disqualified_symbols=disqualified_symbols,
+        disqualified_symbols=None,
     )
     filter_reasons_series = pd.Series(
         filter_reasons, name="Filter_Status"
     ).reindex(production_features.index, fill_value="정상")
+    if disqualification_flags:
+        tradeable_series = pd.Series(
+            {
+                sym: (not bool(is_disq))
+                for sym, is_disq in disqualification_flags.items()
+            },
+            name="Tradeable",
+        ).reindex(production_features.index, fill_value=True)
+    else:
+        tradeable_series = pd.Series(
+            True, index=production_features.index, name="Tradeable"
+        )
     display_columns = [
         "R_1M",
         "R_3M",
@@ -520,6 +527,7 @@ def _mom_snapshot(prices_krw: pd.DataFrame, reference_prices_krw: Optional[pd.Da
     snap = production_features.reindex(columns=display_columns).copy()
     snap = snap.rename(columns={"Vol20_Ann": "Vol20(ann)"})
     snap["FMS"] = FMS
+    snap["Tradeable"] = tradeable_series.astype(bool)
     snap["Filter_Status"] = filter_reasons_series
     return snap
 
@@ -539,13 +547,26 @@ def compute_fms_snapshot(prices_krw: pd.DataFrame, reference_prices_krw: Optiona
 
 def momentum_now_and_delta(prices_krw: pd.DataFrame, reference_prices_krw: Optional[pd.DataFrame] = None,
                            ohlc_data: Optional[pd.DataFrame] = None, symbols: Optional[List[str]] = None) -> pd.DataFrame:
-    """Compute FMS plus 1D/5D deltas from injected KRW price panels (no network I/O)."""
+    """Compute FMS plus 1D/5D deltas from injected KRW price panels (no network I/O).
+
+    Tradeability (``Tradeable`` / ``Filter_Status``) is evaluated only on the
+    current snapshot. Historical ``d1``/``d5`` panels pass ``ohlc_data=None``
+    because only pure FMS is subtracted for ΔFMS.
+    """
     prices_krw = mask_non_positive_prices(prices_krw)
     if reference_prices_krw is not None:
         reference_prices_krw = mask_non_positive_prices(reference_prices_krw)
     now = compute_fms_snapshot(prices_krw, reference_prices_krw, ohlc_data, symbols)
-    d1 = _mom_snapshot(prices_krw.iloc[:-1], reference_prices_krw, ohlc_data, symbols) if len(prices_krw) > 1 else now * np.nan
-    d5 = _mom_snapshot(prices_krw.iloc[:-5], reference_prices_krw, ohlc_data, symbols) if len(prices_krw) > 5 else now * np.nan
+    d1 = (
+        _mom_snapshot(prices_krw.iloc[:-1], reference_prices_krw, None, symbols)
+        if len(prices_krw) > 1
+        else now * np.nan
+    )
+    d5 = (
+        _mom_snapshot(prices_krw.iloc[:-5], reference_prices_krw, None, symbols)
+        if len(prices_krw) > 5
+        else now * np.nan
+    )
     df = now.copy()
     df['ΔFMS_1D'] = df['FMS'] - d1['FMS']
     df['ΔFMS_5D'] = df['FMS'] - d5['FMS']
