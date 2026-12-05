@@ -127,6 +127,33 @@ def build_fms_action_series(
     return pd.Series(labels, index=mom_df.index, name=MOMENTUM_ACTION_COL)
 
 
+def symbols_for_detail_chart_scale(
+    ordered_symbols: Sequence[str],
+    mom: pd.DataFrame,
+) -> List[str]:
+    """Watchlist symbols included in shared detail-view y-range.
+
+    v5.1+: include every symbol with a **finite** FMS. ``Tradeable`` must not
+    exclude names — holdings with ``Tradeable=False`` (적립중단) still need to
+    fit the Rebased/Drawdown scale. Pre-v5.1 ``FMS == -999`` exclusion is gone.
+    """
+    if mom is None or mom.empty or "FMS" not in mom.columns:
+        return [str(s) for s in ordered_symbols]
+    out: List[str] = []
+    for sym in ordered_symbols:
+        key = str(sym)
+        if key not in mom.index:
+            continue
+        fms = mom.loc[key, "FMS"]
+        try:
+            if pd.isna(fms) or not np.isfinite(float(fms)):
+                continue
+        except (TypeError, ValueError):
+            continue
+        out.append(key)
+    return out
+
+
 def momentum_table_column_order(
     available_columns: Iterable[str],
     feature_order: Sequence[str] = MOMENTUM_TABLE_FMS_FEATURE_ORDER,

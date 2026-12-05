@@ -4,18 +4,18 @@
 > 이 프로젝트의 모든 코드 수정·기능 추가·버그 수정은 본 문서의 원칙을 따른다.  
 > 문서와 코드가 상충하면 우선순위는 **1) 실제 동작 소스코드 → 2) `.cursorrules` → 3) 본 문서 및 `docs/*.md`**.
 
-최종 갱신: 2026-12-05 (KST) · 제품 버전 v5.1.1
+최종 갱신: 2026-12-05 (KST) · 제품 버전 v5.1.2
 
 ---
 
 ## 0. 현재 구축된 검증 하네스 (v5.1.x)
 
-### UI / 시장 데이터 캐시 (v5.0.3 / v5.0.14–5.0.15 / v5.1.1)
+### UI / 시장 데이터 캐시 (v5.0.3 / v5.0.14–5.0.15 / v5.1.1–5.1.2)
 
 | 자산 | 역할 | 검증 방법 |
 |------|------|-----------|
 | `adapters/ui_data_bundle.py` (`fingerprint_price_panel` / `DetailViewAtom` / `reconcile_detail_selection`) | 세부보기 심볼↔시계열 원자 결합 · 세션 번들 지문 | `test_ui_panel_fingerprint.py` / `test_detail_view_atom.py` |
-| `adapters/ui_data_bundle.py` (`classify_fms_action` / `build_fms_action_series` / `momentum_table_column_order`) | 모멘텀 테이블 **적립/편출** 라벨 · 컬럼 순서 | `test_momentum_table_action.py` |
+| `adapters/ui_data_bundle.py` (`classify_fms_action` / `build_fms_action_series` / `momentum_table_column_order` / `symbols_for_detail_chart_scale`) | 적립/편출 라벨 · 컬럼 순서 · 세부보기 스케일(유한 FMS) | `test_momentum_table_action.py` |
 | `config.FMS_ACTION_CUT_{300K,200K,EXIT}` | UI 액션 컷오프 (백테스트 튜닝용) | 동일 |
 | `core/indicators.py` (`rolling_close_median`) | **MED3** SSOT (세부보기 차트 + 거래적합성 하방리스크) | `test_indicators` / `test_detail_chart_med3` |
 | `adapters/ui_data_bundle.py` (`rolling_close_median` re-export) | app 세부보기 차트 orchestration | `test_detail_chart_med3` (core≡adapters) |
@@ -65,6 +65,14 @@
 | `scripts/fixtures/generate_cash_like_panel.py` | 현금성/채권/주식 경로 fixture 재생성기 | 필요 시만 |
 | `scripts/fixtures/prefilter_band_sample_fms.csv` | Finviz 사전필터 경계 밴드 실측 증거 (LIVE 산출) | 수동 참고 |
 | `scripts/analyze_prefilter_impact.py` | Finviz 사전필터 tightness 실측 (LIVE; 운영 미import) | `python scripts/analyze_prefilter_impact.py` |
+
+**v5.1.2 검증 요약 (2026-12-05 — 세부보기 공유 y-range)**
+
+1. `symbols_for_detail_chart_scale`: **유한 FMS**만 포함; `Tradeable`으로 제외하지 않음.
+2. 원인: v5.1.0이 옛 `FMS!=-999` 스케일 게이트를 `Tradeable==True`로 치환 → 적립중단
+   (고FMS+실격) 종목 Rebased/Drawdown 상단 잘림.
+3. 회귀: `test_detail_chart_scale_includes_not_tradeable_finite_fms`.
+4. work-plan: `docs/work-plans/2026-12-05-detail-chart-scale-tradeable.md`.
 
 **v5.1.1 검증 요약 (2026-12-05 — 모멘텀 테이블 적립/편출)**
 
@@ -322,7 +330,8 @@
 
 ### 2026-07-20 세션 — UI (v4.4.8)
 
-- 세부보기 하단 Drawdown: 선택 기간·관심종목 전체 min/max로 y-range 고정 (상단 Rebased 100과 동일; Tradeable=False 제외).
+- 세부보기 하단 Drawdown: 선택 기간·관심종목 전체 min/max로 y-range 고정 (상단 Rebased 100과 동일;
+  유한 FMS 포함 · Tradeable과 무관 — v5.1.2).
 - `관심종목 초기화` 버튼 제거 — 운영 실수 방지.
 
 ### 가격 / 배당 정책 (확정)

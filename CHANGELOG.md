@@ -5,6 +5,19 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [5.1.2] - 2026-12-05
+
+### 수정
+
+- **세부보기 공유 y-range**: `Tradeable=False`(적립중단) 종목을 스케일에서 빼던
+  잔존 `-999` 대체를 제거. 유한 FMS면 Rebased/Drawdown 공통 스케일에 포함
+  (`symbols_for_detail_chart_scale`).
+
+### 검증 하네스
+
+- `test_momentum_table_action.test_detail_chart_scale_includes_not_tradeable_finite_fms`
+- work-plan: `docs/work-plans/2026-12-05-detail-chart-scale-tradeable.md`
+
 ## [5.1.1] - 2026-12-05
 
 ### 추가

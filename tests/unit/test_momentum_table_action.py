@@ -1,10 +1,11 @@
 """
-Unit tests for momentum-table FMS action labels (v5.1.1 Validation Harness).
+Unit tests for momentum-table action labels + detail chart scale (v5.1.1–5.1.2).
 
 Purpose
 -------
 Lock ``classify_fms_action`` / ``build_fms_action_series`` /
-``momentum_table_column_order`` without Streamlit or network I/O.
+``momentum_table_column_order`` / ``symbols_for_detail_chart_scale``
+without Streamlit or network I/O.
 
 Covered behaviors
 -----------------
@@ -13,6 +14,7 @@ Covered behaviors
 - NaN FMS → "-"; Tradeable NaN fail-closed
 - Filter_Status fallback when Tradeable column missing
 - Column order: FMS immediately followed by MOMENTUM_ACTION_COL
+- Detail y-range (v5.1.2): finite FMS included even when Tradeable=False
 
 Usage (from repo root)
 ----------------------
@@ -37,6 +39,7 @@ from adapters.ui_data_bundle import (
     build_fms_action_series,
     classify_fms_action,
     momentum_table_column_order,
+    symbols_for_detail_chart_scale,
 )
 from config import (
     FMS_ACTION_CUT_200K,
@@ -111,6 +114,21 @@ def test_build_fms_action_series_filter_status_fallback() -> None:
 def test_build_fms_action_series_no_tradeability_cols_defaults_true() -> None:
     mom = pd.DataFrame({"FMS": [5.0]}, index=["X"])
     assert build_fms_action_series(mom).loc["X"] == FMS_ACTION_200K
+
+
+def test_detail_chart_scale_includes_not_tradeable_finite_fms() -> None:
+    """Tradeable=False (적립중단) must still participate in shared y-range."""
+    mom = pd.DataFrame(
+        {
+            "FMS": [8.0, 5.0, np.nan],
+            "Tradeable": [False, True, True],
+        },
+        index=["HOLD_DQ", "OK", "MISSING"],
+    )
+    scaled = symbols_for_detail_chart_scale(
+        ["HOLD_DQ", "OK", "MISSING", "ABSENT"], mom
+    )
+    assert scaled == ["HOLD_DQ", "OK"]
 
 
 def test_momentum_table_column_order_action_right_after_fms() -> None:

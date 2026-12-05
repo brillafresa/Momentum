@@ -1,6 +1,6 @@
 # app.py
 # -*- coding: utf-8 -*-
-# KRW Momentum Radar - v5.1.1
+# KRW Momentum Radar - v5.1.2
 # 
 # 주요 기능:
 # - FMS(Fast Momentum Score) 기반 모멘텀 분석 (v5.0 alive_pullback nonlinear)
@@ -48,6 +48,7 @@ from adapters.ui_data_bundle import (
     momentum_table_column_order,
     reconcile_detail_selection,
     rolling_close_median,
+    symbols_for_detail_chart_scale,
     watchlist_bundle_key,
 )
 from config import (
@@ -117,7 +118,7 @@ def classify(sym):
 # ------------------------------
 # 페이지/스타일
 # ------------------------------
-st.set_page_config(page_title="KRW Momentum Radar v5.1.1", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v5.1.2", page_icon="⚡", layout="wide")
 st.markdown("""
 <style>
 .block-container {padding-top: 0.8rem;}
@@ -907,7 +908,7 @@ with st.spinner("종목명(풀네임) 로딩 중…(최초 1회만 다소 지연
     NAME_MAP = fetch_long_names(list(prices_krw.columns))
 
 
-st.title("⚡ KRW Momentum Radar v5.1.1")
+st.title("⚡ KRW Momentum Radar v5.1.2")
 
 
 
@@ -1145,18 +1146,9 @@ else:
             pad = (mx - mn) * 0.05
             return (mn - pad, mx + pad)
 
-        def _is_tradeable_for_scale(sym: str) -> bool:
-            if sym not in mom.index or pd.isna(mom.loc[sym, "FMS"]):
-                return False
-            if "Tradeable" in mom.columns:
-                val = mom.loc[sym, "Tradeable"]
-                if pd.isna(val):
-                    return False
-                return bool(val)
-            # Legacy fallback before Tradeable column existed
-            return mom.loc[sym, "FMS"] != -999.0
-
-        valid_for_scale = [sym for sym in ordered_options if _is_tradeable_for_scale(sym)]
+        # Shared y-range: finite FMS only. Do NOT drop Tradeable=False
+        # (적립중단 holdings) — that was a leftover of the old FMS=-999 gate.
+        valid_for_scale = symbols_for_detail_chart_scale(ordered_options, mom)
         base_prices = prices_krw[valid_for_scale] if valid_for_scale else prices_krw[ordered_options]
         y_global_log = _global_rebased_log_range(base_prices, period)
         y_dd_global = _global_drawdown_range(base_prices, period)

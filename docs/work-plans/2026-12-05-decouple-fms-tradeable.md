@@ -19,7 +19,8 @@ FMS는 순수 모멘텀 점수로 두고, 신규 편입 후보 단계에서만 `
 - `universe_utils.save/load_scan_results(..., tradeable_only=True)`:
   FMS threshold AND Tradeable; CSV NaN → False fail-closed; 구 CSV 폴백
 - `run_scan_batch`: watchlist 실격 축소 제거 (전체 제외 집합 유지)
-- `app.py`: 도움말·테이블 컬럼·차트 스케일·진단에 Tradeable/순수 FMS 반영
+- `app.py`: 도움말·테이블 컬럼·진단에 Tradeable/순수 FMS 반영
+  (세부보기 y-range의 Tradeable 제외는 **잘못**이었고 v5.1.2에서 철회)
 
 ### Boundary
 
