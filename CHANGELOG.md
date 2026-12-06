@@ -5,6 +5,46 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [5.2.0] - 2026-12-06
+
+### 변경
+
+- **레버리지/인버스 ETF 전면 제외 (미국·한국·홍콩)**: 롱숏·곱버스 포함. 정책 SSOT
+  `core/universe_policy.py` (`is_leveraged_or_inverse_etf` / `filter_leveraged_or_inverse`).
+  구 `universe_utils.is_leveraged_or_inverse_etf` 휴리스틱은 삭제 (호출처 없음; 로더는
+  `universe_utils._exclude_leveraged_inverse`로 정책 데이터를 주입). 근거 계층(먼저 일치 우선):
+  KRX `추적배수`≠`일반` → HKEX L&I 코드대(7200–7399 / 7500–7599 / 7700–7799 / 87200–87399)
+  → 미국 curated/스냅샷 티커 → 한글 키워드(레버리지·인버스·곱버스·숏·N배) → 펀드 문맥 영문 규칙
+  (Finviz `Industry == 'Exchange Traded Fund'` 등 `is_fund is not False`일 때만).
+- `CURATED_US_LEVERAGED_INVERSE`에 과거 상장폐지 대표 L&I 포함 (TVIX, XIV, ZIV, UGAZ, DGAZ, GASL, GASX, JDST,
+  UWTI, DWTI 등; BackTestMomentum 과거 구간 이식 대비). VXX/VIXY는 1배 변동성 ETN/ETF로 제외하지 않음.
+- 로더 방어 필터: `load_universe_file`(FREE US/KR/HK + IRP) · `load_korean_universe`, Finviz 갱신 4단계.
+- **`적립/편출` 편출 컷**: `config.FMS_ACTION_CUT_EXIT` 1.5 → **0.75** (컷 7.5/4.5/0.75).
+
+### 수정
+
+- 구 휴리스틱 오탐 제거: `PRO`/`INV`/`LEV` 부분문자열(Properties/Products/Procter/Progressive …),
+  `\d+X` 패턴의 KRX 영숫자 코드(`0112X0.KS` 등) 오차단.
+
+### 추가
+
+- `policy_data/krx_etf_tracking_multiple.csv` (컬럼 `Symbol,Name,TrackingLabel,MarketScope,AsOf`) +
+  `core/krx_universe.py`, `scripts/build_krx_etf_tracking_multiple.py`,
+  `scripts/build_korean_etf_universes_from_krx.py` (KRX [13104] CSV 입력).
+- 국내 ETF 유니버스 재생성: `korean_etf_univers.csv`(IRP) 955→1090행, `korean_universe.csv`
+  862→933행 (주식 350행 보존; 국내 인버스 16 + 롱숏 2 + 폐지 22 제거, 과거 수동 제외 9개 재포함).
+
+### 검증 하네스
+
+- `tests/unit/test_leveraged_inverse_policy.py`, `tests/unit/test_universe_loader_leveraged_inverse.py`,
+  `tests/contract/test_universe_csv_no_leveraged_inverse.py`, `tests/unit/test_momentum_table_action.py`(0.75 경계)
+- `harness/report_universe_leveraged_inverse.py`: 유니버스 CSV 오프라인 제외 리포트 (`--demo` 엣지 케이스; 위반 시 exit 1)
+- FMS 수식·골든 순위 불변 (`python -m harness.run_fms_snapshot` 동일 출력)
+- 출처: HKEX 증권 번호 대역(SCAP), KRX [13104] ETF 추적배수, Morningstar 카테고리, Finviz Industry.
+- 참고: yfinance 0.2.65에는 `ETFQuery`가 없고 `FundQuery`는 뮤추얼펀드만 반환해, 미국 Morningstar 스냅샷
+  (`policy_data/us_leveraged_inverse_etfs.csv`)은 미생성 (`scripts/build_us_leveraged_inverse_snapshot.py`는
+  `ETFQuery` 지원 버전에서만 동작, 아니면 exit 2). 로더는 파일 존재 시에만 사용 (fail-open), 현재는 curated 목록만 적용.
+
 ## [5.1.3] - 2026-12-05
 
 ### 추가

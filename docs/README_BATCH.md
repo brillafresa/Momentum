@@ -56,6 +56,7 @@
 
 ## 동작 참고
 - 배치 실행 시 유니버스를 강제로 재스크린합니다 (FREE: Finviz `set_filter` + 로컬 후처리 + `korean_universe.csv` + `hongkong_universe.csv` 병합).
+- **v5.2.0 레버리지/인버스 제외:** 유니버스 로드·Finviz 갱신 단계에서 미국·한국·홍콩의 레버리지·인버스(롱숏 포함) ETF를 자동 제외합니다 (`core/universe_policy.py`; 근거: KRX `추적배수` 스냅샷 `policy_data/krx_etf_tracking_multiple.csv` → HKEX L&I 코드대 → 미국 curated 티커 → 이름 규칙). 로그 메시지에 `레버리지/인버스 제외 N개`가 표시됩니다. 국내 ETF 유니버스 갱신 절차는 `scripts/README.md` 참조.
 - Finviz Overview fetch는 `finviz_screener_view_resilient()`로 per-page 재시도·partial fallback 합니다 (마지막 페이지 hang 방지).
 - **v5.0.13:** 스크리너 HTML은 `fv-table` 그리드다. 총건수는 `.fv-table_toolbar-count`, 티커는 `data-ticker`. `#pageSelect` / `screener_table`이 없어도 페이지 수는 `ceil(총건수/20)`. 회귀: `python -m pytest tests/unit/test_finviz_screener_pagination.py -q`.
 - 개발 시 Finviz 갱신 생략: `python run_scan_batch.py --skip-universe-update`

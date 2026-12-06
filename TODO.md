@@ -1,13 +1,24 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-05** (KST) · 제품 버전 **v5.1.3**
+> 최종 갱신: **2026-12-06** (KST) · 제품 버전 **v5.2.0**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-06 — 레버리지/인버스 전면 제외 + 편출 컷 0.75 (v5.2.0)
+
+- [x] `core/universe_policy.py` 근거 계층 정책 + `universe_utils` re-export·로더 방어 필터
+- [x] KRX 스냅샷 `policy_data/krx_etf_tracking_multiple.csv` + 재생성 스크립트 (IRP 1090 / KR 933행)
+- [x] 과거 상장폐지 L&I 티커(TVIX, XIV, UGAZ, DGAZ, JDST, GASL, GASX …) curated 포함
+- [x] `FMS_ACTION_CUT_EXIT` 1.5 → 0.75 + 경계 테스트
+- [x] pytest: policy / loader / CSV contract / exit-cut
+- [ ] (주기) KRX [13104] CSV 재다운로드 → 스냅샷·유니버스 재생성 (`docs` 참고: scripts/build_*_krx*.py)
+- [ ] (선택) 미국 Morningstar L&I 스냅샷 `policy_data/us_leveraged_inverse_etfs.csv` (yfinance ETFQuery 지원 버전 필요)
+- [ ] 배치 재실행 권장: `scan_results/latest_*`에 구 인버스 종목이 남아 있을 수 있음
 
 ### 2026-12-05 — 세부보기 캡션에 FMS·적립/편출 (v5.1.3)
 
@@ -266,7 +277,11 @@
 | `tests/unit/test_hk_universe_loader.py` | FREE HK 병합 / IRP 제외 | (pytest 포함) |
 | `tests/unit/test_finviz_screener_pagination.py` | Finviz 페이지 재시도·partial fallback · **fv-table 총건수/`data-ticker`** (인라인 Mock HTML) | `python -m pytest tests/unit/test_finviz_screener_pagination.py -q` |
 | `tests/unit/test_detail_chart_med3.py` | MED3 overlay · mean≠median · core≡adapters re-export | `python -m pytest tests/unit/test_detail_chart_med3.py -q` |
-| `tests/unit/test_momentum_table_action.py` | 적립/편출 경계·Tradeable·컬럼 순서 (UI 전용) | `python -m pytest tests/unit/test_momentum_table_action.py -q` |
+| `tests/unit/test_momentum_table_action.py` | 적립/편출 경계(편출 <0.75)·Tradeable·컬럼 순서 (UI 전용) | `python -m pytest tests/unit/test_momentum_table_action.py -q` |
+| `tests/unit/test_leveraged_inverse_policy.py` | 레버리지/인버스 정책 근거 계층·오탐 방지·KRX 재생성 (v5.2.0) | (pytest 포함) |
+| `tests/unit/test_universe_loader_leveraged_inverse.py` | 로더 방어 필터·fail-open | (pytest 포함) |
+| `tests/contract/test_universe_csv_no_leveraged_inverse.py` | 체크인 유니버스 CSV 위반 0건·스냅샷 스키마 | (pytest 포함) |
+| `harness/report_universe_leveraged_inverse.py` | 유니버스 제외 리포트 (오프라인) | `python -m harness.report_universe_leveraged_inverse` |
 | `scripts/build_hk_universe_from_indices.py` | HK 유니버스 LIVE 재생성 (운영 미import) | `python scripts/build_hk_universe_from_indices.py` |
 | `tests/contract/test_no_network_in_core.py` | `core/` 네트워크 import 금지 | (pytest 포함) |
 | `harness/run_fms_snapshot.py` | fixture → FMS 테이블 육안 확인 | `python -m harness.run_fms_snapshot` |
@@ -278,9 +293,11 @@
 
 ## 지금 당장 (Next — 우선순위 순)
 
-> **2026-12-05**: v5.1.3 세부보기 캡션 FMS·적립/편출. FMS alive_pullback 수식 불변.  
+> **2026-12-06**: v5.2.0 레버리지/인버스 유니버스 전면 제외 + 편출 컷 0.75. FMS alive_pullback 수식 불변.  
+> **2026-12-05**: v5.1.3 세부보기 캡션 FMS·적립/편출.  
 > 다음 기본 축은 사용자 명시 UI pain, 또는 중기 엔트리포인트/adapters 잔여 정리.
 
+- [x] **2026-12-06 레버리지/인버스 전면 제외 (v5.2.0)**: `core/universe_policy.py` · KRX 스냅샷 · 국내 ETF 유니버스 재생성 · 편출 컷 0.75
 - [x] **2026-12-05 세부보기 캡션**: 종목코드·명 + FMS + 적립/편출
 - [x] **2026-12-05 세부보기 스케일**: Tradeable=False도 유한 FMS면 y-range 포함
 - [x] **2026-12-05 적립/편출 컬럼**: FMS 직후 액션 라벨 (config 컷)

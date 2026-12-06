@@ -1,6 +1,6 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v5.1.3**는 다국가 주식 시장의 모멘텀을 실시간으로 분석하고 시각화하는 Streamlit 웹 애플리케이션입니다.
+⚡ **KRW Momentum Radar v5.2.0**는 다국가 주식 시장의 모멘텀을 실시간으로 분석하고 시각화하는 Streamlit 웹 애플리케이션입니다.
 
 ## 🌟 주요 기능
 
@@ -58,7 +58,8 @@
 - **실시간 유니버스 스크리닝**: Finviz.com 기반으로 미국 전체 시장(8,000+ 종목)에서 유망주 발굴
 - **2단계 추진 로켓 방식**: 사전 필터링 + 온디맨드 FMS 스캔으로 성능 최적화
 - **동적 스크리닝**: 가격 $5+, 거래량 200K+, 1개월 수익률 0%+ 등 다중 필터 자동 적용
-- **레버리지/인버스 ETF 제외**: 모멘텀의 본질을 흐리는 레버리지형 ETF 자동 제외
+- **레버리지/인버스 ETF 제외 (v5.2.0)**: 미국·한국·홍콩 유니버스에서 레버리지·인버스(곱버스·롱숏 포함) ETF 자동 제외
+  (KRX `추적배수` · HKEX L&I 코드대 · 미국 티커 denylist · 이름 규칙; 수동 관심종목 추가는 제한 없음)
 - **FMS 기반 랭킹**: 강력한 모멘텀을 가진 신규 종목 자동 발견
 - **원클릭 추가**: 발견된 종목을 관심종목에 즉시 추가
 
@@ -114,7 +115,7 @@ streamlit run app.py --server.port 8501
 ### 🇰🇷 한국 (KRW)
 
 - 대형주: 삼성전자(005930.KS)
-- 국내 지수 ETF: KODEX, TIGER, ARIRANG 1배 지수 및 인버스 상품
+- 국내상장 ETF: KRX `추적배수=일반`(1배) 국내 기초자산 ETF만 포함 (레버리지·인버스·롱숏 제외; FREE는 국내 기초시장, IRP는 전 종목)
 
 ### 🇯🇵 일본 (JPY)
 
@@ -145,7 +146,7 @@ streamlit run app.py --server.port 8501
 - Windows 작업 스케줄러 설정 방법은 [`docs/README_BATCH.md`](docs/README_BATCH.md)를 참조하세요.
 - 앱/배치 모두 동일한 단일 FMS/필터 로직(`core/fms.py` · `core/fms_features.py`)을 사용합니다.
 - yfinance 레이트리밋 발생 시 지수 백오프로 최대 10회 재시도하며, 상장폐지/데이터 없음은 건너뜁니다.
-- **다국가 스캔**: USA(Finviz 스크리닝) + Korea(KOSPI 200 + KOSDAQ 150 + 국내 지수 ETF 1배/인버스) 통합 스캔 지원
+- **다국가 스캔**: USA(Finviz 스크리닝) + Korea(KOSPI 200 + KOSDAQ 150 + 국내 1배 ETF) 통합 스캔 지원
 - **계좌 모드별 스캔**: 자유투자계좌(FREE)와 퇴직연금IRP(IRP) 모드별로 다른 유니버스 스캔
   - FREE 모드: 미국(Finviz) + 한국(KOSPI200/KOSDAQ150/국내상장 ETF 전 종목)
   - IRP 모드: 국내상장 ETF 전 종목 (korean_etf_univers.csv)
@@ -227,14 +228,19 @@ python -m calibration.fms_recalib_plot_residuals
 
 ## 📝 버전 히스토리
 
-### v5.1.3 (현재)
+### v5.2.0 (현재)
+- **레버리지/인버스 ETF 전면 제외**: 근거 계층 정책 `core/universe_policy.py` (KRX `추적배수` → HKEX L&I 코드대 → 미국 curated/스냅샷 티커 → 한글 키워드 → 펀드 문맥 영문 규칙). 과거 상장폐지 대표 L&I(TVIX, XIV, UGAZ, DGAZ, JDST, GASL, GASX 등) 포함
+- **국내 ETF 유니버스 갱신**: KRX 스냅샷(`policy_data/krx_etf_tracking_multiple.csv`, 컬럼 `TrackingLabel`)로 `korean_etf_univers.csv`(IRP) · `korean_universe.csv` 재생성; 과거 수동 제외 9개 규칙 일관성 위해 재포함
+- **`적립/편출` 편출 컷**: `FMS_ACTION_CUT_EXIT` 1.5 → **0.75** (컷 7.5/4.5/0.75)
+
+### v5.1.3
 - **세부보기 캡션**: 종목코드·종목명 + FMS + 적립/편출 상태
 
 ### v5.1.2
 - **세부보기 스케일**: `Tradeable=False`(적립중단)도 유한 FMS면 공통 y-range에 포함
 
 ### v5.1.1
-- **모멘텀 테이블 `적립/편출`**: FMS 직후 30만/20만/적립중단/편출 (config 컷 7.5/4.5/1.5)
+- **모멘텀 테이블 `적립/편출`**: FMS 직후 30만/20만/적립중단/편출 (config 컷 7.5/4.5/1.5; v5.2.0부터 편출 컷 0.75)
 
 ### v5.1.0
 - **FMS / Tradeable 분리**: 거래적합성 실격 시 `FMS=-999` 덮어쓰기 폐기. 순수 alive_pullback FMS 유지 + `Tradeable` bool

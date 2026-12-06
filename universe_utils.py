@@ -14,6 +14,9 @@ from datetime import datetime
 import pytz
 from typing import Tuple, Optional, Any
 
+from core.krx_universe import TRACKING_LABEL_COL as KRX_TRACKING_LABEL_COL
+from core.universe_policy import filter_leveraged_or_inverse
+
 import requests
 from bs4 import BeautifulSoup
 
@@ -384,69 +387,54 @@ def finviz_screener_view_resilient(
     return df
 
 
-def is_leveraged_or_inverse_etf(ticker: str, name: str = "") -> bool:
-    """
-    레버리지 또는 인버스 ETF인지 판단합니다.
-    
-    일반적인 레버리지/인버스 ETF 패턴:
-    - 숫자 + X (2X, 3X, 2x, 3x 등)
-    - Leverage, Inverse, Short, Bear, Ultra 같은 키워드
-    - 특정 티커 패턴 (LLYX, SMST, GGLL, GOOX 등)
-    
-    Args:
-        ticker (str): 티커 심볼
-        name (str): 종목명 (선택사항, 티커만으로 판단 불가능할 경우 사용)
-    
-    Returns:
-        bool: 레버리지/인버스 ETF이면 True, 아니면 False
-    """
-    ticker_upper = str(ticker).upper().strip()
-    name_upper = str(name).upper().strip()
-    
-    # 레버리지/인버스 키워드 패턴
-    leverage_keywords = [
-        'LEVERAGE', 'LEVERAGED', 'LEV',
-        'INVERSE', 'INV', 'SHORT', 'BEAR',
-        'ULTRA', 'PRO', 'BULL'
-    ]
-    
-    # 숫자 + X 패턴 (2X, 3X, 2x, 3x 등)
-    numeric_leverage_pattern = r'\d+[Xx]'
-    
-    # 티커 패턴 체크
-    # 알려진 레버리지/인버스 ETF 티커 패턴들
-    known_leverage_patterns = [
-        'LLYX', 'SMST', 'GGLL', 'GOOX',  # 사용자가 보고한 패턴
-        'TQQQ', 'SQQQ', 'SOXL', 'SOXS',  # 일반적인 레버리지/인버스 ETF
-        'UPRO', 'SPXU', 'UDOW', 'SDOW',  # 주요 레버리지/인버스 ETF
-    ]
-    
-    # 1. 티커가 알려진 레버리지/인버스 ETF 패턴과 정확히 일치하는지 체크
-    if ticker_upper in known_leverage_patterns:
-        return True
-    
-    # 2. 숫자 + X 패턴 체크 (2X, 3X 등)
-    if re.search(numeric_leverage_pattern, ticker_upper) or re.search(numeric_leverage_pattern, name_upper):
-        return True
-    
-    # 3. 레버리지/인버스 키워드 체크
-    for keyword in leverage_keywords:
-        if keyword in ticker_upper or keyword in name_upper:
-            return True
-    
-    # 4. 특정 티커 패턴 체크 (4글자 티커가 특정 패턴을 포함하는 경우)
-    # 예: LLYX, SMST, GGLL, GOOX 같은 패턴
-    if len(ticker_upper) >= 4:
-        # 마지막 글자가 X로 끝나는 패턴 (LLYX 등)
-        if ticker_upper.endswith('X') and len(ticker_upper) == 4:
-            # 앞 3글자가 모두 대문자인 경우 (레버리지 ETF 가능성 높음)
-            if ticker_upper[:3].isalpha() and ticker_upper[:3].isupper():
-                # 일부 예외 처리 (예: 일반적인 ETF도 X로 끝날 수 있음)
-                # 더 정확한 판단을 위해 종목명도 체크
-                if name_upper and ('LEVERAGE' in name_upper or 'INVERSE' in name_upper or 'ULTRA' in name_upper):
-                    return True
-    
-    return False
+# ---------------------------------------------------------------------------
+# Leveraged / inverse exclusion policy (v5.2.0)
+# ---------------------------------------------------------------------------
+# Pure judgement lives in ``core.universe_policy``. The helpers below only read the optional ``policy_data/`` snapshots (missing
+# files fail open: name / code-range / curated rules still apply).
+
+POLICY_DATA_DIR = "policy_data"
+KRX_TRACKING_SNAPSHOT_PATH = os.path.join(POLICY_DATA_DIR, "krx_etf_tracking_multiple.csv")
+US_LEVERAGED_INVERSE_SNAPSHOT_PATH = os.path.join(POLICY_DATA_DIR, "us_leveraged_inverse_etfs.csv")
+
+
+def load_krx_tracking_labels(path: str = KRX_TRACKING_SNAPSHOT_PATH) -> dict:
+    """Load ``{Symbol: TrackingLabel}`` from the KRX snapshot ({} if missing/unreadable)."""
+    try:
+        if not os.path.exists(path):
+            return {}
+        snap = pd.read_csv(path, dtype=str)
+        if "Symbol" not in snap.columns or KRX_TRACKING_LABEL_COL not in snap.columns:
+            return {}
+        return dict(zip(snap["Symbol"].astype(str), snap[KRX_TRACKING_LABEL_COL].astype(str)))
+    except Exception:
+        return {}
+
+
+def load_us_leveraged_inverse_denylist(path: str = US_LEVERAGED_INVERSE_SNAPSHOT_PATH) -> frozenset:
+    """Load the Morningstar-category snapshot of US L&I tickers (empty set if missing)."""
+    try:
+        if not os.path.exists(path):
+            return frozenset()
+        snap = pd.read_csv(path, dtype=str)
+        if "Symbol" not in snap.columns:
+            return frozenset()
+        return frozenset(s.strip().upper() for s in snap["Symbol"].dropna().astype(str) if s.strip())
+    except Exception:
+        return frozenset()
+
+
+def _exclude_leveraged_inverse(df, *, symbol_col, name_col=None, fund_col=None):
+    """Apply the L&I policy to a universe frame; returns ``(kept_df, excluded_symbols)``."""
+    return filter_leveraged_or_inverse(
+        df,
+        symbol_col=symbol_col,
+        name_col=name_col,
+        fund_col=fund_col,
+        tracking_labels=load_krx_tracking_labels(),
+        denylist=load_us_leveraged_inverse_denylist(),
+    )
+
 
 def check_universe_file_freshness(mode: str = MODE_FREE):
     """
@@ -615,17 +603,16 @@ def update_universe_file(progress_callback=None, status_callback=None):
             if progress_callback:
                 progress_callback(0.9, "🚫 레버리지/인버스 ETF 제외 필터링 중...")
 
-            excluded_tickers = []
-            for _, row in df.iterrows():
-                ticker = str(row['Ticker'])
-                # 종목명이 있으면 함께 체크 (더 정확한 판단)
-                name = str(row.get('Company', '')) if 'Company' in row else ""
-                
-                if is_leveraged_or_inverse_etf(ticker, name):
-                    excluded_tickers.append(ticker)
+            # Finviz Industry == 'Exchange Traded Fund' marks funds; stock rows skip the
+            # English name rules (no Procter / Progressive style false positives).
+            df, excluded_tickers = _exclude_leveraged_inverse(
+                df,
+                symbol_col='Ticker',
+                name_col='Company' if 'Company' in df.columns else None,
+                fund_col='Industry' if 'Industry' in df.columns else None,
+            )
 
             if excluded_tickers:
-                df = df[~df['Ticker'].isin(excluded_tickers)]
                 if progress_callback:
                     progress_callback(0.92, f"🚫 레버리지/인버스 ETF 제외: {len(excluded_tickers)}개, 남은 종목: {len(df)}개")
         
@@ -661,15 +648,23 @@ def update_universe_file(progress_callback=None, status_callback=None):
             progress_callback(1.0, f"❌ {error_msg}")
         return False, error_msg, 0
 
+def _li_suffix(excluded) -> str:
+    """Message suffix describing how many leveraged/inverse rows were dropped."""
+    return f", 레버리지/인버스 제외 {len(excluded)}개" if excluded else ""
+
+
 def load_universe_file(mode: str = MODE_FREE):
     """
     모드별 유니버스 파일을 로드합니다.
+
+    레버리지·인버스(롱숏 포함) ETF는 CSV에 섞여 있어도 로드 단계에서 방어적으로
+    제외합니다 (v5.2.0, ``core.universe_policy``). 관심종목 수동 추가에는 적용하지 않습니다.
     
     Args:
         mode (str): 계좌 모드 ("FREE" 또는 "IRP", 기본값: "FREE")
         - FREE: screened_universe.csv (미국) + korean_universe.csv (한국)
                + hongkong_universe.csv (홍콩, HSI/HSCEI/HSTECH 합집합, 수동 관리)
-        - IRP: korean_etf_univers.csv (국내상장 ETF 전 종목)
+        - IRP: korean_etf_univers.csv (국내상장 ETF 전 종목, 레버리지·인버스 제외)
     
     Returns:
         tuple: (success, symbols_list, message)
@@ -681,29 +676,57 @@ def load_universe_file(mode: str = MODE_FREE):
                 return False, [], "IRP 유니버스 파일이 없습니다."
             
             universe_df = pd.read_csv('korean_etf_univers.csv')
+            universe_df, li_excluded = _exclude_leveraged_inverse(
+                universe_df,
+                symbol_col='Symbol',
+                name_col='Name' if 'Name' in universe_df.columns else None,
+            )
             symbols = universe_df['Symbol'].tolist()
             
-            return True, symbols, f"IRP 유니버스 로드 완료: {len(symbols)}개 종목"
+            return (
+                True,
+                symbols,
+                f"IRP 유니버스 로드 완료: {len(symbols)}개 종목{_li_suffix(li_excluded)}",
+            )
         else:
-            # FREE 모드: 미국 + 한국 유니버스 병합
+            # FREE 모드: 미국 + 한국 + 홍콩 유니버스 병합
             usa_symbols = []
             kor_symbols = []
             hkg_symbols = []
+            li_excluded = []
             
             # 미국 유니버스 로드
             if os.path.exists('screened_universe.csv'):
                 usa_df = pd.read_csv('screened_universe.csv')
+                usa_df, excl = _exclude_leveraged_inverse(
+                    usa_df,
+                    symbol_col='Symbol',
+                    name_col='Name' if 'Name' in usa_df.columns else None,
+                )
+                li_excluded += excl
                 usa_symbols = usa_df['Symbol'].tolist()
             
             # 한국 유니버스 로드
             if os.path.exists('korean_universe.csv'):
                 kor_df = pd.read_csv('korean_universe.csv')
+                kor_df, excl = _exclude_leveraged_inverse(
+                    kor_df,
+                    symbol_col='Symbol',
+                    name_col='Name' if 'Name' in kor_df.columns else None,
+                )
+                li_excluded += excl
                 kor_symbols = kor_df['Symbol'].tolist()
 
             # 홍콩 유니버스 로드 (FREE 모드 전용)
             if os.path.exists('hongkong_universe.csv'):
                 hkg_df = pd.read_csv('hongkong_universe.csv')
                 if 'Symbol' in hkg_df.columns:
+                    hkg_df, excl = _exclude_leveraged_inverse(
+                        hkg_df,
+                        symbol_col='Symbol',
+                        name_col='Name' if 'Name' in hkg_df.columns else None,
+                    )
+                    li_excluded += excl
                     hkg_symbols = hkg_df['Symbol'].tolist()
             
             # 유지: USA→KR→HK 순서 우선, 중복 제거는 안정적으로 수행
@@ -717,7 +740,8 @@ def load_universe_file(mode: str = MODE_FREE):
                 True,
                 all_symbols,
                 "유니버스 로드 완료: "
-                f"미국 {len(usa_symbols)}개 + 한국 {len(kor_symbols)}개 + 홍콩 {len(hkg_symbols)}개 = 총 {len(all_symbols)}개 종목",
+                f"미국 {len(usa_symbols)}개 + 한국 {len(kor_symbols)}개 + 홍콩 {len(hkg_symbols)}개 = 총 {len(all_symbols)}개 종목"
+                f"{_li_suffix(li_excluded)}",
             )
         
     except Exception as e:
@@ -726,7 +750,7 @@ def load_universe_file(mode: str = MODE_FREE):
 def load_korean_universe():
     """
     korean_universe.csv 파일을 로드합니다.
-    KOSPI 200 + KOSDAQ 150 + 국내 지수 ETF(1배 및 인버스) 리스트를 반환합니다.
+    KOSPI 200 + KOSDAQ 150 + 국내 지수 ETF(1배, 레버리지·인버스 모두 제외) 리스트를 반환합니다.
     
     Returns:
         tuple: (success, symbols_list, message)
@@ -736,9 +760,18 @@ def load_korean_universe():
             return False, [], "한국 유니버스 파일이 없습니다."
         
         universe_df = pd.read_csv('korean_universe.csv')
+        universe_df, li_excluded = _exclude_leveraged_inverse(
+            universe_df,
+            symbol_col='Symbol',
+            name_col='Name' if 'Name' in universe_df.columns else None,
+        )
         symbols = universe_df['Symbol'].tolist()
         
-        return True, symbols, f"한국 유니버스 로드 완료: {len(symbols)}개 종목"
+        return (
+            True,
+            symbols,
+            f"한국 유니버스 로드 완료: {len(symbols)}개 종목{_li_suffix(li_excluded)}",
+        )
         
     except Exception as e:
         return False, [], f"한국 유니버스 파일 로드 중 오류: {str(e)}"

@@ -4,11 +4,11 @@
 > 이 프로젝트의 모든 코드 수정·기능 추가·버그 수정은 본 문서의 원칙을 따른다.  
 > 문서와 코드가 상충하면 우선순위는 **1) 실제 동작 소스코드 → 2) `.cursorrules` → 3) 본 문서 및 `docs/*.md`**.
 
-최종 갱신: 2026-12-05 (KST) · 제품 버전 v5.1.3
+최종 갱신: 2026-12-06 (KST) · 제품 버전 v5.2.0
 
 ---
 
-## 0. 현재 구축된 검증 하네스 (v5.1.x)
+## 0. 현재 구축된 검증 하네스 (v5.2.x)
 
 ### UI / 시장 데이터 캐시 (v5.0.3 / v5.0.14–5.0.15 / v5.1.1–5.1.2)
 
@@ -16,7 +16,8 @@
 |------|------|-----------|
 | `adapters/ui_data_bundle.py` (`fingerprint_price_panel` / `DetailViewAtom` / `reconcile_detail_selection`) | 세부보기 심볼↔시계열 원자 결합 · 세션 번들 지문 | `test_ui_panel_fingerprint.py` / `test_detail_view_atom.py` |
 | `adapters/ui_data_bundle.py` (`classify_fms_action` / `build_fms_action_series` / `momentum_table_column_order` / `symbols_for_detail_chart_scale` / `format_detail_view_caption`) | 적립/편출 · 컬럼 순서 · 세부보기 스케일·캡션 | `test_momentum_table_action.py` / `test_detail_view_atom.py` |
-| `config.FMS_ACTION_CUT_{300K,200K,EXIT}` | UI 액션 컷오프 (백테스트 튜닝용) | 동일 |
+| `config.FMS_ACTION_CUT_{300K,200K,EXIT}` | UI 액션 컷오프 (백테스트 튜닝용; v5.2.0 EXIT=0.75) | 동일 |
+| `core/universe_policy.py` / `core/krx_universe.py` | 레버리지·인버스 제외 정책 SSOT · KRX 스냅샷 정규화/유니버스 재생성 (순수) | `test_leveraged_inverse_policy.py` / `test_universe_loader_leveraged_inverse.py` / `tests/contract/test_universe_csv_no_leveraged_inverse.py` |
 | `core/indicators.py` (`rolling_close_median`) | **MED3** SSOT (세부보기 차트 + 거래적합성 하방리스크) | `test_indicators` / `test_detail_chart_med3` |
 | `adapters/ui_data_bundle.py` (`rolling_close_median` re-export) | app 세부보기 차트 orchestration | `test_detail_chart_med3` (core≡adapters) |
 | `adapters/price_cache.py` (`needs_refresh` / `cache_covers_request` / `DiskPriceCache` / `CachingMarketDataAdapter`) | 배치·UI 공유 디스크 캐시 · **warm-only** probe · **period-sufficient HIT** | `test_price_cache_freshness.py` / `harness.smoke_multi_market_batch` / `harness.smoke_usa_first_batch` |
@@ -65,6 +66,28 @@
 | `scripts/fixtures/generate_cash_like_panel.py` | 현금성/채권/주식 경로 fixture 재생성기 | 필요 시만 |
 | `scripts/fixtures/prefilter_band_sample_fms.csv` | Finviz 사전필터 경계 밴드 실측 증거 (LIVE 산출) | 수동 참고 |
 | `scripts/analyze_prefilter_impact.py` | Finviz 사전필터 tightness 실측 (LIVE; 운영 미import) | `python scripts/analyze_prefilter_impact.py` |
+
+**v5.2.0 검증 요약 (2026-12-06 — 레버리지/인버스 유니버스 전면 제외 + 편출 컷 0.75)**
+
+1. 정책 SSOT `core/universe_policy.py` (순수, 네트워크·파일 I/O 없음). 근거 계층(먼저 일치 우선):
+   KRX `추적배수`≠`일반` → HKEX L&I 코드대 → 미국 curated/스냅샷 티커(정확 일치, 과거 상장폐지 포함)
+   → 한글 키워드 → 펀드 문맥 영문 규칙(`is_fund is not False`). 티커 배수 패턴·`PRO`/`INV`/`LEV` 부분문자열 금지.
+2. 정책 데이터 I/O는 `universe_utils.load_krx_tracking_labels` / `load_us_leveraged_inverse_denylist`
+   (파일 없으면 fail-open). 로더(`load_universe_file` FREE/IRP, `load_korean_universe`)와 Finviz 갱신 4단계에 적용.
+   관심종목 수동 추가는 미적용.
+3. KRX [13104] CSV → `scripts/build_krx_etf_tracking_multiple.py` → `policy_data/krx_etf_tracking_multiple.csv`
+   (컬럼 SSOT `core.krx_universe.TRACKING_LABEL_COL = "TrackingLabel"`) → `scripts/build_korean_etf_universes_from_krx.py`
+   (IRP 1090행 / KR 933행, 주식 350행 보존 가드).
+4. 검증 하네스:
+   - `tests/unit/test_leveraged_inverse_policy.py` — 근거 계층별 차단·오탐 방지(`0112X0.KS`, Short-Term Bond,
+     Leveraged Loan, HK Properties, `is_fund=False` 주식), KRX 정규화/재생성 순수 함수.
+   - `tests/unit/test_universe_loader_leveraged_inverse.py` — tmp cwd에 Mock CSV·Mock 스냅샷 주입, FREE/IRP/KR 로더 제외·fail-open.
+   - `tests/contract/test_universe_csv_no_leveraged_inverse.py` — 체크인 4개 CSV 위반 0건, 스냅샷 스키마, 행 수·앵커·재포함 ETF.
+   - `harness/report_universe_leveraged_inverse.py` — 오프라인 제외 리포트 (`--demo` 엣지 케이스).
+5. 편출 컷 `config.FMS_ACTION_CUT_EXIT` 1.5 → 0.75 (UI 라벨 전용). 경계: 0.75→적립중단, 0.749→편출,
+   `(0.8, Tradeable=False)`→적립중단. `core/fms*` 수식·골든 순위 불변 (`harness.run_fms_snapshot` 동일).
+6. 미국 Morningstar 스냅샷은 yfinance 0.2.65에 `ETFQuery` 부재(`FundQuery`는 뮤추얼펀드만)로 미생성.
+7. work-plan: `docs/work-plans/2026-12-06-universe-lev-inv-exclusion-exit-cut.md`.
 
 **v5.1.2 검증 요약 (2026-12-05 — 세부보기 공유 y-range)**
 
@@ -260,6 +283,10 @@
 | `tests/unit/test_market_data_port.py` | `MarketDataPort` 계약: fixture 배치 = 직접 스코어링 FMS 일치, 4-tuple FX, no-network | `FixtureAdapter` 주입 |
 | `adapters/market_data.py` | `YFinanceAdapter`(운영) / `FixtureAdapter`(테스트) | `calculate_fms_for_batch(market_data=...)` |
 | `scripts/build_hk_universe_from_indices.py` | HK 유니버스 LIVE 재생성 (HSI CSV + HSCEI/HSTECH PDF) | `python scripts/build_hk_universe_from_indices.py` |
+| `tests/unit/test_universe_loader_leveraged_inverse.py` | 로더 레버리지/인버스 방어 필터 · 정책 데이터 fail-open (v5.2.0) | tmp cwd Mock CSV |
+| `tests/contract/test_universe_csv_no_leveraged_inverse.py` | 체크인 유니버스 CSV 위반 0건 · KRX 스냅샷 스키마 | (pytest 포함) |
+| `harness/report_universe_leveraged_inverse.py` | 유니버스 CSV 제외 리포트 (오프라인) | `python -m harness.report_universe_leveraged_inverse` |
+| `scripts/build_krx_etf_tracking_multiple.py` / `scripts/build_korean_etf_universes_from_krx.py` | KRX [13104] CSV → 추적배수 스냅샷 / 국내 ETF 유니버스 재생성 (운영 미import) | `--input <KRX_CSV>` |
 
 검증 명령: `python -m pytest` 및 `python -m harness.run_fms_snapshot`.
 

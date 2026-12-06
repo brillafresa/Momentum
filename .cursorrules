@@ -44,7 +44,12 @@ KRW Momentum Radar는 다국가 주식 시장의 모멘텀을 실시간으로 �
 9. **시장 탐색 엔진**: Finviz.com 스크리닝(`set_filter` + `fv-table` 파서, 티커는 `data-ticker`) + 한국·홍콩 유니버스 병합 스캔
 10. **배치 스캔 시스템**: CLI 오프라인 배치 — 레이트리밋 백오프·outer batch·커버리지 우선
 11. **다국가 통합 스캔**: 미국(Finviz 스크리닝) + 한국(KOSPI200/KOSDAQ150) + 홍콩(HSI/HSCEI/HSTECH) 유니버스 병합
-12. **레버리지/인버스 ETF 필터링**: 배치 스캔 시 레버리지/인버스 ETF 자동 제외 (수동 추가는 제한 없음)
+12. **레버리지/인버스 ETF 필터링 (v5.2.0)**: 미국·한국·홍콩 유니버스에서 레버리지·인버스(곱버스·롱숏 포함) 자동 제외
+ (수동 관심종목 추가는 제한 없음). 정책 SSOT `core/universe_policy.py` — 근거 계층(먼저 일치 우선):
+ KRX `추적배수`≠`일반` → HKEX L&I 코드대(7200–7399/7500–7599/7700–7799/87200–87399) →
+ 미국 curated/스냅샷 티커(정확 일치, 과거 상장폐지 대표 L&I 포함) → 한글 키워드 → 펀드 문맥 영문 규칙
+ (`is_fund is not False`일 때만). 티커 배수 패턴·`PRO`/`INV`/`LEV` 부분문자열 금지(`0112X0.KS` 등 KRX 영숫자 코드 오탐 방지).
+ KRX 스냅샷 `policy_data/krx_etf_tracking_multiple.csv` (컬럼 `TrackingLabel`), 로더는 `load_universe_file`/`load_korean_universe`에서 방어 필터
 13. **계좌 모드 지원**: 자유투자계좌(FREE)와 퇴직연금IRP(IRP) 모드 분리 지원
  - 각 모드별 독립적인 관심종목 관리 (watchlist_free.csv, watchlist_irp.csv)
  - 모드별 유니버스 스캔 (FREE: 미국+한국+홍콩 주식, IRP: 국내상장 ETF 전 종목)
@@ -56,8 +61,9 @@ KRW Momentum Radar는 다국가 주식 시장의 모멘텀을 실시간으로 �
  `core.indicators.rolling_close_median`; 거래적합성 하방리스크와 동일 SSOT — FMS 입력 아님)
 16. **FMS / Tradeable 분리 (v5.1.0)**: FMS는 순수 alive_pullback (더 이상 `-999` 덮어쓰기 없음).
  거래적합성은 `Tradeable`(bool) + `Filter_Status`. 신규 스캔 저장/로드만 `tradeable_only`
-17. **모멘텀 테이블 적립/편출 (v5.1.1)**: UI 전용 액션 라벨 (`config.FMS_ACTION_CUT_*` +
+17. **모멘텀 테이블 적립/편출 (v5.1.1 / 컷 v5.2.0)**: UI 전용 액션 라벨 (`config.FMS_ACTION_CUT_*` +
  `adapters.ui_data_bundle.classify_fms_action`). core FMS 수식 입력 아님.
+ 컷: ≥7.5 → 30만, ≥4.5 → 20만, **<0.75 → 편출**(v5.2.0: 1.5→0.75), 그 사이 → 적립중단.
 18. **세부보기 스케일 (v5.1.2)**: 공유 y-range는 유한 FMS 기준 — `Tradeable=False` 제외 금지
  (`symbols_for_detail_chart_scale`).
 
@@ -68,7 +74,7 @@ Momentum/
 ├── TODO.md                   # 진행 체크리스트 (세션 시작 시 필수)
 ├── CHANGELOG.md              # 버전 변경 이력
 ├── README.md                 # 제품 개요
-├── app.py                    # 메인 Streamlit 애플리케이션 (v5.1.3, thin orchestration)
+├── app.py                    # 메인 Streamlit 애플리케이션 (v5.2.0, thin orchestration)
 ├── run_scan_batch.py         # 배치 스캔 CLI 실행기 (thin orchestration)
 ├── run_batch_manual.bat      # Windows 배치 스캔 수동 실행 배치 파일
 ├── config.py                 # FMS_FORMULA 등 설정
@@ -77,6 +83,9 @@ Momentum/
 ├── watchlist_utils.py        # [과도기] 관심종목 관리 (→ adapters.persistence)
 ├── calibration_utils.py      # [과도기] 캘리브레이션 세션/스냅샷 (→ calibration/)
 ├── core/                     # 순수 비즈니스 로직 (네트워크 import 금지) — 점진 이전 중
+│   ├── universe_policy.py    # 레버리지/인버스 제외 정책 SSOT (v5.2.0)
+│   └── krx_universe.py       # KRX 스냅샷 정규화 · 국내 ETF 유니버스 재생성 규칙
+├── policy_data/              # 정책 근거 스냅샷 (krx_etf_tracking_multiple.csv; 버전 관리 포함)
 ├── adapters/                 # 외부 의존성 (yfinance, Finviz, 파일 I/O) — 점진 이전 중
 │   ├── market_data.py        # MarketDataPort · YFinanceAdapter · FixtureAdapter
 │   ├── price_cache.py        # 디스크 last-bar 캐시 (배치↔UI 공유; cache/ gitignore)
@@ -164,7 +173,10 @@ Momentum/
   - `watchlist_irp.csv`
   - `screened_universe.csv`
 - **watchlist.csv**: [레거시] 기존 파일 (자동으로 watchlist_free.csv로 마이그레이션됨)
-- **korean_universe.csv**: 한국 유니버스 목록 (KOSPI 200 + KOSDAQ 150 + 국내상장 ETF 전 종목, 단 ETF는 국내 지수/국내 자산 및 국내 인버스만 포함, 해외/레버리지형 ETF 제외, Symbol,Name 컬럼, 수동 관리)
+- **korean_universe.csv**: 한국 유니버스 목록 (KOSPI 200 + KOSDAQ 150 + 국내 기초시장 1배(`추적배수=일반`) ETF, 레버리지·인버스·롱숏 ETF 제외, Symbol,Name 컬럼; 주식 350행 보존 + ETF는 KRX 스냅샷 재생성)
+ - 재생성: `scripts/build_krx_etf_tracking_multiple.py` → `scripts/build_korean_etf_universes_from_krx.py` (KRX [13104] CSV 입력, 운영 미import)
+- **korean_etf_univers.csv**: IRP 유니버스 (KRX `추적배수=일반` 국내상장 ETF 전 종목, 레버리지·인버스·롱숏 제외)
+- **policy_data/krx_etf_tracking_multiple.csv**: KRX 추적배수 스냅샷 (`Symbol,Name,TrackingLabel,MarketScope,AsOf`; 주기적 갱신, 누락 시 이름/코드대 규칙으로 fail-open)
   - **Name 컬럼**: 한국 종목명 직접 입력 (yfinance API 호출 없이 파일에서 읽어옴)
 - **hongkong_universe.csv**: 홍콩 유니버스 (HSI·HSCEI·HSTECH 구성종목 합집합, Symbol,Name, `####.HK` 형식, FREE 모드 전용, 수동 관리)
   - 재생성: `scripts/build_hk_universe_from_indices.py` (LIVE; 운영 미import)

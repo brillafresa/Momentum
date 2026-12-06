@@ -14,6 +14,9 @@ scripts/
 ├── README.md
 ├── analyze_prefilter_impact.py          # LIVE Finviz 사전필터 실측 (수동)
 ├── build_hk_universe_from_indices.py    # LIVE HK 유니버스 재생성 (운영 미import)
+├── build_krx_etf_tracking_multiple.py   # KRX [13104] CSV → policy_data 추적배수 스냅샷
+├── build_korean_etf_universes_from_krx.py  # KRX CSV → IRP/KR ETF 유니버스 재생성
+├── build_us_leveraged_inverse_snapshot.py  # LIVE 미국 L&I 스냅샷 (ETFQuery 필요)
 └── fixtures/
     ├── README.md
     ├── generate_synthetic_panel.py
@@ -31,5 +34,8 @@ scripts/
 | 파일 | 목적 | 실행 |
 |------|------|------|
 | `build_hk_universe_from_indices.py` | HSI/HSCEI/HSTECH → `hongkong_universe.csv` 재생성 | `python scripts/build_hk_universe_from_indices.py` |
+| `build_krx_etf_tracking_multiple.py` | KRX [13104] 전종목 기본정보 CSV(cp949) → `policy_data/krx_etf_tracking_multiple.csv` | `python scripts/build_krx_etf_tracking_multiple.py --input <KRX_CSV>` |
+| `build_korean_etf_universes_from_krx.py` | 같은 CSV → `korean_etf_univers.csv`(IRP) · `korean_universe.csv`(ETF 부분; 주식 350행 보존) 재생성 + diff 리포트 (`--dry-run` 지원) | `python scripts/build_korean_etf_universes_from_krx.py --input <KRX_CSV>` |
+| `build_us_leveraged_inverse_snapshot.py` | Morningstar L&I 카테고리 → `policy_data/us_leveraged_inverse_etfs.csv` (`yfinance.ETFQuery` 없으면 exit 2) | `python scripts/build_us_leveraged_inverse_snapshot.py` |
 | `analyze_prefilter_impact.py` | Finviz 사전필터 tightness LIVE 실측 | `python scripts/analyze_prefilter_impact.py` |
 | `fixtures/generate_synthetic_panel.py` | `tests/fixtures/` 합성 패널 재생성 | 필요 시만 |

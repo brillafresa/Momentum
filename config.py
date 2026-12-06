@@ -34,4 +34,4 @@ DEFAULT_FMS_THRESHOLD = 0.0
 # touching classify logic — see adapters.ui_data_bundle.classify_fms_action.
 FMS_ACTION_CUT_300K = 7.5  # 30만 원 적립 하한 (inclusive)
 FMS_ACTION_CUT_200K = 4.5  # 20만 원 적립 하한 (inclusive)
-FMS_ACTION_CUT_EXIT = 1.5  # 편출(분할매도) 상한 (exclusive: FMS < this → 편출)
+FMS_ACTION_CUT_EXIT = 0.75  # 편출(분할매도) 상한 (exclusive: FMS < this → 편출; v5.2.0: 1.5→0.75)

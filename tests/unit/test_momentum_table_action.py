@@ -1,5 +1,7 @@
 """
-Unit tests for momentum-table action labels + detail chart scale (v5.1.1–5.1.2).
+Unit tests for momentum-table action labels + detail chart scale (v5.1.1–5.2.0).
+
+v5.2.0: 편출 컷 ``FMS_ACTION_CUT_EXIT`` 1.5 → 0.75 (FMS < 0.75 → 편출).
 
 Purpose
 -------
@@ -57,9 +59,12 @@ from core.fms_features import MOMENTUM_TABLE_FMS_FEATURE_ORDER
         (4.5, True, FMS_ACTION_200K),
         (4.499, True, FMS_ACTION_HOLD),
         (1.5, True, FMS_ACTION_HOLD),
-        (1.49, True, FMS_ACTION_EXIT),
+        (1.49, True, FMS_ACTION_HOLD),  # v5.2.0: 구 편출선(1.5) 아래도 이제 적립중단
+        (0.75, True, FMS_ACTION_HOLD),  # exit cut inclusive-hold boundary
+        (0.749, True, FMS_ACTION_EXIT),
         (30.0, False, FMS_ACTION_HOLD),
-        (0.8, False, FMS_ACTION_EXIT),
+        (0.8, False, FMS_ACTION_HOLD),  # Tradeable=False & FMS >= cut → 적립중단
+        (0.7, False, FMS_ACTION_EXIT),
         (float("nan"), True, FMS_ACTION_MISSING),
         (7.5, float("nan"), FMS_ACTION_HOLD),  # Tradeable NaN → fail-closed
     ],
@@ -71,7 +76,7 @@ def test_classify_fms_action_boundaries(fms, tradeable, expected) -> None:
 def test_classify_uses_config_cuts_as_defaults() -> None:
     assert FMS_ACTION_CUT_300K == pytest.approx(7.5)
     assert FMS_ACTION_CUT_200K == pytest.approx(4.5)
-    assert FMS_ACTION_CUT_EXIT == pytest.approx(1.5)
+    assert FMS_ACTION_CUT_EXIT == pytest.approx(0.75)
     assert classify_fms_action(FMS_ACTION_CUT_300K, True) == FMS_ACTION_300K
     assert classify_fms_action(FMS_ACTION_CUT_200K, True) == FMS_ACTION_200K
     assert classify_fms_action(FMS_ACTION_CUT_EXIT, True) == FMS_ACTION_HOLD

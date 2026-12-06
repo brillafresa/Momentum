@@ -16,6 +16,10 @@ python -m harness.compare_cash_like_gate --top 6
 
 # 배치 vs UI 캘린더 경로 dFMS (동일 fixture)
 python -m harness.compare_batch_ui_fms --offline
+
+# 레버리지/인버스 제외 리포트 (체크인 유니버스 CSV는 0건이어야 함; exit 1이면 위반)
+python -m harness.report_universe_leveraged_inverse
+python -m harness.report_universe_leveraged_inverse --demo
 ```
 
 ## LIVE (수동만 · CI 금지)
@@ -58,6 +62,11 @@ USA-first: `python -m harness.smoke_usa_first_batch`
 도입 후 효과 미흡으로 v5.0.10에서 제거. 오프라인:
 `python -m pytest tests/unit/test_fms_scoring.py -q`
 상세: `docs/work-plans/2026-09-22-momentum-table-naive-kelly-ui.md`.
+
+2026-12-06 (v5.2.0): 유니버스 레버리지/인버스 전면 제외 (`core/universe_policy.py`).
+오프라인: `python -m harness.report_universe_leveraged_inverse` ·
+`python -m pytest tests/unit/test_leveraged_inverse_policy.py tests/unit/test_universe_loader_leveraged_inverse.py tests/contract/test_universe_csv_no_leveraged_inverse.py -q`
+상세: `docs/work-plans/2026-12-06-universe-lev-inv-exclusion-exit-cut.md`.
 
 자동 assert가 필요하면 `tests/`에 테스트를 추가한다.
 상세 SSOT: [`HARNESS_RULES.md`](../HARNESS_RULES.md) §0.
