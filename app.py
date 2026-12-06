@@ -1,6 +1,6 @@
 # app.py
 # -*- coding: utf-8 -*-
-# KRW Momentum Radar - v5.2.1
+# KRW Momentum Radar - v5.2.2
 # 
 # 주요 기능:
 # - FMS(Fast Momentum Score) 기반 모멘텀 분석 (v5.0 alive_pullback nonlinear)
@@ -53,9 +53,11 @@ from adapters.ui_data_bundle import (
     watchlist_bundle_key,
 )
 from config import (
-    FMS_ACTION_CUT_200K,
-    FMS_ACTION_CUT_300K,
     FMS_ACTION_CUT_EXIT,
+    FMS_ACTION_CUT_HIGH,
+    FMS_ACTION_CUT_MID,
+    FMS_ACTION_LABEL_HIGH,
+    FMS_ACTION_LABEL_MID,
 )
 from calibration_utils import (
     create_snapshot_id,
@@ -119,7 +121,7 @@ def classify(sym):
 # ------------------------------
 # 페이지/스타일
 # ------------------------------
-st.set_page_config(page_title="KRW Momentum Radar v5.2.1", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v5.2.2", page_icon="⚡", layout="wide")
 st.markdown("""
 <style>
 .block-container {padding-top: 0.8rem;}
@@ -589,7 +591,7 @@ with st.sidebar.expander("🔧 도구 및 도움말", expanded=False):
       신규 스캔 후보 저장/로드에서만 거래적합성 결격 종목을 제외합니다.
 
     **모멘텀 테이블 적립/편출**  
-    - 순수 FMS 기준: ≥{FMS_ACTION_CUT_300K} → 30만, ≥{FMS_ACTION_CUT_200K} → 20만,
+    - 순수 FMS 기준: ≥{FMS_ACTION_CUT_HIGH} → {FMS_ACTION_LABEL_HIGH}, ≥{FMS_ACTION_CUT_MID} → {FMS_ACTION_LABEL_MID},
       <{FMS_ACTION_CUT_EXIT} → 편출, 그 사이 → 적립중단.
     - ``Tradeable=False``이면서 FMS≥{FMS_ACTION_CUT_EXIT}이면 적립중단(고FMS 실격 종목 오편출 방지).
 
@@ -909,7 +911,7 @@ with st.spinner("종목명(풀네임) 로딩 중…(최초 1회만 다소 지연
     NAME_MAP = fetch_long_names(list(prices_krw.columns))
 
 
-st.title("⚡ KRW Momentum Radar v5.2.1")
+st.title("⚡ KRW Momentum Radar v5.2.2")
 
 
 

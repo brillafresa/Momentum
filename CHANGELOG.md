@@ -5,6 +5,25 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [5.2.2] - 2026-12-06
+
+### 변경
+
+- **모멘텀 테이블 `적립/편출` 적립 금액 상향**: 기존 20만 구간 → **30만**, 기존 30만 구간 → **50만**.
+  FMS 컷(7.5 / 4.5 / 0.75)과 분류 우선순위는 불변.
+- **상수 명명 변경 (금액 비포함)**: 금액은 이후 바뀔 수 있으므로 구간을 순위로 명명.
+  - `config.FMS_ACTION_CUT_300K` → `FMS_ACTION_CUT_HIGH` (7.5), `FMS_ACTION_CUT_200K` → `FMS_ACTION_CUT_MID` (4.5)
+  - 금액 라벨 단일 출처: `config.FMS_ACTION_LABEL_HIGH = "50만"`, `FMS_ACTION_LABEL_MID = "30만"`
+  - `adapters.ui_data_bundle.FMS_ACTION_300K/200K` → `FMS_ACTION_HIGH/MID` (config 라벨 참조)
+  - `classify_fms_action` / `build_fms_action_series` 키워드 `cut_300k/cut_200k` → `cut_high/cut_mid`
+  - `app.py` 도움말은 config 값을 f-string으로 참조.
+
+### 검증 하네스
+
+- `tests/unit/test_momentum_table_action.py` (라벨 config 출처·kwarg 오버라이드·경계), `tests/unit/test_detail_view_atom.py`.
+- v5.2.1 감사 스크립트를 하네스로 자산화: `harness/audit_backtest_buys_leveraged_inverse.py` (LIVE, BackTestMomentum
+  스냅샷 읽기 전용, 3 workers + 백오프, `--cache-json`) + `tests/unit/test_audit_backtest_buys.py` (순수 헬퍼 오프라인).
+
 ## [5.2.1] - 2026-12-06
 
 ### 수정

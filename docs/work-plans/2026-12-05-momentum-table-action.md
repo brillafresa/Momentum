@@ -15,6 +15,9 @@ Status: `done` · product **v5.1.1**
 - `FMS_ACTION_CUT_200K = 4.5`
 - `FMS_ACTION_CUT_EXIT = 1.5`
 
+> 이후 변경: v5.2.0 편출 컷 0.75 · v5.2.2 상수를 `FMS_ACTION_CUT_{HIGH,MID,EXIT}`로 개명하고
+> 금액 라벨을 `FMS_ACTION_LABEL_{HIGH,MID}`(50만/30만)로 분리 (이 문서의 이름·금액은 v5.1.1 당시 기록).
+
 ### Adapters (pure, no Streamlit)
 
 - `classify_fms_action` / `build_fms_action_series`

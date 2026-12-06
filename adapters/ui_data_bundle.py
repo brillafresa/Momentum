@@ -22,17 +22,19 @@ import numpy as np
 import pandas as pd
 
 from config import (
-    FMS_ACTION_CUT_200K,
-    FMS_ACTION_CUT_300K,
     FMS_ACTION_CUT_EXIT,
+    FMS_ACTION_CUT_HIGH,
+    FMS_ACTION_CUT_MID,
+    FMS_ACTION_LABEL_HIGH,
+    FMS_ACTION_LABEL_MID,
 )
 from core.fms_features import MOMENTUM_TABLE_FMS_FEATURE_ORDER
 from core.indicators import rolling_close_median  # noqa: F401 — re-export for app.py
 
 # Momentum-table action column (display name) and labels.
 MOMENTUM_ACTION_COL = "적립/편출"
-FMS_ACTION_300K = "30만"
-FMS_ACTION_200K = "20만"
+FMS_ACTION_HIGH = FMS_ACTION_LABEL_HIGH  # 적립 금액 라벨은 config에서 관리
+FMS_ACTION_MID = FMS_ACTION_LABEL_MID
 FMS_ACTION_HOLD = "적립중단"
 FMS_ACTION_EXIT = "편출"
 FMS_ACTION_MISSING = "-"
@@ -61,8 +63,8 @@ def classify_fms_action(
     fms: Any,
     tradeable: Any = True,
     *,
-    cut_300k: float = FMS_ACTION_CUT_300K,
-    cut_200k: float = FMS_ACTION_CUT_200K,
+    cut_high: float = FMS_ACTION_CUT_HIGH,
+    cut_mid: float = FMS_ACTION_CUT_MID,
     cut_exit: float = FMS_ACTION_CUT_EXIT,
 ) -> str:
     """Map pure FMS (+ tradeability) to a momentum-table action label.
@@ -71,8 +73,8 @@ def classify_fms_action(
     1. non-finite FMS → ``-``
     2. FMS < cut_exit → ``편출`` (ignores tradeable)
     3. not tradeable → ``적립중단``
-    4. FMS >= cut_300k → ``30만``
-    5. FMS >= cut_200k → ``20만``
+    4. FMS >= cut_high → ``FMS_ACTION_HIGH`` (config label, e.g. ``50만``)
+    5. FMS >= cut_mid → ``FMS_ACTION_MID`` (config label, e.g. ``30만``)
     6. else → ``적립중단``
     """
     try:
@@ -85,18 +87,18 @@ def classify_fms_action(
         return FMS_ACTION_EXIT
     if not _as_bool_tradeable(tradeable):
         return FMS_ACTION_HOLD
-    if f >= cut_300k:
-        return FMS_ACTION_300K
-    if f >= cut_200k:
-        return FMS_ACTION_200K
+    if f >= cut_high:
+        return FMS_ACTION_HIGH
+    if f >= cut_mid:
+        return FMS_ACTION_MID
     return FMS_ACTION_HOLD
 
 
 def build_fms_action_series(
     mom_df: pd.DataFrame,
     *,
-    cut_300k: float = FMS_ACTION_CUT_300K,
-    cut_200k: float = FMS_ACTION_CUT_200K,
+    cut_high: float = FMS_ACTION_CUT_HIGH,
+    cut_mid: float = FMS_ACTION_CUT_MID,
     cut_exit: float = FMS_ACTION_CUT_EXIT,
 ) -> pd.Series:
     """Build ``적립/편출`` labels for a momentum snapshot DataFrame.
@@ -118,8 +120,8 @@ def build_fms_action_series(
         classify_fms_action(
             fms,
             is_tr,
-            cut_300k=cut_300k,
-            cut_200k=cut_200k,
+            cut_high=cut_high,
+            cut_mid=cut_mid,
             cut_exit=cut_exit,
         )
         for fms, is_tr in zip(mom_df["FMS"], tradeable)

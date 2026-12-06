@@ -32,6 +32,12 @@ DEFAULT_FMS_THRESHOLD = 0.0
 
 # UI momentum-table action cuts (적립/편출). Tune from backtests without
 # touching classify logic — see adapters.ui_data_bundle.classify_fms_action.
-FMS_ACTION_CUT_300K = 7.5  # 30만 원 적립 하한 (inclusive)
-FMS_ACTION_CUT_200K = 4.5  # 20만 원 적립 하한 (inclusive)
+# Tiers are named by rank (HIGH/MID), not by amount, so the amounts below can
+# change without renaming anything.
+FMS_ACTION_CUT_HIGH = 7.5  # 상위 적립 구간 하한 (inclusive)
+FMS_ACTION_CUT_MID = 4.5  # 중위 적립 구간 하한 (inclusive)
 FMS_ACTION_CUT_EXIT = 0.75  # 편출(분할매도) 상한 (exclusive: FMS < this → 편출; v5.2.0: 1.5→0.75)
+
+# Momentum-table labels = 적립 금액 (single place to change the amounts; v5.2.2: 30만/20만 → 50만/30만).
+FMS_ACTION_LABEL_HIGH = "50만"  # FMS >= FMS_ACTION_CUT_HIGH
+FMS_ACTION_LABEL_MID = "30만"  # FMS_ACTION_CUT_MID <= FMS < FMS_ACTION_CUT_HIGH

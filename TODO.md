@@ -1,7 +1,7 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-06** (KST) · 제품 버전 **v5.2.1**
+> 최종 갱신: **2026-12-06** (KST) · 제품 버전 **v5.2.2**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
@@ -9,11 +9,18 @@
 
 ## 완료됨
 
+### 2026-12-06 — 적립 금액 라벨 50만/30만 + 순위 기반 상수명 (v5.2.2)
+
+- [x] 라벨 30만/20만 → 50만/30만 (컷 7.5/4.5/0.75 불변)
+- [x] 상수 `FMS_ACTION_CUT_{HIGH,MID,EXIT}` · `FMS_ACTION_LABEL_{HIGH,MID}` (금액은 config 라벨 한 곳)
+- [x] pytest: `test_momentum_table_action` / `test_detail_view_atom`
+
 ### 2026-12-06 — 미국 L&I 큐레이션 누락 보완 (v5.2.1)
 
 - [x] BackTestMomentum 편입 미국 티커 955개 감사 → CHAU, CWEB, SJB 추가 (추가 누락 없음)
 - [x] pytest: 큐레이션 파라미터 + 일반 주식 유사 티커 오탐 방지 확장
-- [ ] (주기) 백테스트 편입 이력 재감사 시 yfinance 레이트리밋 주의 (동시 8 → 429; 3 이하 + 백오프)
+- [x] 감사 스크립트 하네스화: `harness/audit_backtest_buys_leveraged_inverse.py` + `tests/unit/test_audit_backtest_buys.py`
+- [ ] (주기) 백테스트 편입 이력 재감사: `python -m harness.audit_backtest_buys_leveraged_inverse` (기본 3 workers + 백오프)
 
 ### 2026-12-06 — 레버리지/인버스 전면 제외 + 편출 컷 0.75 (v5.2.0)
 
@@ -288,6 +295,8 @@
 | `tests/unit/test_universe_loader_leveraged_inverse.py` | 로더 방어 필터·fail-open | (pytest 포함) |
 | `tests/contract/test_universe_csv_no_leveraged_inverse.py` | 체크인 유니버스 CSV 위반 0건·스냅샷 스키마 | (pytest 포함) |
 | `harness/report_universe_leveraged_inverse.py` | 유니버스 제외 리포트 (오프라인) | `python -m harness.report_universe_leveraged_inverse` |
+| `harness/audit_backtest_buys_leveraged_inverse.py` | 백테스트 매수 이력 L&I 누락 감사 (LIVE) | `python -m harness.audit_backtest_buys_leveraged_inverse` |
+| `tests/unit/test_audit_backtest_buys.py` | 감사 순수 헬퍼 (Mock 스냅샷·조회) | (pytest 포함) |
 | `scripts/build_hk_universe_from_indices.py` | HK 유니버스 LIVE 재생성 (운영 미import) | `python scripts/build_hk_universe_from_indices.py` |
 | `tests/contract/test_no_network_in_core.py` | `core/` 네트워크 import 금지 | (pytest 포함) |
 | `harness/run_fms_snapshot.py` | fixture → FMS 테이블 육안 확인 | `python -m harness.run_fms_snapshot` |

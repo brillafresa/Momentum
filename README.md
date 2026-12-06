@@ -1,6 +1,6 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v5.2.1**는 다국가 주식 시장의 모멘텀을 실시간으로 분석하고 시각화하는 Streamlit 웹 애플리케이션입니다.
+⚡ **KRW Momentum Radar v5.2.2**는 다국가 주식 시장의 모멘텀을 실시간으로 분석하고 시각화하는 Streamlit 웹 애플리케이션입니다.
 
 ## 🌟 주요 기능
 
@@ -228,7 +228,10 @@ python -m calibration.fms_recalib_plot_residuals
 
 ## 📝 버전 히스토리
 
-### v5.2.1 (현재)
+### v5.2.2 (현재)
+- **`적립/편출` 적립 금액 상향**: 라벨 30만/20만 → **50만/30만** (FMS 컷 7.5/4.5/0.75 불변). 상수를 금액이 아닌 순위로 명명: `FMS_ACTION_CUT_{HIGH,MID,EXIT}`, 금액 라벨은 `config.FMS_ACTION_LABEL_{HIGH,MID}` 한 곳에서 관리
+
+### v5.2.1
 - **미국 L&I 큐레이션 보강**: BackTestMomentum 편입 티커 955개 감사 결과 누락 3개(CHAU, CWEB, SJB)를 `CURATED_US_LEVERAGED_INVERSE`에 추가. 추가 누락 없음. 정책 구조·컷·CSV 불변
 
 ### v5.2.0
@@ -243,7 +246,7 @@ python -m calibration.fms_recalib_plot_residuals
 - **세부보기 스케일**: `Tradeable=False`(적립중단)도 유한 FMS면 공통 y-range에 포함
 
 ### v5.1.1
-- **모멘텀 테이블 `적립/편출`**: FMS 직후 30만/20만/적립중단/편출 (config 컷 7.5/4.5/1.5; v5.2.0부터 편출 컷 0.75)
+- **모멘텀 테이블 `적립/편출`**: FMS 직후 30만/20만/적립중단/편출 (config 컷 7.5/4.5/1.5; v5.2.0부터 편출 컷 0.75; v5.2.2부터 라벨 50만/30만)
 
 ### v5.1.0
 - **FMS / Tradeable 분리**: 거래적합성 실격 시 `FMS=-999` 덮어쓰기 폐기. 순수 alive_pullback FMS 유지 + `Tradeable` bool

@@ -17,7 +17,7 @@ import pandas as pd
 
 from adapters.ui_data_bundle import (
     DetailViewAtom,
-    FMS_ACTION_300K,
+    FMS_ACTION_HIGH,
     FMS_ACTION_HOLD,
     MOMENTUM_ACTION_COL,
     build_detail_view_atom,
@@ -86,7 +86,7 @@ def test_format_detail_view_caption_includes_fms_and_action():
     assert "**AAA**" in caption
     assert "Alpha Co" in caption
     assert "FMS 7.50" in caption
-    assert f"{MOMENTUM_ACTION_COL} {FMS_ACTION_300K}" in caption
+    assert f"{MOMENTUM_ACTION_COL} {FMS_ACTION_HIGH}" in caption
 
     atom_dq = build_detail_view_atom(
         "BBB",

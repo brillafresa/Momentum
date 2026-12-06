@@ -4,7 +4,7 @@
 > 이 프로젝트의 모든 코드 수정·기능 추가·버그 수정은 본 문서의 원칙을 따른다.  
 > 문서와 코드가 상충하면 우선순위는 **1) 실제 동작 소스코드 → 2) `.cursorrules` → 3) 본 문서 및 `docs/*.md`**.
 
-최종 갱신: 2026-12-06 (KST) · 제품 버전 v5.2.1
+최종 갱신: 2026-12-06 (KST) · 제품 버전 v5.2.2
 
 ---
 
@@ -16,7 +16,7 @@
 |------|------|-----------|
 | `adapters/ui_data_bundle.py` (`fingerprint_price_panel` / `DetailViewAtom` / `reconcile_detail_selection`) | 세부보기 심볼↔시계열 원자 결합 · 세션 번들 지문 | `test_ui_panel_fingerprint.py` / `test_detail_view_atom.py` |
 | `adapters/ui_data_bundle.py` (`classify_fms_action` / `build_fms_action_series` / `momentum_table_column_order` / `symbols_for_detail_chart_scale` / `format_detail_view_caption`) | 적립/편출 · 컬럼 순서 · 세부보기 스케일·캡션 | `test_momentum_table_action.py` / `test_detail_view_atom.py` |
-| `config.FMS_ACTION_CUT_{300K,200K,EXIT}` | UI 액션 컷오프 (백테스트 튜닝용; v5.2.0 EXIT=0.75) | 동일 |
+| `config.FMS_ACTION_CUT_{HIGH,MID,EXIT}` / `FMS_ACTION_LABEL_{HIGH,MID}` | UI 액션 컷오프(백테스트 튜닝용; v5.2.0 EXIT=0.75) · 적립 금액 라벨(v5.2.2 50만/30만; 상수명에 금액 금지) | 동일 |
 | `core/universe_policy.py` / `core/krx_universe.py` | 레버리지·인버스 제외 정책 SSOT · KRX 스냅샷 정규화/유니버스 재생성 (순수) | `test_leveraged_inverse_policy.py` / `test_universe_loader_leveraged_inverse.py` / `tests/contract/test_universe_csv_no_leveraged_inverse.py` |
 | `core/indicators.py` (`rolling_close_median`) | **MED3** SSOT (세부보기 차트 + 거래적합성 하방리스크) | `test_indicators` / `test_detail_chart_med3` |
 | `adapters/ui_data_bundle.py` (`rolling_close_median` re-export) | app 세부보기 차트 orchestration | `test_detail_chart_med3` (core≡adapters) |
@@ -67,6 +67,15 @@
 | `scripts/fixtures/prefilter_band_sample_fms.csv` | Finviz 사전필터 경계 밴드 실측 증거 (LIVE 산출) | 수동 참고 |
 | `scripts/analyze_prefilter_impact.py` | Finviz 사전필터 tightness 실측 (LIVE; 운영 미import) | `python scripts/analyze_prefilter_impact.py` |
 
+**v5.2.2 검증 요약 (2026-12-06 — 적립 금액 라벨 50만/30만 + 순위 기반 명명)**
+
+1. 컷(7.5/4.5/0.75)·분류 우선순위 불변. 라벨만 30만/20만 → 50만/30만.
+2. 상수명에서 금액 제거: `FMS_ACTION_CUT_{HIGH,MID,EXIT}` (config), `FMS_ACTION_LABEL_{HIGH,MID}` (config, 금액 단일 출처),
+   `FMS_ACTION_{HIGH,MID}` (ui_data_bundle), `classify_fms_action(cut_high=, cut_mid=, cut_exit=)`.
+   app.py 도움말은 config 값을 f-string으로 참조 (하드코딩 금액 없음).
+3. 회귀: `test_momentum_table_action.py` (`test_action_amount_labels_come_from_config`, 경계·kwarg 오버라이드),
+   `test_detail_view_atom.py` (캡션 라벨).
+
 **v5.2.1 검증 요약 (2026-12-06 — 미국 L&I 큐레이션 보강)**
 
 1. 백테스트 편입 이력(`BackTestMomentum/logs/snapshots/**/snapshot_*.json` `events.new_buys`, 미국 955티커)을
@@ -75,6 +84,9 @@
    BackTestMomentum 동기화 시 이 목록이 SSOT.
 3. 회귀: `test_leveraged_inverse_policy.py` (`AUDIT_ADDED_TICKERS`, `LOOKALIKE_PLAIN_TICKERS` 오탐 방지).
    정책 시그니처·근거 계층 불변.
+4. 감사 하네스 자산화: `harness/audit_backtest_buys_leveraged_inverse.py` (LIVE, 3 workers + 백오프,
+   `--cache-json` 재사용; 검토 후보는 사람 확인 후에만 curated 추가) + 순수 헬퍼 오프라인 테스트
+   `tests/unit/test_audit_backtest_buys.py` (Mock 스냅샷·Mock 조회).
 
 **v5.2.0 검증 요약 (2026-12-06 — 레버리지/인버스 유니버스 전면 제외 + 편출 컷 0.75)**
 
@@ -109,7 +121,7 @@
 **v5.1.1 검증 요약 (2026-12-05 — 모멘텀 테이블 적립/편출)**
 
 1. 컷오프는 `config.FMS_ACTION_CUT_*`만; 라벨/컬럼명은 `ui_data_bundle` 상수.
-2. 우선순위: 비유한 → `-`; `<exit` → 편출; not Tradeable → 적립중단; ≥300k/200k → 30만/20만; else 적립중단.
+2. 우선순위: 비유한 → `-`; `<exit` → 편출; not Tradeable → 적립중단; ≥HIGH/MID 컷 → HIGH/MID 라벨(v5.2.2: 50만/30만; v5.1.1 당시 30만/20만); else 적립중단.
 3. Tradeable NaN fail-closed; 표시 FMS 반올림 **전** 원본으로 분류.
 4. 컬럼 순서: `FMS` 직후 `적립/편출` (`momentum_table_column_order` in adapters).
 5. `core/fms*` 불변. work-plan: `docs/work-plans/2026-12-05-momentum-table-action.md`.
@@ -295,6 +307,7 @@
 | `tests/unit/test_universe_loader_leveraged_inverse.py` | 로더 레버리지/인버스 방어 필터 · 정책 데이터 fail-open (v5.2.0) | tmp cwd Mock CSV |
 | `tests/contract/test_universe_csv_no_leveraged_inverse.py` | 체크인 유니버스 CSV 위반 0건 · KRX 스냅샷 스키마 | (pytest 포함) |
 | `harness/report_universe_leveraged_inverse.py` | 유니버스 CSV 제외 리포트 (오프라인) | `python -m harness.report_universe_leveraged_inverse` |
+| `harness/audit_backtest_buys_leveraged_inverse.py` | 백테스트 매수 이력 → 미국 L&I 큐레이션 누락 감사 (LIVE; 순수 헬퍼는 `test_audit_backtest_buys.py`) | `python -m harness.audit_backtest_buys_leveraged_inverse` |
 | `scripts/build_krx_etf_tracking_multiple.py` / `scripts/build_korean_etf_universes_from_krx.py` | KRX [13104] CSV → 추적배수 스냅샷 / 국내 ETF 유니버스 재생성 (운영 미import) | `--input <KRX_CSV>` |
 
 검증 명령: `python -m pytest` 및 `python -m harness.run_fms_snapshot`.

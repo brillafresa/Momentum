@@ -64,7 +64,9 @@ KRW Momentum Radar는 다국가 주식 시장의 모멘텀을 실시간으로 �
  거래적합성은 `Tradeable`(bool) + `Filter_Status`. 신규 스캔 저장/로드만 `tradeable_only`
 17. **모멘텀 테이블 적립/편출 (v5.1.1 / 컷 v5.2.0)**: UI 전용 액션 라벨 (`config.FMS_ACTION_CUT_*` +
  `adapters.ui_data_bundle.classify_fms_action`). core FMS 수식 입력 아님.
- 컷: ≥7.5 → 30만, ≥4.5 → 20만, **<0.75 → 편출**(v5.2.0: 1.5→0.75), 그 사이 → 적립중단.
+ 컷: ≥7.5 → **50만**, ≥4.5 → **30만**, **<0.75 → 편출**(v5.2.0: 1.5→0.75), 그 사이 → 적립중단.
+ (v5.2.2: 구간을 금액이 아닌 순위로 명명 — `config.FMS_ACTION_CUT_{HIGH,MID,EXIT}` · 금액 라벨
+ `config.FMS_ACTION_LABEL_{HIGH,MID}` · `ui_data_bundle.FMS_ACTION_{HIGH,MID}`. 금액 변경은 config 라벨만 수정; 컷 불변.)
 18. **세부보기 스케일 (v5.1.2)**: 공유 y-range는 유한 FMS 기준 — `Tradeable=False` 제외 금지
  (`symbols_for_detail_chart_scale`).
 
@@ -75,7 +77,7 @@ Momentum/
 ├── TODO.md                   # 진행 체크리스트 (세션 시작 시 필수)
 ├── CHANGELOG.md              # 버전 변경 이력
 ├── README.md                 # 제품 개요
-├── app.py                    # 메인 Streamlit 애플리케이션 (v5.2.1, thin orchestration)
+├── app.py                    # 메인 Streamlit 애플리케이션 (v5.2.2, thin orchestration)
 ├── run_scan_batch.py         # 배치 스캔 CLI 실행기 (thin orchestration)
 ├── run_batch_manual.bat      # Windows 배치 스캔 수동 실행 배치 파일
 ├── config.py                 # FMS_FORMULA 등 설정

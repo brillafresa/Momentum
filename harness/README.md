@@ -34,6 +34,9 @@ python -m harness.compare_batch_ui_fms --live
 python -m harness.compare_batch_ui_fms --live --limit 40 --top 20
 # UI식 시장별 다운로드 vs 배치 일괄 다운로드 (연속 실행)
 python -m harness.compare_batch_ui_fms --live --mirror-io --limit 40
+
+# BackTestMomentum 편입 이력 → 미국 L&I 큐레이션 누락 감사 (읽기 전용 입력; exit 1 = 검토 후보 있음)
+python -m harness.audit_backtest_buys_leveraged_inverse --cache-json audit_lookups.json
 ```
 
 2026-08-05 실측: 연속 실행 시 max|dFMS|≈0.01·순위상관 1.0 → 경로 통일 보류.
@@ -67,6 +70,10 @@ USA-first: `python -m harness.smoke_usa_first_batch`
 오프라인: `python -m harness.report_universe_leveraged_inverse` ·
 `python -m pytest tests/unit/test_leveraged_inverse_policy.py tests/unit/test_universe_loader_leveraged_inverse.py tests/contract/test_universe_csv_no_leveraged_inverse.py -q`
 상세: `docs/work-plans/2026-12-06-universe-lev-inv-exclusion-exit-cut.md`.
+
+2026-12-06 (v5.2.1): `screened_universe.csv`는 Symbol만 있어 미국 L&I는 큐레이션으로만 걸러짐.
+백테스트 매수 이력 감사로 CHAU/CWEB/SJB 보강. LIVE: `python -m harness.audit_backtest_buys_leveraged_inverse`
+(Yahoo 레이트리밋 → 기본 3 workers + 백오프). 순수 헬퍼 오프라인: `python -m pytest tests/unit/test_audit_backtest_buys.py -q`.
 
 자동 assert가 필요하면 `tests/`에 테스트를 추가한다.
 상세 SSOT: [`HARNESS_RULES.md`](../HARNESS_RULES.md) §0.
