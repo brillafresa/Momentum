@@ -47,7 +47,8 @@ KRW Momentum Radar는 다국가 주식 시장의 모멘텀을 실시간으로 �
 12. **레버리지/인버스 ETF 필터링 (v5.2.0)**: 미국·한국·홍콩 유니버스에서 레버리지·인버스(곱버스·롱숏 포함) 자동 제외
  (수동 관심종목 추가는 제한 없음). 정책 SSOT `core/universe_policy.py` — 근거 계층(먼저 일치 우선):
  KRX `추적배수`≠`일반` → HKEX L&I 코드대(7200–7399/7500–7599/7700–7799/87200–87399) →
- 미국 curated/스냅샷 티커(정확 일치, 과거 상장폐지 대표 L&I 포함) → 한글 키워드 → 펀드 문맥 영문 규칙
+ 미국 curated/스냅샷 티커(정확 일치, 과거 상장폐지 대표 L&I 포함; v5.2.1: 백테스트 편입 감사로 CHAU/CWEB/SJB 보강 —
+ `screened_universe.csv`는 Symbol만 있어 이름 규칙이 안 걸리므로 curated 누락 = 편입) → 한글 키워드 → 펀드 문맥 영문 규칙
  (`is_fund is not False`일 때만). 티커 배수 패턴·`PRO`/`INV`/`LEV` 부분문자열 금지(`0112X0.KS` 등 KRX 영숫자 코드 오탐 방지).
  KRX 스냅샷 `policy_data/krx_etf_tracking_multiple.csv` (컬럼 `TrackingLabel`), 로더는 `load_universe_file`/`load_korean_universe`에서 방어 필터
 13. **계좌 모드 지원**: 자유투자계좌(FREE)와 퇴직연금IRP(IRP) 모드 분리 지원
@@ -74,7 +75,7 @@ Momentum/
 ├── TODO.md                   # 진행 체크리스트 (세션 시작 시 필수)
 ├── CHANGELOG.md              # 버전 변경 이력
 ├── README.md                 # 제품 개요
-├── app.py                    # 메인 Streamlit 애플리케이션 (v5.2.0, thin orchestration)
+├── app.py                    # 메인 Streamlit 애플리케이션 (v5.2.1, thin orchestration)
 ├── run_scan_batch.py         # 배치 스캔 CLI 실행기 (thin orchestration)
 ├── run_batch_manual.bat      # Windows 배치 스캔 수동 실행 배치 파일
 ├── config.py                 # FMS_FORMULA 등 설정

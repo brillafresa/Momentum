@@ -4,7 +4,7 @@
 > 이 프로젝트의 모든 코드 수정·기능 추가·버그 수정은 본 문서의 원칙을 따른다.  
 > 문서와 코드가 상충하면 우선순위는 **1) 실제 동작 소스코드 → 2) `.cursorrules` → 3) 본 문서 및 `docs/*.md`**.
 
-최종 갱신: 2026-12-06 (KST) · 제품 버전 v5.2.0
+최종 갱신: 2026-12-06 (KST) · 제품 버전 v5.2.1
 
 ---
 
@@ -66,6 +66,15 @@
 | `scripts/fixtures/generate_cash_like_panel.py` | 현금성/채권/주식 경로 fixture 재생성기 | 필요 시만 |
 | `scripts/fixtures/prefilter_band_sample_fms.csv` | Finviz 사전필터 경계 밴드 실측 증거 (LIVE 산출) | 수동 참고 |
 | `scripts/analyze_prefilter_impact.py` | Finviz 사전필터 tightness 실측 (LIVE; 운영 미import) | `python scripts/analyze_prefilter_impact.py` |
+
+**v5.2.1 검증 요약 (2026-12-06 — 미국 L&I 큐레이션 보강)**
+
+1. 백테스트 편입 이력(`BackTestMomentum/logs/snapshots/**/snapshot_*.json` `events.new_buys`, 미국 955티커)을
+   yfinance `quoteType`/`longName`/`category`로 감사 → CHAU·CWEB·SJB 누락 확인·추가. 그 외 ETF는 전부 1배.
+2. `screened_universe.csv`는 Symbol만 있어 이름 규칙이 걸리지 않음 → **큐레이션 누락 = 유니버스 편입**.
+   BackTestMomentum 동기화 시 이 목록이 SSOT.
+3. 회귀: `test_leveraged_inverse_policy.py` (`AUDIT_ADDED_TICKERS`, `LOOKALIKE_PLAIN_TICKERS` 오탐 방지).
+   정책 시그니처·근거 계층 불변.
 
 **v5.2.0 검증 요약 (2026-12-06 — 레버리지/인버스 유니버스 전면 제외 + 편출 컷 0.75)**
 

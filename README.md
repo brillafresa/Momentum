@@ -1,6 +1,6 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v5.2.0**는 다국가 주식 시장의 모멘텀을 실시간으로 분석하고 시각화하는 Streamlit 웹 애플리케이션입니다.
+⚡ **KRW Momentum Radar v5.2.1**는 다국가 주식 시장의 모멘텀을 실시간으로 분석하고 시각화하는 Streamlit 웹 애플리케이션입니다.
 
 ## 🌟 주요 기능
 
@@ -228,7 +228,10 @@ python -m calibration.fms_recalib_plot_residuals
 
 ## 📝 버전 히스토리
 
-### v5.2.0 (현재)
+### v5.2.1 (현재)
+- **미국 L&I 큐레이션 보강**: BackTestMomentum 편입 티커 955개 감사 결과 누락 3개(CHAU, CWEB, SJB)를 `CURATED_US_LEVERAGED_INVERSE`에 추가. 추가 누락 없음. 정책 구조·컷·CSV 불변
+
+### v5.2.0
 - **레버리지/인버스 ETF 전면 제외**: 근거 계층 정책 `core/universe_policy.py` (KRX `추적배수` → HKEX L&I 코드대 → 미국 curated/스냅샷 티커 → 한글 키워드 → 펀드 문맥 영문 규칙). 과거 상장폐지 대표 L&I(TVIX, XIV, UGAZ, DGAZ, JDST, GASL, GASX 등) 포함
 - **국내 ETF 유니버스 갱신**: KRX 스냅샷(`policy_data/krx_etf_tracking_multiple.csv`, 컬럼 `TrackingLabel`)로 `korean_etf_univers.csv`(IRP) · `korean_universe.csv` 재생성; 과거 수동 제외 9개 규칙 일관성 위해 재포함
 - **`적립/편출` 편출 컷**: `FMS_ACTION_CUT_EXIT` 1.5 → **0.75** (컷 7.5/4.5/0.75)

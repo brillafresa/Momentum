@@ -5,6 +5,26 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [5.2.1] - 2026-12-06
+
+### 수정
+
+- **미국 레버리지/인버스 큐레이션 누락 보완**: BackTestMomentum 과거 백테스트(스냅샷 1,209개,
+  `events.new_buys` 미국 티커 955개)를 감사해 정책이 놓친 L&I 3개를 `CURATED_US_LEVERAGED_INVERSE`에 추가.
+  `screened_universe.csv`는 `Symbol`만 있어 이름 규칙이 적용되지 않으므로 curated 누락이 곧 편입이었다.
+  - `CHAU` — Direxion Daily CSI 300 China A Share Bull 2X Shares (ETF, Trading--Leveraged Equity) · international/country
+  - `CWEB` — Direxion Daily CSI China Internet Bull 2X Shares (ETF, Trading--Leveraged Equity) · international/country
+  - `SJB` — ProShares Short High Yield (ETF, Trading--Inverse Debt) · rates
+- 감사 방법: yfinance `quoteType`/`longName`/`category`(Morningstar) 조회 → ETF 54개 중 정책 통과(미차단) 24개는
+  전부 1배 상품(ARKK, QQQ, TLT, UNG 등; `Trading--*` 카테고리 0건). 조회 불가 6개(BLD, CCRN, FARM, ITRM, JHG, SEM)는
+  모두 일반 주식. 추가 누락 없음.
+
+### 검증 하네스
+
+- `tests/unit/test_leveraged_inverse_policy.py`: 큐레이션 파라미터에 3개 추가, 이름 규칙 교차 확인,
+  일반 주식 유사 티커(INVH, LEVI, GPRO, PROK, FLEX, IMAX) 오탐 방지 케이스 확장.
+- `core/universe_policy.py`의 시그니처·근거 계층·규칙 불변 (frozenset 추가만). 편출 컷 0.75·KRX 스냅샷·KR/HK CSV 불변.
+
 ## [5.2.0] - 2026-12-06
 
 ### 변경

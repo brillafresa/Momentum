@@ -45,20 +45,45 @@ USER_LISTED_TICKERS = [
     "UPRO", "SPXU", "UDOW", "SDOW",
 ]
 HISTORICAL_DELISTED_TICKERS = ["TVIX", "XIV", "UGAZ", "DGAZ", "JDST", "GASL", "GASX"]
+# v5.2.1: found by auditing BackTestMomentum buys (Morningstar "Trading--*" ETFs,
+# yfinance quoteType=ETF); screened_universe.csv carries no names, so only the
+# curated list can catch them.
+AUDIT_ADDED_TICKERS = ["CHAU", "CWEB", "SJB"]
+# Ordinary stocks / 1x products whose tickers or names resemble L&I patterns.
+LOOKALIKE_PLAIN_TICKERS = ["INVH", "LEVI", "GPRO", "PROK", "FLEX", "IMAX"]
 
 
 # --------------------------------------------------------------------------- #
 # Tier 3: curated tickers
 # --------------------------------------------------------------------------- #
-@pytest.mark.parametrize("ticker", USER_LISTED_TICKERS + HISTORICAL_DELISTED_TICKERS)
+@pytest.mark.parametrize(
+    "ticker", USER_LISTED_TICKERS + HISTORICAL_DELISTED_TICKERS + AUDIT_ADDED_TICKERS
+)
 def test_curated_us_tickers_blocked(ticker: str) -> None:
     assert ticker in CURATED_US_LEVERAGED_INVERSE
     assert is_leveraged_or_inverse_etf(ticker) is True
 
 
-@pytest.mark.parametrize("ticker", ["SPY", "QQQ", "SHV", "VXX", "VIXY", "AAPL", "DD", "SHOP"])
+@pytest.mark.parametrize(
+    "ticker", ["SPY", "QQQ", "SHV", "VXX", "VIXY", "AAPL", "DD", "SHOP"] + LOOKALIKE_PLAIN_TICKERS
+)
 def test_plain_us_tickers_not_blocked(ticker: str) -> None:
     assert is_leveraged_or_inverse_etf(ticker) is False
+    # Same with a name and stock context (Finviz Industry != ETF).
+    assert is_leveraged_or_inverse_etf(ticker, "Ordinary Holdings Inc.", is_fund=False) is False
+
+
+@pytest.mark.parametrize(
+    "ticker, name",
+    [
+        ("CHAU", "Direxion Daily CSI 300 China A Share Bull 2X Shares"),
+        ("CWEB", "Direxion Daily CSI China Internet Bull 2X Shares"),
+        ("SJB", "ProShares Short High Yield"),
+    ],
+)
+def test_audit_added_tickers_also_caught_by_name_rules(ticker: str, name: str) -> None:
+    """Defense in depth: name rules agree with the curated entries."""
+    assert is_leveraged_or_inverse_etf("ZZZZ", name, is_fund=True) is True
 
 
 def test_curated_match_is_exact_and_ignores_suffix_symbols() -> None:

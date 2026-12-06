@@ -73,14 +73,14 @@ CURATED_US_LEVERAGED_INVERSE: frozenset = frozenset(
         "FNGO", "FNGG", "BULZ", "BERZ", "TPOR", "DUSL",
         # --- international / country ---
         "YINN", "YANG", "EDC", "EDZ", "EURL", "KORU", "INDL", "MEXX", "BRZU",
-        "EET", "EEV", "FXP", "XPP",
+        "EET", "EEV", "FXP", "XPP", "CHAU", "CWEB",
         # --- commodities ---
         "BOIL", "KOLD", "UCO", "SCO", "UGAZ", "DGAZ", "GASL", "GASX",
         "AGQ", "ZSL", "UGL", "GLL", "NUGT", "DUST", "JNUG", "JDST",
         "GDXU", "GDXD", "OILU", "OILD", "DWTI", "UWTI",
         # --- rates ---
         "TMF", "TMV", "TBT", "TBF", "TTT", "UBT", "TYD", "TYO", "PST",
-        "TBX", "UST", "UJB",
+        "TBX", "UST", "UJB", "SJB",
         # --- volatility (leveraged or inverse) ---
         "UVXY", "SVXY", "UVIX", "SVIX", "TVIX", "XIV", "ZIV",
         # --- single stock / crypto leveraged & inverse ---
