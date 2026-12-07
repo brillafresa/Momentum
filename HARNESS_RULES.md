@@ -4,19 +4,18 @@
 > 이 프로젝트의 모든 코드 수정·기능 추가·버그 수정은 본 문서의 원칙을 따른다.  
 > 문서와 코드가 상충하면 우선순위는 **1) 실제 동작 소스코드 → 2) `.cursorrules` → 3) 본 문서 및 `docs/*.md`**.
 
-최종 갱신: 2026-12-06 (KST) · 제품 버전 v5.2.2
+최종 갱신: 2026-12-07 (KST) · 제품 버전 v5.3.0
 
 ---
 
-## 0. 현재 구축된 검증 하네스 (v5.2.x)
+## 0. 현재 구축된 검증 하네스 (v5.3.x)
 
 ### UI / 시장 데이터 캐시 (v5.0.3 / v5.0.14–5.0.15 / v5.1.1–5.1.2)
 
 | 자산 | 역할 | 검증 방법 |
 |------|------|-----------|
 | `adapters/ui_data_bundle.py` (`fingerprint_price_panel` / `DetailViewAtom` / `reconcile_detail_selection`) | 세부보기 심볼↔시계열 원자 결합 · 세션 번들 지문 | `test_ui_panel_fingerprint.py` / `test_detail_view_atom.py` |
-| `adapters/ui_data_bundle.py` (`classify_fms_action` / `build_fms_action_series` / `momentum_table_column_order` / `symbols_for_detail_chart_scale` / `format_detail_view_caption`) | 적립/편출 · 컬럼 순서 · 세부보기 스케일·캡션 | `test_momentum_table_action.py` / `test_detail_view_atom.py` |
-| `config.FMS_ACTION_CUT_{HIGH,MID,EXIT}` / `FMS_ACTION_LABEL_{HIGH,MID}` | UI 액션 컷오프(백테스트 튜닝용; v5.2.0 EXIT=0.75) · 적립 금액 라벨(v5.2.2 50만/30만; 상수명에 금액 금지) | 동일 |
+| `adapters/ui_data_bundle.py` (`momentum_table_column_order` / `symbols_for_detail_chart_scale`) | 모멘텀 테이블 컬럼 순서 · 세부보기 공유 y-range (v5.3.0: 적립/편출 액션 제거) | `test_ui_table_and_scale.py` |
 | `core/universe_policy.py` / `core/krx_universe.py` | 레버리지·인버스 제외 정책 SSOT · KRX 스냅샷 정규화/유니버스 재생성 (순수) | `test_leveraged_inverse_policy.py` / `test_universe_loader_leveraged_inverse.py` / `tests/contract/test_universe_csv_no_leveraged_inverse.py` |
 | `core/indicators.py` (`rolling_close_median`) | **MED3** SSOT (세부보기 차트 + 거래적합성 하방리스크) | `test_indicators` / `test_detail_chart_med3` |
 | `adapters/ui_data_bundle.py` (`rolling_close_median` re-export) | app 세부보기 차트 orchestration | `test_detail_chart_med3` (core≡adapters) |
@@ -67,7 +66,25 @@
 | `scripts/fixtures/prefilter_band_sample_fms.csv` | Finviz 사전필터 경계 밴드 실측 증거 (LIVE 산출) | 수동 참고 |
 | `scripts/analyze_prefilter_impact.py` | Finviz 사전필터 tightness 실측 (LIVE; 운영 미import) | `python scripts/analyze_prefilter_impact.py` |
 
-**v5.2.2 검증 요약 (2026-12-06 — 적립 금액 라벨 50만/30만 + 순위 기반 명명)**
+**v5.3.0 검증 요약 (2026-12-07 — UI 적립/편출 액션 기능 제거)**
+
+1. 제거: `config.FMS_ACTION_*`, `adapters.ui_data_bundle`의 `MOMENTUM_ACTION_COL` · `FMS_ACTION_*` ·
+   `classify_fms_action` · `build_fms_action_series` · `format_detail_view_caption`, app 모멘텀 테이블 `적립/편출` 컬럼,
+   세부보기 캡션의 액션 표시 (캡션은 `종목코드 · 종목명`으로 복원).
+2. 보존: 레버리지/인버스 정책·감사 하네스, KRX 스냅샷·국내 유니버스, FMS/Tradeable 분리,
+   `symbols_for_detail_chart_scale`, `momentum_table_column_order` (액션 분기만 제거).
+3. 테스트: `test_momentum_table_action.py` 삭제. 보존 대상 2건을 `tests/unit/test_ui_table_and_scale.py`로 이동
+   (`test_detail_chart_scale_includes_not_tradeable_finite_fms`, `test_momentum_table_column_order_exact`).
+   `test_detail_view_atom.py`에서 캡션 테스트 제거.
+4. 수식·골든 순위·유니버스 데이터 불변 (`harness.run_fms_snapshot` 동일).
+5. 데드코드 정리: `app.py`의 미사용 import `save_watchlist`(함수 자체는 `watchlist_utils` 내부 사용 유지),
+   placeholder가 사라진 FMS 도움말 문자열의 `f` 접두사 제거. `ui_data_bundle` 잔여 공개 이름은 전부 app/tests에서 참조됨.
+6. 푸시 전 검증 결과: 전체 pytest **364 passed / 1 skipped** · `harness.run_fms_snapshot` 순위 TREND_UP > MILD_UP > FLAT > CRASHY
+   (CRASHY `Tradeable=False`) · `harness.report_universe_leveraged_inverse` 위반 0건 (US 683 / KR 933 / IRP 1090 / HK 108) ·
+   `app.py`·`run_scan_batch.py` import 55개 이름 해석 OK, `tests`/`harness`/`scripts` 미로드 · `.bat` 진입점 루트 경로 유지 ·
+   `config.py`는 `FMS_FORMULA`·`DEFAULT_FMS_THRESHOLD`만 (Mock/하네스 설정 없음).
+
+**v5.2.2 검증 요약 (2026-12-06 — 적립 금액 라벨 50만/30만 + 순위 기반 명명)** *(v5.3.0에서 액션 기능 제거됨 — 역사 기록)*
 
 1. 컷(7.5/4.5/0.75)·분류 우선순위 불변. 라벨만 30만/20만 → 50만/30만.
 2. 상수명에서 금액 제거: `FMS_ACTION_CUT_{HIGH,MID,EXIT}` (config), `FMS_ACTION_LABEL_{HIGH,MID}` (config, 금액 단일 출처),

@@ -1,13 +1,21 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-06** (KST) · 제품 버전 **v5.2.2**
+> 최종 갱신: **2026-12-07** (KST) · 제품 버전 **v5.3.0**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-07 — UI 적립/편출 액션 기능 제거 (v5.3.0)
+
+- [x] 모멘텀 테이블 `적립/편출` 컬럼 · `config.FMS_ACTION_*` · `classify_fms_action` / `build_fms_action_series` 제거
+- [x] 세부보기 캡션 `종목코드 · 종목명`으로 복원 (`format_detail_view_caption` 제거)
+- [x] 보존: 세부보기 공유 y-range(`symbols_for_detail_chart_scale`) · 컬럼 순서(`momentum_table_column_order`) → `tests/unit/test_ui_table_and_scale.py`
+- [x] 보존: 레버리지/인버스 정책·감사 하네스·KRX 스냅샷·유니버스 (변경 없음)
+- [x] pytest: `test_momentum_table_action.py` 삭제 · `test_detail_view_atom.py` 캡션 테스트 제거
 
 ### 2026-12-06 — 적립 금액 라벨 50만/30만 + 순위 기반 상수명 (v5.2.2)
 
@@ -290,7 +298,7 @@
 | `tests/unit/test_hk_universe_loader.py` | FREE HK 병합 / IRP 제외 | (pytest 포함) |
 | `tests/unit/test_finviz_screener_pagination.py` | Finviz 페이지 재시도·partial fallback · **fv-table 총건수/`data-ticker`** (인라인 Mock HTML) | `python -m pytest tests/unit/test_finviz_screener_pagination.py -q` |
 | `tests/unit/test_detail_chart_med3.py` | MED3 overlay · mean≠median · core≡adapters re-export | `python -m pytest tests/unit/test_detail_chart_med3.py -q` |
-| `tests/unit/test_momentum_table_action.py` | 적립/편출 경계(편출 <0.75)·Tradeable·컬럼 순서 (UI 전용) | `python -m pytest tests/unit/test_momentum_table_action.py -q` |
+| `tests/unit/test_ui_table_and_scale.py` | 세부보기 공유 y-range(Tradeable=False 포함) · 모멘텀 테이블 컬럼 정확한 순서 (v5.3.0) | `python -m pytest tests/unit/test_ui_table_and_scale.py -q` |
 | `tests/unit/test_leveraged_inverse_policy.py` | 레버리지/인버스 정책 근거 계층·오탐 방지·KRX 재생성 (v5.2.0) | (pytest 포함) |
 | `tests/unit/test_universe_loader_leveraged_inverse.py` | 로더 방어 필터·fail-open | (pytest 포함) |
 | `tests/contract/test_universe_csv_no_leveraged_inverse.py` | 체크인 유니버스 CSV 위반 0건·스냅샷 스키마 | (pytest 포함) |
@@ -308,14 +316,15 @@
 
 ## 지금 당장 (Next — 우선순위 순)
 
+> **2026-12-07**: v5.3.0 UI 적립/편출 액션 기능 제거 (수식·유니버스 불변).  
 > **2026-12-06**: v5.2.0 레버리지/인버스 유니버스 전면 제외 + 편출 컷 0.75. FMS alive_pullback 수식 불변.  
-> **2026-12-05**: v5.1.3 세부보기 캡션 FMS·적립/편출.  
+> **2026-12-05**: v5.1.3 세부보기 캡션 FMS·적립/편출 (v5.3.0에서 제거).  
 > 다음 기본 축은 사용자 명시 UI pain, 또는 중기 엔트리포인트/adapters 잔여 정리.
 
 - [x] **2026-12-06 레버리지/인버스 전면 제외 (v5.2.0)**: `core/universe_policy.py` · KRX 스냅샷 · 국내 ETF 유니버스 재생성 · 편출 컷 0.75
-- [x] **2026-12-05 세부보기 캡션**: 종목코드·명 + FMS + 적립/편출
+- [x] **2026-12-05 세부보기 캡션**: 종목코드·명 + FMS + 적립/편출 (v5.3.0에서 액션 표시 제거)
 - [x] **2026-12-05 세부보기 스케일**: Tradeable=False도 유한 FMS면 y-range 포함
-- [x] **2026-12-05 적립/편출 컬럼**: FMS 직후 액션 라벨 (config 컷)
+- [x] **2026-12-05 적립/편출 컬럼**: FMS 직후 액션 라벨 (config 컷) (v5.3.0에서 제거)
 - [x] **2026-12-05 FMS/Tradeable 분리**: `-999` 폐기 · `Tradeable` · 스캔 tradeable_only
 - [x] **2026-11-16 하방리스크 MED3**: `(low/MED3_t)-1 < -7%` × ≥4일/20d
 - [x] **2026-11-16 세부보기 MED3**: 5일 MA → 3일 종가 중앙값(차트)

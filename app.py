@@ -1,6 +1,6 @@
 # app.py
 # -*- coding: utf-8 -*-
-# KRW Momentum Radar - v5.2.2
+# KRW Momentum Radar - v5.3.0
 # 
 # 주요 기능:
 # - FMS(Fast Momentum Score) 기반 모멘텀 분석 (v5.0 alive_pullback nonlinear)
@@ -25,7 +25,7 @@ import streamlit as st
 from typing import Optional, Tuple
 import yfinance as yf
 from watchlist_utils import (
-    load_watchlist, save_watchlist, add_to_watchlist, remove_from_watchlist, 
+    load_watchlist, add_to_watchlist, remove_from_watchlist, 
     export_watchlist_to_csv, import_watchlist_from_csv, MODE_FREE, MODE_IRP
 )
 from analysis_utils import (
@@ -39,25 +39,15 @@ from adapters.ui_data_bundle import (
     DETAIL_ATOM_CACHE_KEY,
     DETAIL_INDEX_KEY,
     DETAIL_SELECT_KEY,
-    MOMENTUM_ACTION_COL,
     SESSION_BUNDLE_FP_KEY,
     SESSION_BUNDLE_KEY,
     build_detail_view_atom,
-    build_fms_action_series,
     clear_ui_session_caches,
-    format_detail_view_caption,
     momentum_table_column_order,
     reconcile_detail_selection,
     rolling_close_median,
     symbols_for_detail_chart_scale,
     watchlist_bundle_key,
-)
-from config import (
-    FMS_ACTION_CUT_EXIT,
-    FMS_ACTION_CUT_HIGH,
-    FMS_ACTION_CUT_MID,
-    FMS_ACTION_LABEL_HIGH,
-    FMS_ACTION_LABEL_MID,
 )
 from calibration_utils import (
     create_snapshot_id,
@@ -121,7 +111,7 @@ def classify(sym):
 # ------------------------------
 # 페이지/스타일
 # ------------------------------
-st.set_page_config(page_title="KRW Momentum Radar v5.2.2", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v5.3.0", page_icon="⚡", layout="wide")
 st.markdown("""
 <style>
 .block-container {padding-top: 0.8rem;}
@@ -557,7 +547,7 @@ with st.sidebar.expander("🔧 도구 및 도움말", expanded=False):
     st.markdown("**📊 FMS (Fast Momentum Score)**")
     
     st.markdown(
-        f"""
+        """
     **현재 적용 상태:**
     - 아래 설명은 앱·배치가 실제 사용하는 **production v5.1 FMS**입니다.
     - **alive_pullback** 비선형 수식(비중첩 SEG_* + 잔차 피처)이며,
@@ -589,11 +579,6 @@ with st.sidebar.expander("🔧 도구 및 도움말", expanded=False):
       **20일 내 종가 MED3(3일 중앙값) 대비 -7% 미만 저가 4일 이상**이면
       ``Tradeable = False``로 표시합니다. **FMS는 순수 모멘텀 점수를 유지**하고,
       신규 스캔 후보 저장/로드에서만 거래적합성 결격 종목을 제외합니다.
-
-    **모멘텀 테이블 적립/편출**  
-    - 순수 FMS 기준: ≥{FMS_ACTION_CUT_HIGH} → {FMS_ACTION_LABEL_HIGH}, ≥{FMS_ACTION_CUT_MID} → {FMS_ACTION_LABEL_MID},
-      <{FMS_ACTION_CUT_EXIT} → 편출, 그 사이 → 적립중단.
-    - ``Tradeable=False``이면서 FMS≥{FMS_ACTION_CUT_EXIT}이면 적립중단(고FMS 실격 종목 오편출 방지).
 
     **한 줄 요약:**
     - **“이전 지지 + 최근 회복이 확인된 연속 상승”을 선호하고,
@@ -911,7 +896,7 @@ with st.spinner("종목명(풀네임) 로딩 중…(최초 1회만 다소 지연
     NAME_MAP = fetch_long_names(list(prices_krw.columns))
 
 
-st.title("⚡ KRW Momentum Radar v5.2.2")
+st.title("⚡ KRW Momentum Radar v5.3.0")
 
 
 
@@ -1094,7 +1079,7 @@ else:
             "캐시를 초기화한 뒤 다시 시도해 주세요."
         )
     else:
-        st.caption(format_detail_view_caption(atom))
+        st.caption(f"**{atom.symbol}** · {atom.display_name}")
         s_full = atom.series_krw.dropna()
         win_map = {"1M": 21, "3M": 63, "6M": 126, "1Y": 252, "2Y": 504}
         win = win_map.get(period, 126)
@@ -1150,7 +1135,7 @@ else:
             return (mn - pad, mx + pad)
 
         # Shared y-range: finite FMS only. Do NOT drop Tradeable=False
-        # (적립중단 holdings) — that was a leftover of the old FMS=-999 gate.
+        # (v5.1.2: the old FMS=-999 exclusion is gone).
         valid_for_scale = symbols_for_detail_chart_scale(ordered_options, mom)
         base_prices = prices_krw[valid_for_scale] if valid_for_scale else prices_krw[ordered_options]
         y_global_log = _global_rebased_log_range(base_prices, period)
@@ -1510,8 +1495,6 @@ st.plotly_chart(fig_mv, use_container_width=True)
 # ------------------------------
 st.subheader("모멘텀 테이블 (가속/추세/수익률)")
 disp = mom.copy()
-# Action labels from unrounded mom FMS (before display rounding).
-disp[MOMENTUM_ACTION_COL] = build_fms_action_series(mom)
 
 # Percent-like return / position columns (fraction → %)
 for c in ["R_1M", "R_3M", "AboveEMA50"]:

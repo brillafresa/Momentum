@@ -17,6 +17,7 @@ Status: `done` · product **v5.1.1**
 
 > 이후 변경: v5.2.0 편출 컷 0.75 · v5.2.2 상수를 `FMS_ACTION_CUT_{HIGH,MID,EXIT}`로 개명하고
 > 금액 라벨을 `FMS_ACTION_LABEL_{HIGH,MID}`(50만/30만)로 분리 (이 문서의 이름·금액은 v5.1.1 당시 기록).
+> **v5.3.0: UI 적립/편출 액션 기능 전체 제거** (이 문서의 Config·Adapters·App 항목은 v5.3.0에서 삭제됨).
 
 ### Adapters (pure, no Streamlit)
 

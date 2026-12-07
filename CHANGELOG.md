@@ -5,6 +5,35 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [5.3.0] - 2026-12-07
+
+### 제거 (실전 안정판 정리)
+
+- **모멘텀 테이블 `적립/편출` 컬럼 제거**: UI 전용 액션 라벨 기능 전체 삭제 (`app.py` 표 컬럼·도움말 문단).
+- **상수·함수 제거**: `config.FMS_ACTION_CUT_{HIGH,MID,EXIT}` · `FMS_ACTION_LABEL_{HIGH,MID}`,
+  `adapters.ui_data_bundle`의 `MOMENTUM_ACTION_COL` · `FMS_ACTION_*` · `classify_fms_action` · `build_fms_action_series` ·
+  `format_detail_view_caption` · `_as_bool_tradeable`.
+- **세부보기 캡션 복원**: `종목코드 · 종목명` 형식 (FMS·적립/편출 표시 없음; `st.caption(f"**{atom.symbol}** · {atom.display_name}")`).
+
+### 변경
+
+- `momentum_table_column_order`: 액션 분기만 제거. 순서는 `Symbol` → `FMS` → 영향도순 피처 → `ΔFMS_1D`/`ΔFMS_5D` → `Tradeable` → `Filter_Status` → 나머지 정렬.
+- `symbols_for_detail_chart_scale` docstring 중립화 (동작 불변: 유한 FMS 기준, `Tradeable` 제외 금지).
+- 데드코드: `app.py` 미사용 import `save_watchlist` 제거, placeholder 없는 FMS 도움말 문자열의 `f` 접두사 제거.
+
+### 유지 (변경 없음)
+
+- 레버리지/인버스 정책 (`core/universe_policy.py`) · 감사 하네스 · 리포트 하네스 · KRX 스냅샷 · 국내/홍콩/미국 유니버스 CSV.
+- FMS 수식·`Tradeable`/`Filter_Status` 분리·스캔 저장/로드(`tradeable_only`)·골든 순위.
+
+### 검증 하네스
+
+- `tests/unit/test_momentum_table_action.py` 삭제 → 보존 대상 2건을 `tests/unit/test_ui_table_and_scale.py`로 이동
+  (`test_detail_chart_scale_includes_not_tradeable_finite_fms`, `test_momentum_table_column_order_exact`).
+- `tests/unit/test_detail_view_atom.py`: 캡션 테스트(`test_format_detail_view_caption_includes_fms_and_action`) 및 미사용 import 제거.
+- 검증: 전체 pytest 364 passed / 1 skipped · `harness.run_fms_snapshot` 골든 순위 불변 ·
+  `harness.report_universe_leveraged_inverse` 위반 0건 · app/batch import 해석 OK (하네스 모듈 미로드).
+
 ## [5.2.2] - 2026-12-06
 
 ### 변경

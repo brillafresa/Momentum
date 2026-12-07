@@ -8,9 +8,6 @@ mismatch chart data.
 ``rolling_close_median`` is re-exported from ``core.indicators`` (MED3 SSOT)
 for detail-chart orchestration. Tradeability uses the same core helper;
 alive_pullback FMS does not.
-
-Momentum-table action labels (``classify_fms_action``) are UI-only; they do not
-alter production FMS scoring.
 """
 
 from __future__ import annotations
@@ -21,112 +18,8 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
-from config import (
-    FMS_ACTION_CUT_EXIT,
-    FMS_ACTION_CUT_HIGH,
-    FMS_ACTION_CUT_MID,
-    FMS_ACTION_LABEL_HIGH,
-    FMS_ACTION_LABEL_MID,
-)
 from core.fms_features import MOMENTUM_TABLE_FMS_FEATURE_ORDER
 from core.indicators import rolling_close_median  # noqa: F401 — re-export for app.py
-
-# Momentum-table action column (display name) and labels.
-MOMENTUM_ACTION_COL = "적립/편출"
-FMS_ACTION_HIGH = FMS_ACTION_LABEL_HIGH  # 적립 금액 라벨은 config에서 관리
-FMS_ACTION_MID = FMS_ACTION_LABEL_MID
-FMS_ACTION_HOLD = "적립중단"
-FMS_ACTION_EXIT = "편출"
-FMS_ACTION_MISSING = "-"
-
-
-def _as_bool_tradeable(value: Any) -> bool:
-    """Parse a Tradeable-like value; NaN/None/unknown → False (fail-closed)."""
-    if value is None:
-        return False
-    try:
-        if pd.isna(value):
-            return False
-    except (TypeError, ValueError):
-        pass
-    if isinstance(value, (bool, np.bool_)):
-        return bool(value)
-    if isinstance(value, (int, float, np.integer, np.floating)):
-        return bool(value) and value != 0
-    s = str(value).strip().lower()
-    if s in {"true", "1", "yes", "y", "t"}:
-        return True
-    return False
-
-
-def classify_fms_action(
-    fms: Any,
-    tradeable: Any = True,
-    *,
-    cut_high: float = FMS_ACTION_CUT_HIGH,
-    cut_mid: float = FMS_ACTION_CUT_MID,
-    cut_exit: float = FMS_ACTION_CUT_EXIT,
-) -> str:
-    """Map pure FMS (+ tradeability) to a momentum-table action label.
-
-    Priority:
-    1. non-finite FMS → ``-``
-    2. FMS < cut_exit → ``편출`` (ignores tradeable)
-    3. not tradeable → ``적립중단``
-    4. FMS >= cut_high → ``FMS_ACTION_HIGH`` (config label, e.g. ``50만``)
-    5. FMS >= cut_mid → ``FMS_ACTION_MID`` (config label, e.g. ``30만``)
-    6. else → ``적립중단``
-    """
-    try:
-        f = float(fms)
-    except (TypeError, ValueError):
-        return FMS_ACTION_MISSING
-    if not np.isfinite(f):
-        return FMS_ACTION_MISSING
-    if f < cut_exit:
-        return FMS_ACTION_EXIT
-    if not _as_bool_tradeable(tradeable):
-        return FMS_ACTION_HOLD
-    if f >= cut_high:
-        return FMS_ACTION_HIGH
-    if f >= cut_mid:
-        return FMS_ACTION_MID
-    return FMS_ACTION_HOLD
-
-
-def build_fms_action_series(
-    mom_df: pd.DataFrame,
-    *,
-    cut_high: float = FMS_ACTION_CUT_HIGH,
-    cut_mid: float = FMS_ACTION_CUT_MID,
-    cut_exit: float = FMS_ACTION_CUT_EXIT,
-) -> pd.Series:
-    """Build ``적립/편출`` labels for a momentum snapshot DataFrame.
-
-    Uses ``Tradeable`` when present; else ``Filter_Status == \"정상\"``;
-    else treats all rows as tradeable.
-    """
-    if mom_df is None or mom_df.empty or "FMS" not in mom_df.columns:
-        return pd.Series(dtype=object, name=MOMENTUM_ACTION_COL)
-
-    if "Tradeable" in mom_df.columns:
-        tradeable = mom_df["Tradeable"].map(_as_bool_tradeable)
-    elif "Filter_Status" in mom_df.columns:
-        tradeable = mom_df["Filter_Status"].astype(str) == "정상"
-    else:
-        tradeable = pd.Series(True, index=mom_df.index)
-
-    labels = [
-        classify_fms_action(
-            fms,
-            is_tr,
-            cut_high=cut_high,
-            cut_mid=cut_mid,
-            cut_exit=cut_exit,
-        )
-        for fms, is_tr in zip(mom_df["FMS"], tradeable)
-    ]
-    return pd.Series(labels, index=mom_df.index, name=MOMENTUM_ACTION_COL)
 
 
 def symbols_for_detail_chart_scale(
@@ -136,7 +29,7 @@ def symbols_for_detail_chart_scale(
     """Watchlist symbols included in shared detail-view y-range.
 
     v5.1+: include every symbol with a **finite** FMS. ``Tradeable`` must not
-    exclude names — holdings with ``Tradeable=False`` (적립중단) still need to
+    exclude names — holdings with ``Tradeable=False`` still need to
     fit the Rebased/Drawdown scale. Pre-v5.1 ``FMS == -999`` exclusion is gone.
     """
     if mom is None or mom.empty or "FMS" not in mom.columns:
@@ -160,7 +53,7 @@ def momentum_table_column_order(
     available_columns: Iterable[str],
     feature_order: Sequence[str] = MOMENTUM_TABLE_FMS_FEATURE_ORDER,
 ) -> List[str]:
-    """Order momentum-table columns: FMS → action → features → deltas/filter.
+    """Order momentum-table columns: FMS → features → deltas/filter.
 
     ``available_columns`` is the set of columns present on the display frame.
     Missing names are skipped.
@@ -171,8 +64,6 @@ def momentum_table_column_order(
         column_order.append("Symbol")
     if "FMS" in available:
         column_order.append("FMS")
-    if MOMENTUM_ACTION_COL in available:
-        column_order.append(MOMENTUM_ACTION_COL)
     for col in feature_order:
         if col in available and col not in column_order:
             column_order.append(col)
@@ -282,38 +173,6 @@ class DetailViewAtom:
         if self.fms_row is not None and self.fms_row.name != self.symbol:
             return False
         return True
-
-
-def format_detail_view_caption(atom: DetailViewAtom) -> str:
-    """Caption above the detail chart: symbol · name · FMS · 적립/편출.
-
-    Uses the atom's bound ``fms_row`` when present so the label cannot drift
-    from the selected symbol. Missing/non-finite FMS omits the score and shows
-    ``-`` for the action.
-    """
-    parts: List[str] = [f"**{atom.symbol}**", str(atom.display_name)]
-    row = atom.fms_row
-    if row is None or "FMS" not in row.index:
-        parts.append(f"{MOMENTUM_ACTION_COL} {FMS_ACTION_MISSING}")
-        return " · ".join(parts)
-
-    fms = row["FMS"]
-    tradeable: Any = True
-    if "Tradeable" in row.index:
-        tradeable = row["Tradeable"]
-    elif "Filter_Status" in row.index:
-        tradeable = str(row["Filter_Status"]) == "정상"
-    action = classify_fms_action(fms, tradeable)
-    try:
-        fms_f = float(fms)
-        if np.isfinite(fms_f):
-            parts.append(f"FMS {fms_f:.2f}")
-        else:
-            parts.append("FMS -")
-    except (TypeError, ValueError):
-        parts.append("FMS -")
-    parts.append(f"{MOMENTUM_ACTION_COL} {action}")
-    return " · ".join(parts)
 
 
 def build_detail_view_atom(

@@ -12,7 +12,7 @@
 | [DEPLOYMENT.md](DEPLOYMENT.md) | 배포 가이드 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 기여 가이드 |
 | [README_BATCH.md](README_BATCH.md) | 배치 스캔·작업 스케줄러·레이트리밋/delisted 안내 |
-| [work-plans/](work-plans/) | 세션별 작업 일지 — 최신: [2026-12-05-detail-chart-scale-tradeable](work-plans/2026-12-05-detail-chart-scale-tradeable.md) (v5.1.2) · [momentum-table-action](work-plans/2026-12-05-momentum-table-action.md) (v5.1.1) · [decouple-fms-tradeable](work-plans/2026-12-05-decouple-fms-tradeable.md) (v5.1.0) |
+| [work-plans/](work-plans/) | 세션별 작업 일지 — 최신: [2026-12-07-remove-momentum-action-column](work-plans/2026-12-07-remove-momentum-action-column.md) (v5.3.0) · [universe-lev-inv-exclusion-exit-cut](work-plans/2026-12-06-universe-lev-inv-exclusion-exit-cut.md) (v5.2.0) · [detail-chart-scale-tradeable](work-plans/2026-12-05-detail-chart-scale-tradeable.md) (v5.1.2) · [momentum-table-action](work-plans/2026-12-05-momentum-table-action.md) (v5.1.1) · [decouple-fms-tradeable](work-plans/2026-12-05-decouple-fms-tradeable.md) (v5.1.0) |
 
 ## 루트에 남는 문서
 

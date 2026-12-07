@@ -1,6 +1,6 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v5.2.2**는 다국가 주식 시장의 모멘텀을 실시간으로 분석하고 시각화하는 Streamlit 웹 애플리케이션입니다.
+⚡ **KRW Momentum Radar v5.3.0**는 다국가 주식 시장의 모멘텀을 실시간으로 분석하고 시각화하는 Streamlit 웹 애플리케이션입니다.
 
 ## 🌟 주요 기능
 
@@ -228,7 +228,12 @@ python -m calibration.fms_recalib_plot_residuals
 
 ## 📝 버전 히스토리
 
-### v5.2.2 (현재)
+### v5.3.0 (현재)
+- **UI `적립/편출` 액션 기능 제거**: 모멘텀 테이블 `적립/편출` 컬럼, 컷·금액 라벨 상수(`FMS_ACTION_*`), `classify_fms_action` / `build_fms_action_series`, 세부보기 캡션의 액션 표시 삭제. 세부보기 캡션은 `종목코드 · 종목명`으로 복원
+- 유지: 레버리지/인버스 정책·감사 하네스, KRX 스냅샷·국내 유니버스, FMS/Tradeable 분리, 세부보기 공유 y-range(`symbols_for_detail_chart_scale`), 모멘텀 테이블 컬럼 순서(`FMS` → 피처 → ΔFMS → `Tradeable` → `Filter_Status`)
+- 수식·스캔·유니버스 데이터 불변
+
+### v5.2.2
 - **`적립/편출` 적립 금액 상향**: 라벨 30만/20만 → **50만/30만** (FMS 컷 7.5/4.5/0.75 불변). 상수를 금액이 아닌 순위로 명명: `FMS_ACTION_CUT_{HIGH,MID,EXIT}`, 금액 라벨은 `config.FMS_ACTION_LABEL_{HIGH,MID}` 한 곳에서 관리
 
 ### v5.2.1

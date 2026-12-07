@@ -2,6 +2,8 @@
 
 Status: `done` · product **v5.1.2**
 
+> 이후 변경 (v5.3.0): 세부보기 캡션의 적립/편출 표시와 모멘텀 테이블 액션 컬럼 제거. 공유 y-range 규칙(`symbols_for_detail_chart_scale`, 유한 FMS 기준)은 유지. 본문은 v5.1.2 당시 기록.
+
 ## Pain / Intent
 
 `Tradeable=False`이면서 FMS가 높은 관심종목(모멘텀 테이블 **적립중단**)을
