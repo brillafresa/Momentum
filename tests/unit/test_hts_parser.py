@@ -14,6 +14,7 @@ from strategy.hts_parser import (
     normalize_time_token,
     parse_0621,
     parse_0655,
+    parse_auto_orders,
     parse_hts_bundle,
     HtsPaths,
 )
@@ -153,6 +154,24 @@ def test_auto_orders_감시중_매도_only(parsed):
     us = [a for a in parsed.auto_orders if a.market == "US"]
     assert len(us) == 2  # U001 VOO, U002 AAPL; U003 stopped
     assert {a.ticker for a in us} == {"VOO", "AAPL"}
+
+
+def test_auto_orders_accept_kairos_처리상태_column(tmp_path, name_map):
+    """Live Kairos 8570 uses 처리상태 (not 상태) — must still parse 감시중."""
+    path = tmp_path / "8570_kairos.csv"
+    path.write_text(
+        "실행,삭제,종목명,매매구분,주문구분,처리상태,주문거래소,주문수량,주문단가,"
+        "주문유형,이하조건,등록번호\n"
+        "1,,안랩,매도,현금,감시중,KRX,2 주,시장가,시장가,198 500,16210021\n"
+        "1,,무시,매도,현금,중지,KRX,1 주,시장가,시장가,100 000,1\n",
+        encoding="utf-8-sig",
+    )
+    autos = parse_auto_orders(path, market="KR", name_map=name_map)
+    assert len(autos) == 1
+    assert autos[0].name == "안랩"
+    assert autos[0].qty == 2.0
+    assert autos[0].qty_is_pct is False
+    assert autos[0].trigger_price == 198500.0
 
 
 def test_reservations_exclude_errors(parsed):

@@ -15,6 +15,35 @@
 HTS에서 저장한 CSV는 **개인정보**입니다. `tests/`나 Git 추적 경로에 복사하지 마세요.  
 앱이 쓰는 임시 경로는 `state/uploads/`(gitignore)입니다.
 
+### 코드 vs 운용 원장 (배포·PC 이전)
+
+GitHub 저장소가 **공개**이므로, 계좌·포지션이 들어 있는 파일은 **git push 대상이 아닙니다.**  
+운영 PC로 옮길 때는 채널을 둘로 나눕니다.
+
+| 채널 | 포함 | 제외 |
+|------|------|------|
+| **git clone / pull** | 코드·테스트·유니버스 CSV·매뉴얼·`requirements.txt` | `state/**`, `audit/**`, `cache/**`, HTS CSV, `ops_handoff*.zip`, `venv/` |
+| **ops handoff zip** (USB·비공개 전송) | `portfolio_state.json`, `sessions/`, `breadth_history.csv`, `latest_meta.json`, `daily_snapshots/`, `settings.json`(있으면), `symbol_names_cache.json` | `state/uploads/**`, `audit/**`, `cache/**` |
+
+실전 하루가 끝난 뒤 (지시서 확정·HTS 입력·검증까지 끝난 뒤):
+
+```bat
+venv\Scripts\python.exe scripts\pack_ops_continuity.py pack
+```
+
+생성된 `ops_handoff_YYYY-MM-DD.zip` 을 운영 PC로 복사한 다음, 그 PC에서:
+
+```bat
+git clone https://github.com/brillafresa/Momentum.git
+cd Momentum
+python -m venv venv
+venv\Scripts\pip install -r requirements.txt
+venv\Scripts\python.exe scripts\pack_ops_continuity.py unpack 경로\ops_handoff_YYYY-MM-DD.zip
+```
+
+그다음 배치(`run_batch_manual.bat` 또는 콕핏 강제 실행) → 아침 HTS 1차 업로드로 이어가면 됩니다.  
+원장(`portfolio_state.json`)이 없으면 어제 확정한 슬롯·청산 일정이 이어지지 않습니다.
+
 ---
 
 ## 1. 매일 06:30 — 자동 배치 확인
@@ -46,8 +75,8 @@ HTS에서 저장한 CSV는 **개인정보**입니다. `tests/`나 Git 추적 경
 |------|------|
 | **0621** 종합잔고 | 보유 종목·평가 |
 | **0655** 예수금 | D+2 추정현금성자산 |
-| **8570** 국내주식 서버자동주문 | 감시중 매도 |
-| **9380** 해외주식 서버자동주문 | 감시중 매도 |
+| **8570** 국내주식서버자동주문 | 감시중 매도 |
+| **9380** 해외주식서버자동주문 | 감시중 매도 |
 
 저장 위치는 본인 PC의 폴더(예: 다운로드)면 됩니다. Git 저장소 안으로 넣지 마세요.
 
@@ -92,8 +121,13 @@ HTS에서 저장한 CSV는 **개인정보**입니다. `tests/`나 Git 추적 경
 ## 3. 10:30 이후 또는 17:00 — 2차 이행 검증
 
 1. HTS에서 아래 **5개**를 다시 CSV로 저장합니다.  
-   - **0621** · **0632** · **9453** · **8570** · **9380**
-2. 콕핏 **「4. 이행 검증」** 에 올리고 **`[이행 검증 실행]`** 을 누릅니다.
+   - **0621** 종합잔고  
+   - **0632** 국내주식예약주문내역  
+   - **9453** 해외주식예약주문내역  
+   - **8570** 국내주식서버자동주문  
+   - **9380** 해외주식서버자동주문  
+2. 콕핏 **「4. 이행 검증」** 에 올리고 **`[이행 검증 실행]`** 을 누릅니다.  
+   (업로드 칸 라벨도 위와 같은 `화면번호 + 화면이름`입니다.)
 3. 표의 `status`를 봅니다.  
    - `EXECUTED` / `RESERVED_OK` / `AUTO_ORDER_OK` → 해당 항목 완료  
    - `MISSING` / `QTY_MISMATCH` → HTS에서 빠진 주문·수량 확인 후 수정하고, 필요하면 파일을 다시 올려 검증
@@ -130,7 +164,8 @@ HTS에서 저장한 CSV는 **개인정보**입니다. `tests/`나 Git 추적 경
 
 ### 리허설 후 계좌를 깨끗이 비우고 싶을 때
 
-다음만 삭제합니다. (배치 결과·설정은 지우지 마세요.)
+다음만 삭제합니다. (배치 결과·설정은 지우지 마세요.)  
+**실전 원장을 지우면 운영 연속성이 끊깁니다.** 리허설 PC에서만 하세요.
 
 - 삭제: `state/portfolio_state.json`, `state/sessions/` 안 파일, `audit/` 안 파일  
 - 보존: `state/breadth_history.csv`, `state/daily_snapshots/`, `state/latest_meta.json`, `state/settings.json`

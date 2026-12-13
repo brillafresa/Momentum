@@ -152,9 +152,16 @@ Thumbs.db
 *.log
 temp/
 cache/
-# Live execution cockpit runtime state / audit (never commit personal account data)
+
+# --- v6 ops continuity vs secrets (GitHub repo is PUBLIC) ---
+# NEVER commit raw HTS CSV / account dumps / audit archives to GitHub.
 state/
 audit/
+# Private handoff zip built by scripts/pack_ops_continuity.py (ledger for ops PC).
+# Copy via USB/private channel only — do not push to the public remote.
+ops_handoff*.zip
+ops_handoff/
+
 # 유니버스 업데이트 타임스탬프 파일 (로컬에서만 관리)
 universe_last_updated.txt
 # 배치 스캔 결과 파일 (로컬에서만 관리)

@@ -26,7 +26,15 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "지시서 최종 확정" in src
     assert "2-b. 지시서 최종 확정" in src
     assert "_format_checklist_label" in src
+    assert "sort_checklist_items" in src
+    assert "names_from_portfolio" in src
+    assert "load_symbol_names_cache" in src
     assert "매도하세요" in src
+    # 2nd-upload labels include Kairos screen names (from export filenames)
+    assert "0632 국내주식예약주문내역" in src
+    assert "9453 해외주식예약주문내역" in src
+    assert "8570 국내주식서버자동주문" in src
+    assert "9380 해외주식서버자동주문" in src
 
 
 def test_ui_charts_fig_smoke():

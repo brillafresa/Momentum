@@ -2,6 +2,41 @@
 
 이 문서는 KRW Momentum Radar를 다양한 플랫폼에 배포하는 방법을 안내합니다.
 
+## v6 운영 PC 배포 (코드 + 원장 분리) — 필수
+
+GitHub `brillafresa/Momentum` 은 **공개 저장소**입니다.  
+포지션·잔고·HTS CSV가 들어 있는 파일은 **절대 push하지 마세요.**
+
+### git에 올리는 것 (clone/pull)
+
+- 애플리케이션·`strategy/`·`ui/`·`core/`·`adapters/`·테스트·매뉴얼
+- 유니버스 CSV (`screened_universe.csv`, `korean_universe.csv`, …), `watchlist_*.csv`
+- `requirements.txt`, 배치 스크립트
+
+### git에 올리지 않는 것
+
+| 경로 | 이유 |
+|------|------|
+| `state/**` | 운용 원장·세션·스냅샷 (gitignore) |
+| `state/uploads/**` | HTS 원본 CSV (개인정보) |
+| `audit/**` | 업로드 아카이브·트레이스 |
+| `cache/**` | 가격 캐시 |
+| `ops_handoff*.zip` | 원장 이관 묶음 (로컬/USB만) |
+| `venv/`, `.env`, `.streamlit/secrets.toml` | 환경·비밀 |
+
+### 운영 연속성 (내일 같은 PC/다른 PC)
+
+1. 코드: `git pull` (또는 신규 `git clone`)
+2. 원장: 실전 종료 후  
+   `venv\Scripts\python.exe scripts\pack_ops_continuity.py pack`  
+   → `ops_handoff_YYYY-MM-DD.zip` 을 USB·비공개 채널로 운영 PC에 복사  
+   → `...\pack_ops_continuity.py unpack <zip경로>`
+3. 배치 실행 → 아침 HTS 1차 업로드
+
+상세 절차: [`OPERATOR_MANUAL.md`](OPERATOR_MANUAL.md) §0「코드 vs 운용 원장」.
+
+Streamlit Cloud에는 **운용 원장을 올리지 마세요.** 실행 콕핏은 로컬/사설 PC 기준입니다.
+
 ## 🚀 Streamlit Cloud 배포
 
 ### 1. GitHub 저장소 준비

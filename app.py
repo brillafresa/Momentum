@@ -34,6 +34,17 @@ from ui.charts import (
     shared_drawdown_range,
     shared_rebased_log_range,
 )
+from ui.checklist_order import sort_checklist_items
+from ui.ticker_names import (
+    clean_display_name,
+    load_symbol_names_cache,
+    merge_ticker_names,
+    names_from_hts_parse,
+    names_from_name_to_symbol,
+    names_from_portfolio,
+    names_from_snapshot,
+    names_from_universe_csv,
+)
 from ui.session_store import (
     checklist_item_id,
     entry_candidates_from_decision,
@@ -48,6 +59,8 @@ ROOT = Path(__file__).resolve().parent
 STATE_DIR = ROOT / "state"
 AUDIT_DIR = ROOT / "audit"
 NAME_MAP_PATH = ROOT / "korean_universe.csv"
+SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
+SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
 st.set_page_config(page_title="KRW Momentum Radar v6.0.0", page_icon="⚡", layout="wide")
 st.title("⚡ KRW Momentum Radar v6.0.0")
@@ -192,40 +205,82 @@ def _rehydrate_preview_from_disk(
     return True
 
 
-_REASON_KO = {
-    "EXIT_HARD_STOP": "하드스톱(손절) 조건에 걸려 전량 매도합니다",
-    "EXIT_MISSED_TRAILING": "트레일링 매도 시점을 놓쳐 전량 매도합니다",
-    "EXIT_FMS_LT_1.5": "모멘텀(FMS)이 약해져 추세 청산으로 매도합니다",
-    "FORCE_LIQ_G1": "강제 유동화 1단계로 일부를 매도합니다",
-    "FORCE_LIQ_G2": "강제 유동화 2단계로 추가 매도합니다",
+# Reason copy must match engine qty semantics (never assert 전량/일부 wrongly).
+# EXIT_HARD_STOP → always full. EXIT_MISSED_TRAILING → ~40% (min 1주; may be full if tiny).
+# EXIT_FMS / FORCE_LIQ / SCHEDULED_LIQ → multi-day or value-slice; scope from qty vs held.
+_REASON_BUY_KO = {
     "NEW_ENTRY": "신규 편입 후보로 매수합니다",
     "READMIT": "재편입 후보로 다시 매수합니다",
     "BUY_TIER1": "1순위 매수 구간으로 매수합니다",
     "BUY_TIER2": "2순위 매수 구간으로 매수합니다",
     "HUMAN_REJECTED": "사람이 후보를 거부해 매수하지 않습니다",
-    "SCHEDULED_LIQ": "예약 일정에 따라 매도합니다",
 }
 
 
-def _reason_sentence(code: str) -> str:
+def _sell_scope_phrase(
+    *,
+    qty_i: int,
+    held_i: Optional[int],
+    value_slice: bool,
+) -> str:
+    """Tail clause for sell reasons: full / partial / value-slice / neutral."""
+    if value_slice:
+        return "당일 목표 금액만큼 매도합니다"
+    if held_i is not None and held_i > 0 and qty_i > 0:
+        if qty_i >= held_i:
+            return "전량 매도합니다"
+        return "일부 수량을 매도합니다"
+    if qty_i > 0:
+        return "지시 수량만큼 매도합니다"
+    return "매도합니다"
+
+
+def _reason_sentence(
+    code: str,
+    *,
+    qty_i: int = 0,
+    held_i: Optional[int] = None,
+    value_slice: bool = False,
+) -> str:
+    """Korean reason clause aligned with actual sell/buy scope."""
     c = str(code or "").strip()
     if not c:
         return "전략 규칙에 따른 주문입니다"
-    if c in _REASON_KO:
-        return _REASON_KO[c]
+    if c in _REASON_BUY_KO:
+        return _REASON_BUY_KO[c]
+
+    scope = _sell_scope_phrase(qty_i=qty_i, held_i=held_i, value_slice=value_slice)
+
+    if c == "EXIT_HARD_STOP":
+        # Engine always emits full shares.
+        return "하드스톱(손절) 조건에 걸려 전량 매도합니다"
+    if c == "EXIT_MISSED_TRAILING":
+        # Engine: ceil(shares * trail_sell_fraction≈0.40), min 1.
+        if held_i is not None and held_i > 0 and qty_i > 0 and qty_i >= held_i:
+            return "트레일링 매도 시점을 놓쳐 전량 매도합니다(소량·트레일링 비중)"
+        if held_i is not None and held_i > 0 and qty_i > 0 and qty_i < held_i:
+            return "트레일링 매도 시점을 놓쳐 보유분의 일부(약 40%)를 매도합니다"
+        return "트레일링 매도 시점을 놓쳐 보유분의 일부(약 40%)를 매도합니다"
+    if c == "EXIT_FMS_LT_1.5":
+        return f"모멘텀(FMS)이 약해져 추세 청산 일정으로 {scope}"
+    if c == "FORCE_LIQ_G1":
+        return f"강제 유동화 1단계로 {scope}"
+    if c == "FORCE_LIQ_G2":
+        return f"강제 유동화 2단계로 {scope}"
+    if c == "SCHEDULED_LIQ":
+        return f"예약 청산 일정에 따라 {scope}"
     if c.startswith("EXIT_"):
-        return f"청산 사유({c})로 매도합니다"
+        return f"청산 사유({c})로 {scope}"
     if c.startswith("BUY") or c.endswith("_ENTRY"):
         return f"매수 사유({c})로 매수합니다"
+    if c.startswith("FORCE_"):
+        return f"강제 유동화({c})로 {scope}"
     return f"사유 코드 {c} 에 따른 주문입니다"
 
 
 def _clean_display_name(name: str) -> str:
     """Strip fractional / noise suffixes from HTS names for checklist display."""
-    text = str(name or "").strip()
-    if text.endswith("(소수)"):
-        text = text[: -len("(소수)")].strip()
-    return text
+    return clean_display_name(name)
 
 
 def _display_ticker(
@@ -251,51 +306,28 @@ def _build_ticker_name_lookup(
     *,
     snap: Optional[pd.DataFrame] = None,
     parsed: Any = None,
+    portfolio: Any = None,
 ) -> Dict[str, str]:
-    """Symbol → display name from universe CSVs, HTS parse, optional snapshot."""
-    out: Dict[str, str] = {}
-    # korean_universe: Name → Symbol (invert; first win kept when building map)
+    """Symbol → display name for checklist labels / sort keys.
+
+    Later sources override earlier. Portfolio + HTS names beat English cache so
+    overseas rows show Kairos 한글 종목명 even after commit (when preview_parse
+    is gone). ``screened_universe.csv`` is Symbol-only today — cache/portfolio
+    fill that gap.
+    """
+    kr_map: Dict[str, str] = {}
     try:
-        name_to_sym = load_name_symbol_map(NAME_MAP_PATH)
-        for name, sym in name_to_sym.items():
-            sym_s = str(sym).strip()
-            if sym_s and sym_s not in out:
-                out[sym_s] = str(name).strip()
+        kr_map = names_from_name_to_symbol(load_name_symbol_map(NAME_MAP_PATH))
     except Exception:
-        pass
-    # US screened universe if present
-    usa = ROOT / "screened_universe.csv"
-    if usa.exists():
-        try:
-            udf = pd.read_csv(usa, dtype=str).fillna("")
-            sym_col = "Symbol" if "Symbol" in udf.columns else None
-            name_col = "Name" if "Name" in udf.columns else ("Company" if "Company" in udf.columns else None)
-            if sym_col and name_col:
-                for _, row in udf.iterrows():
-                    sym = str(row.get(sym_col) or "").strip()
-                    nm = str(row.get(name_col) or "").strip()
-                    if sym and nm and sym not in out:
-                        out[sym] = nm
-        except Exception:
-            pass
-    # Live HTS holdings override (most accurate for current book)
-    if parsed is not None:
-        for h in getattr(parsed, "holdings", []) or []:
-            t = str(getattr(h, "ticker", "") or "").strip()
-            n = _clean_display_name(str(getattr(h, "name", "") or ""))
-            if t and n:
-                out[t] = n
-        for a in getattr(parsed, "auto_orders", []) or []:
-            t = str(getattr(a, "ticker", "") or "").strip()
-            n = _clean_display_name(str(getattr(a, "name", "") or ""))
-            if t and n and t not in out:
-                out[t] = n
-    if snap is not None and not getattr(snap, "empty", True) and "Name" in getattr(snap, "columns", []):
-        for sym, row in snap.iterrows():
-            n = _clean_display_name(str(row.get("Name") or ""))
-            if n and str(sym) not in out:
-                out[str(sym)] = n
-    return out
+        kr_map = {}
+    return merge_ticker_names(
+        kr_map,
+        names_from_universe_csv(SCREENED_UNIVERSE_PATH),
+        load_symbol_names_cache(SYMBOL_NAMES_CACHE_PATH),
+        names_from_snapshot(snap),
+        names_from_portfolio(portfolio),
+        names_from_hts_parse(parsed),
+    )
 
 
 def _format_price_plain(value: Any, *, market: str = "") -> str:
@@ -365,7 +397,6 @@ def _format_checklist_label(
 
     side = str(data.get("side") or "").upper()
     qty = data.get("qty", data.get("target_qty", 0))
-    reason = _reason_sentence(str(data.get("reason_code") or ""))
     qty_i = int(qty) if qty is not None and str(qty).strip() != "" else 0
     where = f"{mkt} " if mkt else ""
 
@@ -378,39 +409,68 @@ def _format_checklist_label(
 
     held_shares = data.get("held_shares")
     last_px = data.get("last_price")
-    held_note = ""
     try:
-        if held_shares is not None and float(held_shares) > 0:
-            held_note = f" (현재 보유 {int(round(float(held_shares)))}주)"
+        held_i: Optional[int] = (
+            int(round(float(held_shares)))
+            if held_shares is not None and float(held_shares) > 0
+            else None
+        )
     except (TypeError, ValueError):
-        held_note = ""
+        held_i = None
+
+    def _share_phrase(sell_qty: int) -> str:
+        if held_i is not None and sell_qty < held_i:
+            return f"보유 {held_i}주 중 {sell_qty}주"
+        if held_i is not None and sell_qty >= held_i:
+            return f"보유 {held_i}주 전량({sell_qty}주)"
+        return f"{sell_qty}주"
 
     if side == "SELL":
-        if qty_i > 0:
-            return f"{ticker} {where}{qty_i}주를 {how} 매도하세요{held_note}. — {reason}"
         tv = data.get("target_value_krw")
+        value_slice = bool(qty_i <= 0 and tv)
+        reason = _reason_sentence(
+            str(data.get("reason_code") or ""),
+            qty_i=qty_i,
+            held_i=held_i,
+            value_slice=value_slice,
+        )
+        if qty_i > 0:
+            return (
+                f"{ticker} {where}{_share_phrase(qty_i)}를 {how} 매도하세요. — {reason}"
+            )
         if tv:
-            # Small-lot daily slice (~target_value KRW): show as concrete share count.
+            # Small-lot daily slice (~target_value KRW): concrete share count when possible.
             sell_n: Optional[int] = None
             try:
                 px = float(last_px) if last_px is not None else float("nan")
-                held_f = float(held_shares) if held_shares is not None else float("nan")
                 if px == px and px > 0:
                     sell_n = max(1, int(float(tv) // px))
-                    if held_f == held_f and held_f > 0:
-                        sell_n = min(sell_n, int(round(held_f)))
+                    if held_i is not None:
+                        sell_n = min(sell_n, held_i)
             except (TypeError, ValueError):
                 sell_n = None
             if sell_n is not None and sell_n > 0:
+                # Value-slice wording only when not clearing the whole book.
+                still_slice = held_i is None or sell_n < held_i
+                reason = _reason_sentence(
+                    str(data.get("reason_code") or ""),
+                    qty_i=sell_n,
+                    held_i=held_i,
+                    value_slice=still_slice,
+                )
                 return (
-                    f"{ticker} {where}{sell_n}주를 {how} 매도하세요{held_note}. — {reason}"
+                    f"{ticker} {where}{_share_phrase(sell_n)}를 {how} 매도하세요. — {reason}"
                 )
             tv_s = _format_price_plain(tv, market="KR")
             return (
-                f"{ticker} {where}약 {tv_s}원 분량을 {how} 매도하세요{held_note}. — {reason}"
+                f"{ticker} {where}약 {tv_s}원 분량을 {how} 매도하세요. — {reason}"
             )
-        return f"{ticker} {where}전량 매도하세요{held_note} ({how}). — {reason}"
+        # No qty and no value target — do not invent "전량"
+        return (
+            f"{ticker} {where}지시 수량을 확인한 뒤 {how} 매도하세요. — {reason}"
+        )
     if side == "BUY":
+        reason = _reason_sentence(str(data.get("reason_code") or ""))
         if qty_i > 0:
             return f"{ticker} {where}{qty_i}주를 {how} 매수하세요. — {reason}"
         tv = data.get("target_value_krw")
@@ -418,7 +478,7 @@ def _format_checklist_label(
             tv_s = _format_price_plain(tv, market="KR")
             return f"{ticker} {where}약 {tv_s}원 예산으로 {how} 매수하세요. — {reason}"
         return f"{ticker} {where}계획 수량만큼 {how} 매수하세요. — {reason}"
-    return f"{ticker}: {side or '주문'} · {reason}"
+    return f"{ticker}: {side or '주문'} · {_reason_sentence(str(data.get('reason_code') or ''))}"
 
 
 def _holdings_lookup(parsed: Any) -> Dict[str, Dict[str, float]]:
@@ -452,7 +512,8 @@ def _render_checklist_block(
     if not items:
         st.caption("—")
         return session
-    for item in items:
+    # HTS 입력 편의: 그룹 내 국내→해외, 그 안 종목명 가나다/알파벳
+    for item in sort_checklist_items(items, names=names):
         data = item.__dict__ if hasattr(item, "__dict__") else dict(item)
         iid = checklist_item_id(block, data)
         data = dict(data)
@@ -523,8 +584,8 @@ with tab1:
     up_cols = st.columns(4)
     u0621 = up_cols[0].file_uploader("0621 종합잔고", type=["csv"], key="u0621")
     u0655 = up_cols[1].file_uploader("0655 예수금", type=["csv"], key="u0655")
-    u8570 = up_cols[2].file_uploader("8570 국내자동", type=["csv"], key="u8570")
-    u9380 = up_cols[3].file_uploader("9380 해외자동", type=["csv"], key="u9380")
+    u8570 = up_cols[2].file_uploader("8570 국내주식서버자동주문", type=["csv"], key="u8570")
+    u9380 = up_cols[3].file_uploader("9380 해외주식서버자동주문", type=["csv"], key="u9380")
 
     if st.button("정합 및 지시 분석 실행", type="primary"):
         stage = _upload_stage(today)
@@ -767,6 +828,7 @@ with tab1:
         ticker_names = _build_ticker_name_lookup(
             snap=ctx["snapshot"],
             parsed=preview_parsed,
+            portfolio=port,
         )
         holdings_meta = _holdings_lookup(preview_parsed)
         session = _render_checklist_block(
@@ -808,11 +870,11 @@ with tab1:
 
     st.subheader("4. 이행 검증 (2차 업로드)")
     vcols = st.columns(5)
-    v0621 = vcols[0].file_uploader("0621", type=["csv"], key="v0621")
-    v0632 = vcols[1].file_uploader("0632", type=["csv"], key="v0632")
-    v9453 = vcols[2].file_uploader("9453", type=["csv"], key="v9453")
-    v8570 = vcols[3].file_uploader("8570", type=["csv"], key="v8570")
-    v9380 = vcols[4].file_uploader("9380", type=["csv"], key="v9380")
+    v0621 = vcols[0].file_uploader("0621 종합잔고", type=["csv"], key="v0621")
+    v0632 = vcols[1].file_uploader("0632 국내주식예약주문내역", type=["csv"], key="v0632")
+    v9453 = vcols[2].file_uploader("9453 해외주식예약주문내역", type=["csv"], key="v9453")
+    v8570 = vcols[3].file_uploader("8570 국내주식서버자동주문", type=["csv"], key="v8570")
+    v9380 = vcols[4].file_uploader("9380 해외주식서버자동주문", type=["csv"], key="v9380")
     if st.button("이행 검증 실행"):
         if plan is None:
             st.error("확정 지시서 없음")

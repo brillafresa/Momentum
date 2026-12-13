@@ -364,7 +364,8 @@ def parse_auto_orders(
     df = read_hts_csv(path)
     out: List[AutoWatchOrder] = []
     for _, row in df.iterrows():
-        status = _col(row, "상태", "Status")
+        # Kairos 8570/9380 exports use 처리상태; fixtures use 상태.
+        status = _col(row, "처리상태", "상태", "Status")
         side = _col(row, "매매구분", "구분", "Side")
         if status != "감시중" or side != "매도":
             continue
