@@ -1,0 +1,302 @@
+"""Tests for order_planner + verifier."""
+
+from __future__ import annotations
+
+from strategy.models import (
+    AutoWatchOrder,
+    HtsHolding,
+    HtsParseResult,
+    OrderIntent,
+    PortfolioState,
+    PositionState,
+    ReservationOrder,
+    Side,
+    VerifyStatus,
+)
+from strategy.order_planner import build_execution_plan, round_krx_tick, round_us_tick
+from strategy.rules import ChampionRules
+from strategy.verifier import verify_execution
+
+
+def test_krx_tick_bands():
+    assert round_krx_tick(999) == 999
+    assert round_krx_tick(1001) == 1000
+    assert round_krx_tick(1234) == 1230
+    assert round_krx_tick(5500) == 5500
+    assert round_krx_tick(5505) == 5500
+    assert round_krx_tick(12345) == 12300
+    assert round_krx_tick(55000) == 55000
+    assert round_krx_tick(55150) == 55100
+    assert round_krx_tick(250000) == 250000
+    assert round_krx_tick(250499) == 250000
+    assert round_krx_tick(1_250_000) == 1_250_000
+    assert round_us_tick(12.345) == 12.34
+
+
+def test_ceil_40pct_and_auto_diff():
+    rules = ChampionRules()
+    state = PortfolioState(
+        positions={
+            "282330.KS": PositionState(
+                ticker="282330.KS",
+                market="KR",
+                shares=10,
+                avg_price=100000.0,
+                highest_3d_median=200000.0,
+                trailing_armed=True,
+                trailing_sold=False,
+            ),
+            "VOO": PositionState(
+                ticker="VOO",
+                market="US",
+                shares=5,
+                avg_price=400.0,
+                highest_3d_median=500.0,
+                trailing_armed=True,
+                trailing_sold=False,
+            ),
+            "OLD": PositionState(
+                ticker="OLD",
+                market="US",
+                shares=1,
+                trailing_armed=False,
+                trailing_sold=True,
+            ),
+        }
+    )
+    existing = [
+        AutoWatchOrder(
+            ticker="282330.KS",
+            name="BGF",
+            market="KR",
+            side="SELL",
+            status="감시중",
+            qty=4,
+            qty_is_pct=False,
+            trigger_price=185000.0,  # will differ from round(200000*0.93)
+            reg_no="R001",
+        ),
+        AutoWatchOrder(
+            ticker="OLD",
+            name="Old",
+            market="US",
+            side="SELL",
+            status="감시중",
+            qty=1,
+            qty_is_pct=False,
+            trigger_price=10.0,
+            reg_no="U9",
+        ),
+    ]
+    intents = [
+        OrderIntent(
+            ticker="AAA",
+            side=Side.SELL.value,
+            qty=10,
+            urgency="EMERGENCY",
+            reason_code="EXIT_HARD_STOP",
+        ),
+        OrderIntent(
+            ticker="BBB",
+            side=Side.SELL.value,
+            qty=5,
+            urgency="SCHEDULED",
+            reason_code="SCHEDULED_LIQ",
+        ),
+        OrderIntent(
+            ticker="CCC",
+            side=Side.BUY.value,
+            qty=2,
+            urgency="SCHEDULED",
+            reason_code="NEW_ENTRY",
+        ),
+    ]
+    plan = build_execution_plan(intents, state, existing, rules=rules)
+    assert len(plan.emergency_sells) == 1
+    assert len(plan.scheduled_sells) == 1
+    assert len(plan.scheduled_buys) == 1
+
+    by_ticker = {d.ticker: d for d in plan.trailing_auto_orders}
+    assert by_ticker["OLD"].action == "DELETE"
+    # 200000*0.93=186000 → KR tick 100 → 186000
+    assert by_ticker["282330.KS"].action == "MODIFY"
+    assert by_ticker["282330.KS"].target_qty == 4  # ceil(10*0.4)
+    assert by_ticker["282330.KS"].target_trigger == 186000
+    assert by_ticker["VOO"].action == "REGISTER"
+    assert by_ticker["VOO"].target_qty == 2  # ceil(5*0.4)=2
+    assert by_ticker["VOO"].target_trigger == round_us_tick(500 * 0.93)
+
+
+def test_verify_statuses():
+    pre = HtsParseResult(
+        holdings=[
+            HtsHolding(
+                ticker="AAA",
+                name="A",
+                market="US",
+                shares=10,
+                avg_price=1,
+                last_price=1,
+                cost_basis_krw=10,
+                eval_amount_krw=10,
+                pnl_krw=0,
+                return_pct=0,
+                row_type="stock_us",
+            ),
+            HtsHolding(
+                ticker="BBB",
+                name="B",
+                market="US",
+                shares=5,
+                avg_price=1,
+                last_price=1,
+                cost_basis_krw=5,
+                eval_amount_krw=5,
+                pnl_krw=0,
+                return_pct=0,
+                row_type="stock_us",
+            ),
+        ]
+    )
+    post = HtsParseResult(
+        holdings=[
+            HtsHolding(
+                ticker="AAA",
+                name="A",
+                market="US",
+                shares=6,
+                avg_price=1,
+                last_price=1,
+                cost_basis_krw=6,
+                eval_amount_krw=6,
+                pnl_krw=0,
+                return_pct=0,
+                row_type="stock_us",
+            ),
+            # BBB gone
+            HtsHolding(
+                ticker="CCC",
+                name="C",
+                market="US",
+                shares=2,
+                avg_price=1,
+                last_price=1,
+                cost_basis_krw=2,
+                eval_amount_krw=2,
+                pnl_krw=0,
+                return_pct=0,
+                row_type="stock_us",
+            ),
+        ],
+        reservations=[
+            ReservationOrder(
+                ticker="DDD",
+                name="D",
+                market="US",
+                side="BUY",
+                qty=3,
+                filled_qty=0,
+                status="접수",
+                reservation_id="R1",
+                target_date="2026-12-13",
+                is_error=False,
+            )
+        ],
+        auto_orders=[
+            AutoWatchOrder(
+                ticker="VOO",
+                name="VOO",
+                market="US",
+                side="SELL",
+                status="감시중",
+                qty=2,
+                qty_is_pct=False,
+                trigger_price=465.0,
+                reg_no="U1",
+            )
+        ],
+    )
+    state = PortfolioState()
+    plan = build_execution_plan(
+        [
+            OrderIntent("AAA", "SELL", 4, "EMERGENCY", "EXIT_MISSED_TRAILING"),
+            OrderIntent("BBB", "SELL", 5, "EMERGENCY", "EXIT_HARD_STOP"),
+            OrderIntent("CCC", "BUY", 2, "SCHEDULED", "NEW_ENTRY"),
+            OrderIntent("DDD", "BUY", 3, "SCHEDULED", "NEW_ENTRY"),
+            OrderIntent("EEE", "BUY", 1, "SCHEDULED", "NEW_ENTRY"),
+        ],
+        state,
+        [],
+    )
+    # inject trailing auto REGISTER expected
+    from strategy.models import TrailingAutoDiff
+
+    plan.trailing_auto_orders.append(
+        TrailingAutoDiff(
+            ticker="VOO",
+            action="REGISTER",
+            market="US",
+            target_trigger=465.0,
+            target_qty=2,
+        )
+    )
+    plan.trailing_auto_orders.append(
+        TrailingAutoDiff(
+            ticker="GONE",
+            action="DELETE",
+            market="US",
+            target_trigger=1.0,
+            target_qty=1,
+        )
+    )
+
+    vr = verify_execution(plan, pre_parse=pre, post_parse=post)
+    statuses = {(i.ticker, i.category): i.status for i in vr.items}
+    assert statuses[("AAA", "sell")] == VerifyStatus.EXECUTED.value
+    assert statuses[("BBB", "sell")] == VerifyStatus.EXECUTED.value
+    assert statuses[("CCC", "buy")] == VerifyStatus.EXECUTED.value
+    assert statuses[("DDD", "buy")] == VerifyStatus.RESERVED_OK.value
+    assert statuses[("EEE", "buy")] == VerifyStatus.MISSING.value
+    assert statuses[("VOO", "auto")] == VerifyStatus.AUTO_ORDER_OK.value
+    assert statuses[("GONE", "auto")] == VerifyStatus.AUTO_ORDER_OK.value
+
+
+def test_verify_sell_qty_zero_unchanged_is_missing_not_executed():
+    """Regression: rehearsal with identical 1차/2차 잔고 must not report sold 0.0 EXECUTED."""
+    from strategy.models import ExecutionPlan
+
+    holding = HtsHolding(
+        ticker="003490.KS",
+        name="대한항공",
+        market="KR",
+        shares=12,
+        avg_price=30000.0,
+        last_price=32000.0,
+        cost_basis_krw=360000.0,
+        eval_amount_krw=384000.0,
+        pnl_krw=24000.0,
+        return_pct=6.0,
+        row_type="stock_kr",
+    )
+    pre = HtsParseResult(
+        holdings=[holding],
+        available_cash_krw=1.0,
+        momentum_eval_krw=384000.0,
+        equity_krw=384001.0,
+    )
+    post = HtsParseResult(
+        holdings=[holding],
+        available_cash_krw=1.0,
+        momentum_eval_krw=384000.0,
+        equity_krw=384001.0,
+        reservations=[],
+    )
+    plan = ExecutionPlan(
+        scheduled_sells=[
+            OrderIntent("003490.KS", "SELL", 0, "SCHEDULED", "EXIT_GATE", target_value_krw=None),
+        ]
+    )
+    vr = verify_execution(plan, pre_parse=pre, post_parse=post)
+    assert len(vr.items) == 1
+    assert vr.items[0].status == VerifyStatus.MISSING.value
+    assert "sold 0" not in (vr.items[0].detail or "")

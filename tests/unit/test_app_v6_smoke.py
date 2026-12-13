@@ -1,0 +1,40 @@
+"""Smoke: app.py syntax + ui.charts figs; legacy Radar sections removed."""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_app_py_parses_and_no_legacy_sections():
+    src = (ROOT / "app.py").read_text(encoding="utf-8")
+    ast.parse(src)
+    # legacy radar chrome removed
+    assert "가속 보드" not in src
+    assert "수익률–변동성" not in src and "수익률-변동성" not in src
+    assert "make_motion_scatter" not in src
+    assert "오늘의 실행" in src
+    assert "포트폴리오 현황" in src
+    assert "v6.0" in src
+    # refresh must not hide commit — rehydrate + labeled commit section
+    assert "_rehydrate_preview_from_disk" in src
+    assert "지시서 최종 확정" in src
+    assert "2-b. 지시서 최종 확정" in src
+    assert "_format_checklist_label" in src
+    assert "매도하세요" in src
+
+
+def test_ui_charts_fig_smoke():
+    from ui.charts import make_comparison_fig, make_detail_price_fig, make_drawdown_fig
+
+    idx = pd.bdate_range("2025-01-01", periods=60)
+    s = pd.Series(np.linspace(100, 120, 60), index=idx)
+    df = pd.DataFrame({"AAA": s})
+    assert len(make_comparison_fig(df, period_key="3M").data) == 1
+    assert len(make_detail_price_fig(s, hover_label="A", period_key="3M").data) >= 4
+    assert len(make_drawdown_fig(s, period_key="3M").data) == 1

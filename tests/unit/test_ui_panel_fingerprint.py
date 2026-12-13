@@ -56,7 +56,7 @@ def test_fingerprint_empty_safe():
 def test_watchlist_bundle_key_includes_mode_and_period():
     df = _panel(["AAA"])
     k1 = watchlist_bundle_key("FREE", ["AAA"], "1y", df, None)
-    k2 = watchlist_bundle_key("IRP", ["AAA"], "1y", df, None)
+    k2 = watchlist_bundle_key("FREE", ["BBB"], "1y", df, None)
     k3 = watchlist_bundle_key("FREE", ["AAA"], "2y", df, None)
     assert k1 != k2
     assert k1 != k3

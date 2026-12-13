@@ -490,7 +490,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--mode",
-        choices=["FREE", "IRP"],
+        choices=["FREE"],
         default="FREE",
         help="Watchlist mode for --live (default FREE)",
     )

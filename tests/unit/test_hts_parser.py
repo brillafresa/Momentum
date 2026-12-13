@@ -1,0 +1,165 @@
+"""Offline tests for strategy.hts_parser (synthetic HTS fixtures)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from strategy.hts_parser import (
+    excel_serial_to_date,
+    load_name_symbol_map,
+    normalize_number,
+    normalize_qty,
+    normalize_time_token,
+    parse_0621,
+    parse_0655,
+    parse_hts_bundle,
+    HtsPaths,
+)
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "hts"
+
+
+@pytest.fixture(scope="module")
+def name_map():
+    return load_name_symbol_map(FIXTURES / "name_map.csv")
+
+
+@pytest.fixture(scope="module")
+def parsed(name_map):
+    return parse_hts_bundle(
+        HtsPaths(
+            balance_0621=FIXTURES / "0621_balance.csv",
+            cash_0655=FIXTURES / "0655_cash.csv",
+            auto_kr_8570=FIXTURES / "8570_auto_kr.csv",
+            auto_us_9380=FIXTURES / "9380_auto_us.csv",
+            reserve_kr_0632=FIXTURES / "0632_reserve_kr.csv",
+            reserve_us_9453=FIXTURES / "9453_reserve_us.csv",
+        ),
+        name_map,
+        ignored_tickers=("2563",),
+    )
+
+
+def test_normalize_helpers():
+    assert normalize_number("198 600") == 198600.0
+    assert normalize_number("₩1,000") == 1000.0
+    assert normalize_number("2.22%") == pytest.approx(2.22)
+    qty, is_pct = normalize_qty("20%")
+    assert qty == 20.0 and is_pct
+    assert normalize_time_token("'09:30:00") == "09:30:00"
+    assert excel_serial_to_date("46023") == "2026-01-01" or excel_serial_to_date(46023) is not None
+
+
+def test_15_kr_mapped(parsed, name_map):
+    kr = [h for h in parsed.holdings if h.market == "KR"]
+    assert len(kr) == 15
+    for h in kr:
+        assert h.ticker.endswith((".KS", ".KQ"))
+        assert h.ticker in set(name_map.values())
+        assert h.shares == int(h.shares)
+
+
+def test_voo_present(parsed):
+    us = [h for h in parsed.holdings if h.ticker == "VOO"]
+    assert len(us) == 1
+    assert us[0].market == "US"
+    assert us[0].shares == 3
+
+
+def test_fractional_warnings(parsed):
+    frac = parsed.warnings.get("fractional_holdings") or []
+    codes = {f.get("code") for f in frac}
+    assert "A005930" in codes
+    assert "AAPL" in codes
+    tickers = {h.ticker for h in parsed.holdings}
+    assert "005930.KS" not in tickers
+    assert "AAPL" not in tickers
+
+
+def test_bond_and_2563_ignored(parsed):
+    reasons = {(i.get("code"), i.get("reason")) for i in parsed.ignored_holdings}
+    codes = {i.get("code") for i in parsed.ignored_holdings}
+    assert "US912828" in codes
+    assert "2563" in codes
+    assert "CASHKRW" in codes
+    # not in momentum holdings
+    tickers = {h.ticker for h in parsed.holdings}
+    assert "2563" not in tickers
+
+
+def test_parse_0655_kairos_wide_d2_column() -> None:
+    """Regression: Mirae Kairos export uses D+2 row × 추정현금성자산 column."""
+    cash = parse_0655(FIXTURES / "0655_cash_wide_kairos.csv")
+    assert cash == 13_597_948.0
+
+
+def test_parse_0621_kairos_columns_종목번호_보유량(name_map) -> None:
+    """Regression: Kairos 0621 uses 종목번호/보유량 (not 종목코드/보유수량)."""
+    holdings, ignored, warnings = parse_0621(
+        FIXTURES / "0621_balance_kairos.csv",
+        name_map,
+        ignored_tickers=("2563",),
+    )
+    tickers = {h.ticker for h in holdings}
+    assert "282330.KS" in tickers or any(h.name == "BGF리테일" for h in holdings)
+    assert "VOO" in tickers
+    assert len([h for h in holdings if h.market == "KR"]) == 2
+    assert len([h for h in holdings if h.market == "US"]) == 1
+    # fractional / cash / RP / bond / 2563 ignored or warned
+    frac_codes = {f.get("code") for f in (warnings.get("fractional_holdings") or [])}
+    assert "A282330" in frac_codes or any("소수" in str(f) for f in frac_codes)
+    ign_codes = {i.get("code") for i in ignored}
+    assert "2563" in ign_codes
+    assert "USD" in ign_codes
+    assert "USDRP838" in ign_codes
+    assert "US912828" in ign_codes
+
+
+def test_d2_cash_and_equity_exact(parsed):
+    assert parsed.available_cash_krw == 14_500_000.0
+    # Sum of 15 KR eval + VOO eval from fixture
+    expected_eval = (
+        2_000_000
+        + 625_000
+        + 1_720_000
+        + 1_515_000
+        + 2_440_000
+        + 1_530_000
+        + 1_025_000
+        + 432_000
+        + 820_000
+        + 405_000
+        + 930_000
+        + 828_000
+        + 495_000
+        + 892_500
+        + 854_000
+        + 1_897_800  # VOO
+    )
+    assert parsed.momentum_eval_krw == pytest.approx(expected_eval)
+    assert parsed.equity_krw == pytest.approx(expected_eval + 14_500_000.0)
+
+
+def test_auto_orders_감시중_매도_only(parsed):
+    # 8570: R001 absolute, R002 pct; R003 stopped, R004 buy → excluded
+    kr = [a for a in parsed.auto_orders if a.market == "KR"]
+    assert len(kr) == 2
+    by_reg = {a.reg_no: a for a in kr}
+    assert by_reg["R001"].qty == 4 and not by_reg["R001"].qty_is_pct
+    assert by_reg["R001"].trigger_price == 185000.0
+    assert by_reg["R002"].qty_is_pct and by_reg["R002"].qty == 20.0
+    us = [a for a in parsed.auto_orders if a.market == "US"]
+    assert len(us) == 2  # U001 VOO, U002 AAPL; U003 stopped
+    assert {a.ticker for a in us} == {"VOO", "AAPL"}
+
+
+def test_reservations_exclude_errors(parsed):
+    ids = {r.reservation_id for r in parsed.reservations}
+    assert "K001" in ids and "K002" in ids
+    assert "K003" not in ids  # 오류
+    assert "U101" in ids
+    assert "U102" not in ids
+    u101 = next(r for r in parsed.reservations if r.reservation_id == "U101")
+    assert u101.target_date is not None

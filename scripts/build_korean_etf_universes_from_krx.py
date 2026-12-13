@@ -1,16 +1,15 @@
 # -*- coding: utf-8 -*-
-"""Regenerate Korean ETF universes from a KRX ETF export (v5.2.0).
+"""Regenerate Korean ETF rows in ``korean_universe.csv`` from a KRX ETF export.
 
 Purpose
 -------
 Rebuild, from the KRX ``[13104] ETF 전종목 기본정보`` table:
 
-- ``korean_etf_univers.csv`` (IRP): all ETFs with tracking ``일반``
-  (long/short pair ETFs removed).
 - ``korean_universe.csv`` (FREE): the existing KOSPI200/KOSDAQ150 stock rows
   are preserved; the ETF part becomes ``기초시장 국내`` & tracking ``일반``
-  (long/short pair ETFs removed). Rows for delisted/matured ETFs disappear and
-  new listings / renamed ETFs are picked up.
+  (long/short pair ETFs removed).
+
+IRP ``korean_etf_univers.csv`` is no longer produced (v6 Phase 3-1).
 
 Safety
 ------
@@ -23,7 +22,7 @@ Usage (from repo root)
     python scripts/build_korean_etf_universes_from_krx.py --input <KRX_CSV> --dry-run
     python scripts/build_korean_etf_universes_from_krx.py --input <KRX_CSV>
 
-Not imported by ``app.py`` or ``run_scan_batch.py`` — manual maintenance only.
+Not imported by ``app.py`` or batch entrypoints — manual maintenance only.
 """
 
 from __future__ import annotations
@@ -41,13 +40,12 @@ if str(REPO_ROOT) not in sys.path:
 from core.krx_universe import (  # noqa: E402
     diff_universes,
     normalize_krx_etf_frame,
-    rebuild_irp_universe,
     rebuild_korean_universe,
+    split_korean_universe_rows,
 )
 from scripts.build_krx_etf_tracking_multiple import infer_as_of, read_krx_csv  # noqa: E402
 
 KOREAN_UNIVERSE = REPO_ROOT / "korean_universe.csv"
-IRP_UNIVERSE = REPO_ROOT / "korean_etf_univers.csv"
 DEFAULT_EXPECT_STOCK_ROWS = 350
 
 
@@ -65,7 +63,11 @@ def _print_report(title: str, report: dict) -> None:
     if report.get("stock_rows") is not None:
         print(f"stock rows preserved: {report['stock_rows']}  total rows: {report['total_rows']}")
     if report["removed"]:
-        print("removed:", ", ".join(report["removed"][:60]), "..." if len(report["removed"]) > 60 else "")
+        print(
+            "removed:",
+            ", ".join(report["removed"][:60]),
+            "..." if len(report["removed"]) > 60 else "",
+        )
     if report["added"]:
         print("added (first 40):", ", ".join(report["added"][:40]))
 
@@ -82,32 +84,29 @@ def main() -> int:
         read_krx_csv(args.input), args.as_of or infer_as_of(args.input)
     )
 
-    old_irp = pd.read_csv(IRP_UNIVERSE, dtype=str, encoding="utf-8-sig")
     old_kr = pd.read_csv(KOREAN_UNIVERSE, dtype=str, encoding="utf-8-sig")
-
-    new_irp = rebuild_irp_universe(snapshot)
-    irp_report = diff_universes(old_irp[["Symbol", "Name"]], new_irp)
+    _stocks, old_etfs = split_korean_universe_rows(
+        old_kr[["Symbol", "Name"]], set(snapshot["Symbol"].astype(str))
+    )
 
     new_kr, kr_report = rebuild_korean_universe(
         snapshot,
         old_kr[["Symbol", "Name"]],
-        old_irp["Symbol"].tolist(),
+        old_etfs["Symbol"].tolist(),
         expected_stock_rows=args.expect_stock_rows,
     )
     kr_full_report = diff_universes(old_kr[["Symbol", "Name"]], new_kr)
     kr_full_report["stock_rows"] = kr_report["stock_rows"]
     kr_full_report["total_rows"] = kr_report["total_rows"]
 
-    _print_report("korean_etf_univers.csv (IRP)", irp_report)
     _print_report("korean_universe.csv (FREE)", kr_full_report)
 
     if args.dry_run:
         print("\n[dry-run] no files written")
         return 0
 
-    _write_universe(new_irp, IRP_UNIVERSE)
     _write_universe(new_kr, KOREAN_UNIVERSE)
-    print(f"\nwrote {IRP_UNIVERSE.name} ({len(new_irp)} rows), {KOREAN_UNIVERSE.name} ({len(new_kr)} rows)")
+    print(f"\nwrote {KOREAN_UNIVERSE.name} ({len(new_kr)} rows)")
     return 0
 
 

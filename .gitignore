@@ -152,6 +152,9 @@ Thumbs.db
 *.log
 temp/
 cache/
+# Live execution cockpit runtime state / audit (never commit personal account data)
+state/
+audit/
 # 유니버스 업데이트 타임스탬프 파일 (로컬에서만 관리)
 universe_last_updated.txt
 # 배치 스캔 결과 파일 (로컬에서만 관리)

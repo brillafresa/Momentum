@@ -63,21 +63,7 @@ def test_load_korean_universe_excludes_inverse(workdir) -> None:
     assert "레버리지/인버스 제외 2개" in msg
 
 
-def test_load_irp_excludes_long_short_and_keeps_krx_alpha_codes(workdir) -> None:
-    _write_csv(
-        "korean_etf_univers.csv",
-        {
-            "Symbol": ["069500.KS", "0112X0.KS", "123456.KS"],
-            "Name": ["KODEX 200", "마이티 200TR", "TIGER 200 롱숏"],
-        },
-    )
-    ok, symbols, msg = universe_utils.load_universe_file(universe_utils.MODE_IRP)
-    assert ok is True
-    assert symbols == ["069500.KS", "0112X0.KS"]
-    assert "레버리지/인버스 제외 1개" in msg
-
-
-def test_krx_snapshot_label_excludes_plain_looking_name(workdir) -> None:
+def test_krx_snapshot_label_excludes_plain_looking_name_in_korean_universe(workdir) -> None:
     os.makedirs(universe_utils.POLICY_DATA_DIR, exist_ok=True)
     _write_csv(
         universe_utils.KRX_TRACKING_SNAPSHOT_PATH,
@@ -89,10 +75,21 @@ def test_krx_snapshot_label_excludes_plain_looking_name(workdir) -> None:
             "AsOf": ["2026-12-06", "2026-12-06"],
         },
     )
-    _write_csv("korean_etf_univers.csv", {"Symbol": ["111111.KS", "222222.KS"], "Name": ["KODEX 평범", "KODEX 평범2"]})
-    ok, symbols, _msg = universe_utils.load_universe_file(universe_utils.MODE_IRP)
+    _write_csv(
+        "korean_universe.csv",
+        {"Symbol": ["111111.KS", "222222.KS"], "Name": ["KODEX 평범", "KODEX 평범2"]},
+    )
+    ok, symbols, _msg = universe_utils.load_korean_universe()
     assert ok is True
     assert symbols == ["111111.KS"]
+
+
+def test_unknown_mode_is_rejected(workdir) -> None:
+    _seed_free(workdir)
+    ok, symbols, msg = universe_utils.load_universe_file("IRP")
+    assert ok is False
+    assert symbols == []
+    assert "FREE" in msg
 
 
 def test_policy_snapshots_fail_open_when_missing(workdir) -> None:

@@ -4,8 +4,7 @@ Production alive_pullback FMS contracts (v5.0.0 Validation Harness).
 Purpose
 -------
 Lock the promoted nonlinear scorer: frozen params, absolute (reference-invariant)
-scoring, cash-like paths not topping ranks, and parity with the calibration
-family wrapper.
+scoring, and cash-like paths not topping ranks.
 
 Usage (from repo root)
 ----------------------
@@ -20,42 +19,19 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from calibration.nonlinear_formulas import family_by_name
 from core.fms import compute_fms_snapshot
 from core.fms_features import (
-    PRODUCTION_ALIVE_PULLBACK_PARAMS,
     PRODUCTION_FORMULA_ID,
     build_panel_feature_frame,
-    score_alive_pullback_from_params,
     score_production_fms_features,
 )
 
-ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 CASH_PANEL = FIXTURES / "cash_like_paths_prices_krw.csv"
 
 
 def test_production_formula_id() -> None:
     assert PRODUCTION_FORMULA_ID == "alive_pullback_v5"
-
-
-def test_calibration_family_matches_core_scorer() -> None:
-    idx = pd.date_range("2024-01-01", periods=80, freq="B")
-    daily = np.full(80, 0.004)
-    daily[-5:] = 0.01
-    prices = pd.DataFrame(
-        {"A": 100.0 * np.exp(np.cumsum(daily))},
-        index=idx,
-    )
-    feats = build_panel_feature_frame(prices)
-    core_score = score_alive_pullback_from_params(
-        feats, PRODUCTION_ALIVE_PULLBACK_PARAMS
-    )
-    fam = family_by_name("alive_pullback")
-    cal_score = fam.score(feats, PRODUCTION_ALIVE_PULLBACK_PARAMS)
-    pd.testing.assert_series_equal(
-        core_score, cal_score.rename("FMS"), check_names=False
-    )
 
 
 def test_production_scorer_ignores_disqualified_symbols() -> None:

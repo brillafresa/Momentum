@@ -1,0 +1,261 @@
+"""Shared v6 strategy dataclasses (positions, plans, parse results, reason codes)."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from enum import Enum
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+BUY_PRICE_CAP_SLACK_KRW = 90_000.0
+MAX_FORCE_LIQ_PER_DAY = 10
+
+
+class SlotStatus(str, Enum):
+    IN = "IN"
+    OUT = "OUT"
+
+
+class OutReason(str, Enum):
+    SELL_TREND = "SELL_TREND"
+    SELL_FORCE = "SELL_FORCE"
+
+
+class ReasonCode(str, Enum):
+    BUY_TIER1 = "BUY_TIER1"
+    BUY_TIER2 = "BUY_TIER2"
+    NEW_ENTRY = "NEW_ENTRY"
+    READMIT = "READMIT"
+    HUMAN_REJECTED = "HUMAN_REJECTED"
+    BLOCK_CAP = "BLOCK_CAP"
+    BLOCK_TRAILING_LOCK = "BLOCK_TRAILING_LOCK"
+    BLOCK_PRICE_CAP = "BLOCK_PRICE_CAP"
+    BLOCK_REGIME = "BLOCK_REGIME"
+    BLOCK_UNTRADEABLE = "BLOCK_UNTRADEABLE"
+    EXIT_HARD_STOP = "EXIT_HARD_STOP"
+    EXIT_FMS_LT_1_5 = "EXIT_FMS_LT_1.5"
+    EXIT_MISSED_TRAILING = "EXIT_MISSED_TRAILING"
+    FORCE_LIQ_G1 = "FORCE_LIQ_G1"
+    FORCE_LIQ_G2 = "FORCE_LIQ_G2"
+    HOLD = "HOLD"
+    SCHEDULED_LIQ = "SCHEDULED_LIQ"
+
+
+class Side(str, Enum):
+    BUY = "BUY"
+    SELL = "SELL"
+
+
+class OrderUrgency(str, Enum):
+    EMERGENCY = "EMERGENCY"
+    SCHEDULED = "SCHEDULED"
+
+
+class AutoOrderAction(str, Enum):
+    REGISTER = "REGISTER"
+    MODIFY = "MODIFY"
+    DELETE = "DELETE"
+    UNCHANGED = "UNCHANGED"
+
+
+class VerifyStatus(str, Enum):
+    EXECUTED = "EXECUTED"
+    RESERVED_OK = "RESERVED_OK"
+    QTY_MISMATCH = "QTY_MISMATCH"
+    MISSING = "MISSING"
+    AUTO_ORDER_OK = "AUTO_ORDER_OK"
+    MISMATCH = "MISMATCH"
+
+
+@dataclass
+class PositionState:
+    ticker: str
+    name: str = ""
+    market: str = "US"  # KR | US
+    slot_status: str = SlotStatus.IN.value
+    out_reason: Optional[str] = None
+    shares: int = 0
+    avg_price: float = 0.0
+    cost_basis_krw: float = 0.0
+    highest_3d_median: float = 0.0
+    trailing_armed: bool = False
+    trailing_sold: bool = False
+    missed_trailing: bool = False
+    entry_date: str = ""
+    liquidation_start_date: Optional[str] = None
+    liquidation_start_shares: int = 0
+    liquidation_start_val_krw: float = 0.0
+    liquidation_days_passed: int = 0
+
+    @property
+    def is_in(self) -> bool:
+        return self.slot_status == SlotStatus.IN.value
+
+    @property
+    def is_selling(self) -> bool:
+        return self.slot_status == SlotStatus.OUT.value and self.out_reason in {
+            OutReason.SELL_TREND.value,
+            OutReason.SELL_FORCE.value,
+        }
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, raw: Dict[str, Any]) -> "PositionState":
+        known = {f.name for f in cls.__dataclass_fields__.values()}  # type: ignore[attr-defined]
+        return cls(**{k: v for k, v in raw.items() if k in known})
+
+
+@dataclass
+class PortfolioState:
+    asof: str = ""
+    positions: Dict[str, PositionState] = field(default_factory=dict)
+    meta: Dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "asof": self.asof,
+            "positions": {k: v.to_dict() for k, v in self.positions.items()},
+            "meta": dict(self.meta),
+        }
+
+    @classmethod
+    def from_dict(cls, raw: Dict[str, Any]) -> "PortfolioState":
+        pos_raw = raw.get("positions") or {}
+        positions = {
+            str(k): PositionState.from_dict(v) if isinstance(v, dict) else v
+            for k, v in pos_raw.items()
+        }
+        return cls(
+            asof=str(raw.get("asof") or ""),
+            positions=positions,
+            meta=dict(raw.get("meta") or {}),
+        )
+
+    def copy(self) -> "PortfolioState":
+        return PortfolioState.from_dict(self.to_dict())
+
+
+@dataclass(frozen=True)
+class HtsHolding:
+    ticker: str
+    name: str
+    market: str  # KR | US
+    shares: float
+    avg_price: float
+    last_price: float
+    cost_basis_krw: float
+    eval_amount_krw: float
+    pnl_krw: float
+    return_pct: float
+    row_type: str
+    implied_fx: Optional[float] = None
+    is_momentum: bool = True
+
+
+@dataclass(frozen=True)
+class AutoWatchOrder:
+    ticker: str
+    name: str
+    market: str
+    side: str
+    status: str
+    qty: Optional[float]
+    qty_is_pct: bool
+    trigger_price: Optional[float]
+    reg_no: str
+    raw: Dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ReservationOrder:
+    ticker: str
+    name: str
+    market: str
+    side: str
+    qty: float
+    filled_qty: float
+    status: str
+    reservation_id: str
+    target_date: Optional[str]
+    is_error: bool
+    raw: Dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class HtsParseResult:
+    holdings: List[HtsHolding] = field(default_factory=list)
+    available_cash_krw: float = 0.0
+    equity_krw: float = 0.0
+    momentum_eval_krw: float = 0.0
+    auto_orders: List[AutoWatchOrder] = field(default_factory=list)
+    reservations: List[ReservationOrder] = field(default_factory=list)
+    ignored_holdings: List[Dict[str, Any]] = field(default_factory=list)
+    warnings: Dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class OrderIntent:
+    ticker: str
+    side: str
+    qty: int
+    urgency: str
+    reason_code: str
+    limit_price: Optional[float] = None
+    target_value_krw: Optional[float] = None
+    note: str = ""
+    market: str = "US"
+
+
+@dataclass
+class TrailingAutoDiff:
+    ticker: str
+    action: str
+    market: str
+    target_trigger: float
+    target_qty: int
+    existing_trigger: Optional[float] = None
+    existing_qty: Optional[float] = None
+    existing_qty_is_pct: bool = False
+    reg_no: str = ""
+
+
+@dataclass
+class ExecutionPlan:
+    emergency_sells: List[OrderIntent] = field(default_factory=list)
+    scheduled_sells: List[OrderIntent] = field(default_factory=list)
+    scheduled_buys: List[OrderIntent] = field(default_factory=list)
+    trailing_auto_orders: List[TrailingAutoDiff] = field(default_factory=list)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "emergency_sells": [asdict(x) for x in self.emergency_sells],
+            "scheduled_sells": [asdict(x) for x in self.scheduled_sells],
+            "scheduled_buys": [asdict(x) for x in self.scheduled_buys],
+            "trailing_auto_orders": [asdict(x) for x in self.trailing_auto_orders],
+        }
+
+
+@dataclass
+class DecisionResult:
+    intents: List[OrderIntent]
+    next_state: PortfolioState
+    reason_by_ticker: Dict[str, str]
+    diagnostics: Dict[str, Any] = field(default_factory=dict)
+    dry_run: bool = True
+
+
+@dataclass
+class VerifyItem:
+    ticker: str
+    category: str
+    status: str
+    detail: str = ""
+
+
+@dataclass
+class VerifyResult:
+    items: List[VerifyItem] = field(default_factory=list)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"items": [asdict(x) for x in self.items]}

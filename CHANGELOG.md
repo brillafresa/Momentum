@@ -5,6 +5,73 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.0.0] - 2026-12-13
+
+### 추가 (정식 릴리스 · Phase 3-4)
+
+- **`docs/OPERATOR_MANUAL.md`**: 매일 06:30/08:30/장중·저녁 기계적 운용 절차서(한글).
+- 리허설 안정화: Kairos 0655 wide(D+2×추정현금성자산) · 0621 `종목번호`/`보유량` 파서,
+  배치 LinAlg 격리 채점·브레드스 resume, 지시서 **코드(이름)** 이중 표기·가격 일반 숫자,
+  소액 청산 주수 환산 문구, 새로고침 후 확정 버튼 복원, 검증기 `sold 0.0` 오판 수정.
+- BTM 교차 감사 CLI: `src.logic` import · `PositionStatus` 정합.
+
+### 추가 (Phase 3-3, rc에서 승격)
+
+- **`app.py` 3탭 실행 콕핏**: 오늘의 실행 · 포트폴리오 현황 · 이력/감사/설정.
+  레거시 가속보드·RV맵·모멘텀표·Finviz 탐색 UI 제거.
+- **`ui/charts.py`**: Rebased 비교 · 세부(MED3/EMA) · Drawdown Plotly 빌더 (Streamlit 비의존).
+- **`ui/session_store.py`**: `state/sessions/<date>.json` 체크리스트·거부·확정 복원.
+- **`strategy/audit_report.py`**: 이행률 · 슬리피지 bp(20bp 경보) · 게이트/소수 무결성 ·
+  `INTENDED_OVERRIDE` / `ENGINE_DRIFT` 패리티 분류.
+- **`scripts/audit_live_vs_backtest.py`**: BTM `ChampionStrategyEngine` 교차 감사 CLI.
+- 테스트: `test_charts_smoke` · `test_session_store` · `test_audit_report` ·
+  `test_audit_live_vs_backtest` · `test_app_v6_smoke`.
+
+## [6.0.0-dev] - 2026-12-13 (Phase 3-1 · 3-2)
+
+### 추가 (Phase 3-2)
+
+- **`strategy/models.py`**: `PositionState` / `PortfolioState` / `OrderIntent` / `ExecutionPlan` /
+  `HtsParseResult` / reason codes · `BUY_PRICE_CAP_SLACK_KRW`.
+- **`strategy/hts_parser.py`**: Mirae Kairos 6 CSV (0621/0655/8570/9380/0632/9453), cp949→utf-8,
+  소수·채권/RP ignore, D+2 현금·equity 조립.
+- **`strategy/state_reconciler.py`**: 물리 잔고 ↔ ledger (init / vanish / HWM / missed trailing).
+- **`strategy/decision_engine.py`**: BTM Steps 1–5 순수 일일 의사결정 (hard stop · trail ·
+  FMS trend · +90k · force G1/G2 · 20d liq · reject cascade). 디스크 미기록.
+- **`strategy/order_planner.py` / `verifier.py`**: 4블록 실행계획 · KRX tick · 8570/9380
+  REGISTER/MODIFY/DELETE · 2nd-upload 검증 상태.
+- **`strategy/audit_logger.py`**: Layer-1 `audit/inputs/<date>/runN/` (SHA-256, 불변) ·
+  Layer-2 `audit/traces/<date>_runN.jsonl` append-only.
+- 픽스처/테스트: `tests/fixtures/hts/` · `test_hts_parser` · `test_state_reconciler` ·
+  `test_v2_decision_engine` · `test_order_planner_and_verifier` · `test_audit_logger`.
+
+### 추가 (Phase 3-1)
+
+- **`strategy/` 순수 패키지**: `ChampionRules` (v2.0.0), `completed_bars` (KST 장중봉 절단),
+  `regime` (breadth_trend + 지수 SMA 게이트, BackTestMomentum 경계 일치).
+- **`run_daily_batch.py`**: US+KR 일일 배치, 보유 티커 합집합, completed-bars 가드,
+  전 종목 스냅샷(`Tradeable=False` 보존), `state/breadth_history.csv` 공백 백필
+  (패널 유효 거래일만; 휴장 빈 행 금지), 레짐 JSON · parquet · `latest_meta.json`.
+- 계약/단위: `test_no_network_in_strategy`, `test_completed_bars`, `test_v2_regime`,
+  `test_daily_batch_offline`.
+
+### 제거
+
+- **`calibration/`** · `calibration_utils.py` · 루트 `fms_recalib_*` · `docs/FMS_RECALIBRATION_WORKFLOW.md`
+  및 calibration 전용 단위 테스트.
+- **IRP 모드**: `watchlist_irp.csv`, `korean_etf_univers.csv`, 계좌 모드 IRP UI/배치 분기.
+
+### 변경
+
+- `run_scan_batch.py` → `run_daily_batch` thin deprecation wrapper; `run_batch_manual.bat` 단일 호출.
+- `.gitignore`: `state/`, `audit/`.
+- `hongkong_universe.csv`는 디스크·SOURCE.json 동기화용으로 유지; 일일 배치/전략 런타임은 `.HK` 제외.
+- FMS SSOT (`core/fms*`, `indicators`, `tradeability`, `universe_policy`) 및 KR/HK 정책 CSV **무수정**.
+
+### 검증
+
+- `python -m pytest -q` 통과 · `check_momentum_sync.py --strict-fms` → IN SYNC.
+
 ## [5.3.0] - 2026-12-07
 
 ### 제거 (실전 안정판 정리)

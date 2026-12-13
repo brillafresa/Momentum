@@ -4,11 +4,35 @@
 > 이 프로젝트의 모든 코드 수정·기능 추가·버그 수정은 본 문서의 원칙을 따른다.  
 > 문서와 코드가 상충하면 우선순위는 **1) 실제 동작 소스코드 → 2) `.cursorrules` → 3) 본 문서 및 `docs/*.md`**.
 
-최종 갱신: 2026-12-07 (KST) · 제품 버전 v5.3.0
+최종 갱신: 2026-12-13 (KST) · 제품 버전 v6.0.0 (Phase 3-4)
 
 ---
 
-## 0. 현재 구축된 검증 하네스 (v5.3.x)
+## 0. 현재 구축된 검증 하네스 (v6.0.0 / v5.3.x 계승)
+
+### Strategy / 일일 배치 / 콕핏 (Phase 3-1 · 3-2 · 3-3)
+
+| 자산 | 역할 | 검증 방법 |
+|------|------|-----------|
+| `strategy/rules.py` (`ChampionRules`) | v2.0.0 상수 SSOT (순수) | `test_v2_regime` |
+| `strategy/completed_bars.py` | KST 기준 미완성 장중봉 절단 | `test_completed_bars` |
+| `strategy/regime.py` | breadth_trend + 지수 SMA 게이트 · effective max | `test_v2_regime` |
+| `strategy/models.py` | Position/Portfolio/OrderIntent/ExecutionPlan DTOs | (unit imports) |
+| `strategy/hts_parser.py` | HTS 6 CSV (0621/0655/8570/9380/0632/9453) | `test_hts_parser` + `tests/fixtures/hts/` |
+| `strategy/state_reconciler.py` | 0621 ↔ ledger (init/HWM/missed trail) | `test_state_reconciler` |
+| `strategy/decision_engine.py` | BTM Steps 1–5 순수 일일 의사결정 | `test_v2_decision_engine` |
+| `strategy/order_planner.py` / `verifier.py` | 실행 계획 · KRX tick · 8570/9380 diff · 2nd-upload verify | `test_order_planner_and_verifier` |
+| `strategy/audit_logger.py` | Layer-1 입력 아카이브 · Layer-2 JSONL | `test_audit_logger` |
+| `strategy/audit_report.py` | Layer-4 이행률·슬리피지 bp·무결성 · 패리티 분류 | `test_audit_report` / `test_audit_live_vs_backtest` |
+| `scripts/audit_live_vs_backtest.py` | Layer-3 live vs BTM Champion 교차 감사 CLI | `test_audit_live_vs_backtest` (mock) |
+| `ui/charts.py` / `ui/session_store.py` | Plotly fig 빌더 · 일일 세션 JSON | `test_charts_smoke` / `test_session_store` / `test_app_v6_smoke` |
+| `app.py` | 3탭 실행 콕핏 (v6.0.0) | `test_app_v6_smoke` / `test_checklist_labels_ko` |
+| `run_daily_batch.py` | US+KR 배치 · 공백 백필(유효봉만) · LinAlg 격리 · state 스냅샷/레짐 | `test_daily_batch_offline` / `test_score_panel_resilient` |
+| `tests/contract/test_no_network_in_strategy.py` | `strategy/` 네트워크/UI import 금지 | (pytest 포함) |
+| `docs/OPERATOR_MANUAL.md` | 기계적 일일 운용 절차서(한글) | (문서 SSOT · 운영) |
+
+**calibration/ 폐기 (Phase 3-1):** 패키지·루트 `fms_recalib_*`·관련 단위 테스트 삭제. production FMS는 `core/fms*`만.  
+**Phase 3-3~3-4:** 레거시 Radar UI 제거 · FMS/정책 SSOT·KR/HK CSV 무수정 · v6.0.0 정식.
 
 ### UI / 시장 데이터 캐시 (v5.0.3 / v5.0.14–5.0.15 / v5.1.1–5.1.2)
 
@@ -25,33 +49,22 @@
 
 | 자산 | 역할 | 검증 방법 |
 |------|------|-----------|
-| `core/fms_features.py` (`PRODUCTION_ALIVE_PULLBACK_PARAMS` / `score_alive_pullback_from_params` / `score_production_fms_features`) | **v5.1 production SSOT**: alive_pullback 절대 비선형 점수 (`disqualified_symbols` no-op) | `test_fms_alive_pullback_production.py` / `test_nonlinear_mc_features.py` |
+| `core/fms_features.py` (`PRODUCTION_ALIVE_PULLBACK_PARAMS` / `score_alive_pullback_from_params` / `score_production_fms_features`) | **v5.1 production SSOT**: alive_pullback 절대 비선형 점수 (`disqualified_symbols` no-op) | `test_fms_alive_pullback_production.py` |
 | `core/fms_features.py` (`score_legacy_sparse_fms_features` / `cash_like_strength`) | **v4.6–v4.7 archived** sparse+상대Z+현금 게이트 (`-999` 유지) | `test_fms_cash_like_gate.py` / `harness.compare_cash_like_gate` |
 | `core/fms.py` (`compute_fms_snapshot` / `momentum_now_and_delta` / `score_fms_from_feature_frame`) | production orchestration · **`Tradeable`** · `Filter_Status` · ΔFMS | fixture; `analysis_utils` 셔임 |
 | `universe_utils.save/load_scan_results` | 스캔 영속화 · `tradeable_only` · NaN fail-closed | `test_scan_results_tradeable_filter.py` |
-| `core/fms.py` (`score_legacy_fms_from_feature_frame` / `FmsScoreParams`) | **pre-v4.6 archived formula** (tune 스크립트·회귀만) | `test_fms_params` / `test_fms_vol_tune` / `test_fms_recent_continuation` |
+| `core/fms.py` (`score_legacy_fms_from_feature_frame` / `FmsScoreParams`) | **pre-v4.6 archived formula** (회귀만) | `test_fms_recent_continuation` / `test_fms_horizon_map` |
 | `core/indicators.py` | `ema` / **`rolling_close_median`(MED3)** / `returns_pct` / `r_squared_3m` / `last_vol_annualized` / `mask_non_positive_prices` / **`harmonize_calendar`(native as-of · native-span coverage)** / `align_bday_ffill` | `tests/unit/test_indicators.py` / `test_native_asof_calendar.py` |
 | `core/tradeability.py` | True Range 치명적 변동성 · **MED3 하방리스크** 실격 | `tests/unit/test_tradeability.py` |
 | `tests/fixtures/synthetic_*.csv` + `golden_fms_ranks.json` | 체크인 Mock 패널 (seed=42) | 골든 순위 · `not_tradeable` |
 | `tests/fixtures/cash_like_paths_prices_krw.csv` | 현금성/채권/주식 경로 Mock | 레거시 게이트 + v5 저순위 계약 |
 | `tests/unit/test_fms_scoring.py` | 골든 순위 / **Tradeable** / FMS↔OHLC 독립 / **reference 불변** / 결측 / yfinance 미호출 | `python -m pytest` |
-| `tests/unit/test_fms_alive_pullback_production.py` | 동결 파라미터 · core≡calibration family · disqualified no-op | (pytest 포함) |
+| `tests/unit/test_fms_alive_pullback_production.py` | 동결 파라미터 · disqualified no-op · cash-like 저순위 | (pytest 포함) |
 | `tests/unit/test_scan_results_tradeable_filter.py` | save/load `tradeable_only` · NaN fail-closed · 구 CSV 폴백 | (pytest 포함) |
-| `tests/unit/test_nonlinear_mc_features.py` | SEG_* 비중첩 · MID_DIP · STALE 게이트 · family 등록 | (pytest 포함) |
-| `tests/unit/test_fms_recalib_parity.py` | feature-frame scorer ≡ snapshot FMS (동일 패널) | (pytest 포함) |
 | `tests/unit/test_fms_features.py` | 3M visible-window 피처 방향성·결측 안전 | (pytest 포함) |
-| `tests/unit/test_calibration_session.py` | `saved_at` 기준 최신 완료 세션 선택 (mtime 금지) | (pytest 포함) |
 | `tests/unit/test_fms_cash_like_gate.py` | **legacy** sparse+gate · relative-Z 회귀 | (pytest 포함) |
 | `tests/unit/test_fms_recent_continuation.py` | **legacy** soft R² / r1_bad continuation (v4.5.1 회귀) | (pytest 포함) |
-| `tests/unit/test_fms_params.py` / `test_fms_vol_tune_params.py` / `test_fms_horizon_map.py` | **legacy** params·vol·6M→4M 매핑 | (pytest 포함) |
-| `calibration/manifest.py` | 최신 완료 세션·snapshot·ranking hash·development/audit split 고정 | build 시 freshness assert |
-| `calibration/ranking_metrics.py` | inversion / Spearman / subset 재서열화 pair-delta | MC/refit 공용 |
-| `calibration/nonlinear_formulas.py` | 해석 가능 비선형 family (alive_pullback 포함; core SSOT 위임) | `test_nonlinear_mc_features.py` |
-| `calibration/fms_recalib_nonlinear_mc.py` | **기본 원점 경로**: NL 규칙 연계 MC 경쟁 적합 | candidate JSON |
-| `calibration/fms_recalib_inspect_patterns.py` | TOP/MID/BOT + natural-language rules JSON | 수동 |
-| `calibration/fms_recalib_plot_residuals.py` | 잔차 상위 심볼 3M 차트 PNG | `python -m calibration.fms_recalib_plot_residuals` |
-| `calibration/fms_recalib_refit.py` | **레거시** 0점 sparse/GAM/제한 상호작용 | candidate JSON (비기본) |
-| `fms_recalib_scratch_candidate.json` (+ scores/residuals/manifest) | 승격 증거 (`promoted_to_production_v5.0.0`) | 회귀 비교용 |
+| `tests/unit/test_fms_horizon_map.py` | **legacy** 6M→4M 매핑 | (pytest 포함) |
 | `tests/contract/test_no_network_in_core.py` | `core/` 네트워크 import 금지 | (pytest 포함) |
 | `tests/contract/test_prefilter_not_stricter_than_local.py` | Finviz Perf 사전필터 ≤ 로컬 (배칭용 early cut) | (pytest 포함) |
 | `harness/run_fms_snapshot.py` | 동일 fixture 수동 CLI | `python -m harness.run_fms_snapshot` |

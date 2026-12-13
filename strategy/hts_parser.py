@@ -1,0 +1,509 @@
+"""Mirae Kairos HTS CSV parsers (0621 / 0655 / 8570 / 9380 / 0632 / 9453).
+
+Filesystem I/O only — no network. Encoding try-order: cp949 → utf-8-sig → utf-8.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
+
+import pandas as pd
+
+from strategy.models import (
+    AutoWatchOrder,
+    HtsHolding,
+    HtsParseResult,
+    ReservationOrder,
+)
+
+PathLike = Union[str, Path]
+_ENCODINGS: Tuple[str, ...] = ("cp949", "utf-8-sig", "utf-8")
+_EXCEL_EPOCH = datetime(1899, 12, 30)
+_CURRENCY_PREFIX_RE = re.compile(r"^[₩$€¥£]\s*")
+_THOUSAND_SPACE_RE = re.compile(r"(?<=\d)\s+(?=\d)")
+_PCT_RE = re.compile(r"%")
+_SHARE_UNIT_RE = re.compile(r"주")
+_LEADING_QUOTE_RE = re.compile(r"^'+")
+_KR_CODE_RE = re.compile(r"^A?(\d{6})$", re.IGNORECASE)
+
+
+def read_hts_csv(path: PathLike) -> pd.DataFrame:
+    """Load an HTS CSV trying cp949 → utf-8-sig → utf-8."""
+    p = Path(path)
+    last_err: Optional[Exception] = None
+    for enc in _ENCODINGS:
+        try:
+            return pd.read_csv(p, encoding=enc, dtype=str).fillna("")
+        except Exception as exc:  # noqa: BLE001 — try next encoding
+            last_err = exc
+    raise ValueError(f"Failed to read HTS CSV {p}: {last_err}")
+
+
+def normalize_number(raw: Any) -> Optional[float]:
+    """Strip currency prefixes, thousand spaces, %, 주; return float or None."""
+    if raw is None:
+        return None
+    try:
+        if isinstance(raw, float) and math.isnan(raw):
+            return None
+    except TypeError:
+        pass
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return float(raw)
+    text = str(raw).strip()
+    if not text or text.lower() in {"nan", "none", "-", "—"}:
+        return None
+    text = _CURRENCY_PREFIX_RE.sub("", text)
+    text = _THOUSAND_SPACE_RE.sub("", text)
+    text = text.replace(",", "")
+    text = _PCT_RE.sub("", text)
+    text = _SHARE_UNIT_RE.sub("", text)
+    text = text.replace(" ", "")
+    if not text:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def normalize_qty(raw: Any) -> Tuple[Optional[float], bool]:
+    """Parse quantity; returns (qty, qty_is_pct)."""
+    if raw is None:
+        return None, False
+    text = str(raw).strip()
+    is_pct = "%" in text
+    val = normalize_number(text)
+    return val, is_pct
+
+
+def normalize_time_token(raw: Any) -> str:
+    """Strip leading apostrophes from Excel-exported time cells."""
+    return _LEADING_QUOTE_RE.sub("", str(raw or "").strip())
+
+
+def excel_serial_to_date(raw: Any) -> Optional[str]:
+    """Convert Excel serial (epoch 1899-12-30) or ISO-like string to YYYY-MM-DD."""
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    # Already ISO-ish
+    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d"):
+        try:
+            return datetime.strptime(text[:10], fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    num = normalize_number(text)
+    if num is None:
+        return None
+    try:
+        dt = _EXCEL_EPOCH + timedelta(days=int(num))
+        return dt.strftime("%Y-%m-%d")
+    except (OverflowError, ValueError):
+        return None
+
+
+def load_name_symbol_map(path: PathLike) -> Dict[str, str]:
+    """Load Name → Symbol map (korean_universe style). First win on duplicate names."""
+    df = pd.read_csv(path, dtype=str).fillna("")
+    out: Dict[str, str] = {}
+    for _, row in df.iterrows():
+        name = str(row.get("Name") or "").strip()
+        sym = str(row.get("Symbol") or "").strip()
+        if name and sym and name not in out:
+            out[name] = sym
+    return out
+
+
+def _col(row: Mapping[str, Any], *candidates: str, default: str = "") -> str:
+    for c in candidates:
+        if c in row:
+            return str(row[c]).strip()
+    # case-insensitive fallback
+    lower = {str(k).strip().lower(): k for k in row.keys()}
+    for c in candidates:
+        key = lower.get(c.lower())
+        if key is not None:
+            return str(row[key]).strip()
+    return default
+
+
+def _map_kr_ticker(name: str, code: str, name_map: Mapping[str, str]) -> Optional[str]:
+    if name in name_map:
+        return name_map[name]
+    m = _KR_CODE_RE.match(code.replace(" ", ""))
+    if m:
+        bare = m.group(1)
+        # Prefer KS when only bare code known — callers should inject full map.
+        for suffix in (".KS", ".KQ"):
+            cand = f"{bare}{suffix}"
+            # reverse lookup in values
+            if cand in set(name_map.values()):
+                return cand
+        return f"{bare}.KS"
+    return None
+
+
+def _classify_row_type(product: str, name: str, code: str) -> str:
+    blob = f"{product}|{name}|{code}".lower()
+    prod = (product or "").strip().lower()
+    if any(k in blob for k in ("채권", "bond", "rp", "외화rp", "통화", "cash", "예수금")):
+        if "rp" in blob or "2563" in code:
+            return "rp"
+        if "채권" in blob or "bond" in blob:
+            return "bond"
+        if "통화" in blob or "cash" in blob or "예수금" in blob:
+            return "cash_row"
+    # Kairos: 소수주식 / 소수해외 are fractional lots (still classified by market)
+    if "해외" in prod or prod.startswith("소수해외"):
+        if _KR_CODE_RE.match(code.replace(" ", "").lstrip("A")):
+            return "stock_kr"
+        return "stock_us"
+    if code.isalpha() or ("." not in code and code.isupper() and not code.startswith("A")):
+        if _KR_CODE_RE.match(code.replace(" ", "")):
+            return "stock_kr"
+        # Pure ticker symbols (VOO, ACM) without leading A-digits
+        if code and not _KR_CODE_RE.match(code.lstrip("A")):
+            return "stock_us"
+    return "stock_kr"
+
+
+def parse_0621(
+    path: PathLike,
+    name_map: Mapping[str, str],
+    *,
+    ignored_tickers: Sequence[str] = ("2563",),
+) -> Tuple[List[HtsHolding], List[Dict[str, Any]], Dict[str, Any]]:
+    """Parse 잔고(0621). Cash rows are ignored (0655 owns cash)."""
+    df = read_hts_csv(path)
+    holdings: List[HtsHolding] = []
+    ignored: List[Dict[str, Any]] = []
+    fractional: List[Dict[str, Any]] = []
+    ignored_set = {str(x).strip() for x in ignored_tickers}
+
+    for _, row in df.iterrows():
+        name = _col(row, "종목명", "Name")
+        # Kairos uses 종목번호; older exports use 종목코드
+        code = _col(row, "종목번호", "종목코드", "종목코드 ", "Symbol", "코드")
+        product = _col(row, "상품유형", "상품", "유형")
+        # Kairos uses 보유량; fixtures use 보유수량
+        shares = normalize_number(_col(row, "보유량", "보유수량", "수량", "잔고수량")) or 0.0
+        avg = normalize_number(_col(row, "평균단가", "평균가", "매입단가")) or 0.0
+        last = normalize_number(_col(row, "현재가", "종가", "기준가")) or 0.0
+        eval_krw = normalize_number(_col(row, "평가금액", "평가액")) or 0.0
+        pnl = normalize_number(_col(row, "평가손익", "손익")) or 0.0
+        ret = normalize_number(_col(row, "수익률", "수익율")) or 0.0
+        currency = _col(row, "통화", "Currency") or "KRW"
+        row_type = _classify_row_type(product, name, code)
+
+        bare = code.lstrip("A").strip()
+        if bare in ignored_set or code in ignored_set or row_type in {"bond", "rp", "cash_row"}:
+            ignored.append(
+                {
+                    "name": name,
+                    "code": code,
+                    "reason": row_type if row_type != "stock_kr" else "ignored_ticker",
+                    "eval_amount_krw": eval_krw,
+                }
+            )
+            continue
+
+        # Explicit fractional product labels (Kairos 소수*) always warn-skip
+        prod_compact = product.replace(" ", "")
+        labeled_fractional = prod_compact.startswith("소수")
+        is_fractional = (
+            labeled_fractional
+            or abs(shares - round(shares)) > 1e-9
+            or shares < 1
+        )
+        # Allow integer shares == 0? skip empty
+        if shares <= 0:
+            ignored.append({"name": name, "code": code, "reason": "zero_shares"})
+            continue
+
+        if is_fractional and (labeled_fractional or shares != int(shares) or shares < 1):
+            fractional.append({"name": name, "code": code, "shares": shares})
+            continue
+
+        market = "KR"
+        ticker: Optional[str] = None
+        if row_type == "stock_us" or (currency.upper() == "USD" and not _KR_CODE_RE.match(code.lstrip("A"))):
+            market = "US"
+            ticker = code.upper() if code.isalpha() or code.replace(".", "").isalnum() else name.upper()
+            if not ticker.isalpha() and "." not in ticker:
+                # e.g. VOO already
+                ticker = code.upper()
+        else:
+            ticker = _map_kr_ticker(name, code, name_map)
+            market = "KR"
+
+        if not ticker:
+            ignored.append({"name": name, "code": code, "reason": "unmapped"})
+            continue
+
+        cost = shares * avg
+        implied_fx = None
+        if market == "US" and avg > 0 and eval_krw > 0 and last > 0:
+            # eval ≈ shares * last * fx
+            denom = shares * last
+            if denom > 0:
+                implied_fx = eval_krw / denom
+            cost = shares * avg * (implied_fx or 1.0)
+
+        holdings.append(
+            HtsHolding(
+                ticker=ticker,
+                name=name,
+                market=market,
+                shares=float(int(round(shares))) if abs(shares - round(shares)) < 1e-9 else float(shares),
+                avg_price=float(avg),
+                last_price=float(last),
+                cost_basis_krw=float(cost if market == "KR" else cost),
+                eval_amount_krw=float(eval_krw),
+                pnl_krw=float(pnl),
+                return_pct=float(ret),
+                row_type=row_type,
+                implied_fx=float(implied_fx) if implied_fx is not None else None,
+                is_momentum=True,
+            )
+        )
+
+    warnings: Dict[str, Any] = {}
+    if fractional:
+        warnings["fractional_holdings"] = fractional
+    return holdings, ignored, warnings
+
+
+def _cell_text(raw: Any) -> str:
+    return str(raw or "").strip()
+
+
+def _is_d2_label(text: str) -> bool:
+    """True for D+2 / D＋2 style settlement labels (not D+1/D+0)."""
+    t = text.replace(" ", "").replace("＋", "+").upper()
+    if "D+2" not in t:
+        return False
+    # Reject pure D+1 / D+0 when the token is only that label
+    if t in {"D+1", "D+0", "D+1일", "D+0일"}:
+        return False
+    return True
+
+
+def _cash_like_column(name: str) -> bool:
+    n = str(name or "").replace(" ", "")
+    return "추정현금성자산" in n or ("추정현금" in n and "성자산" in n)
+
+
+def parse_0655(path: PathLike) -> float:
+    """Return available_cash_krw from D+2 추정현금성자산.
+
+    Supports:
+    - Long fixture style: item cell ``추정현금성자산(D+2)`` + amount column
+    - Kairos wide export: row label ``D+2`` + column ``추정현금성자산``
+    - Wide column named with both D+2 and 추정현금*
+    """
+    df = read_hts_csv(path)
+
+    # 1) Long / mixed rows: item text embeds both D+2 and 추정현금*
+    for _, row in df.iterrows():
+        item = _col(row, "항목", "구분", "항목명", "Item")
+        item_compact = item.replace(" ", "").replace("＋", "+")
+        if "D+2" in item_compact and "추정현금" in item_compact:
+            val = normalize_number(_col(row, "금액", "잔액", "Amount", "추정현금성자산"))
+            if val is not None:
+                return float(val)
+        if item_compact in {"추정현금성자산(D+2)", "추정현금성자산D+2"}:
+            val = normalize_number(_col(row, "금액", "잔액", "Amount"))
+            if val is not None:
+                return float(val)
+
+    # 2) Kairos wide: first/label col is D+2, value under 추정현금성자산
+    cash_cols = [c for c in df.columns if _cash_like_column(str(c))]
+    if cash_cols:
+        cash_col = cash_cols[0]
+        for _, row in df.iterrows():
+            # Any cell in the row may carry the D+2 label (usually first col)
+            labels = [_cell_text(v) for v in row.values]
+            if any(_is_d2_label(lab) and "추정현금" not in lab.replace(" ", "") for lab in labels):
+                val = normalize_number(row.get(cash_col, ""))
+                if val is not None:
+                    return float(val)
+            # Also accept label-only match on known label columns
+            label = _col(row, "Unnamed: 0", "구분", "항목", "일자", "결제일")
+            if _is_d2_label(label) and "추정현금" not in label.replace(" ", ""):
+                val = normalize_number(row.get(cash_col, ""))
+                if val is not None:
+                    return float(val)
+
+    # 3) Wide format: a single column name embeds D+2 + 추정현금*
+    for col in df.columns:
+        c = str(col).replace(" ", "").replace("＋", "+")
+        if "D+2" in c and "추정현금" in c:
+            vals = [normalize_number(v) for v in df[col].tolist()]
+            for v in vals:
+                if v is not None:
+                    return float(v)
+
+    raise ValueError("0655: D+2 추정현금성자산 not found")
+
+
+def parse_auto_orders(
+    path: PathLike,
+    *,
+    market: str,
+    name_map: Mapping[str, str],
+) -> List[AutoWatchOrder]:
+    """Parse 8570 (KR) or 9380 (US) auto-watch orders; keep 감시중+매도 only."""
+    df = read_hts_csv(path)
+    out: List[AutoWatchOrder] = []
+    for _, row in df.iterrows():
+        status = _col(row, "상태", "Status")
+        side = _col(row, "매매구분", "구분", "Side")
+        if status != "감시중" or side != "매도":
+            continue
+        name = _col(row, "종목명", "Name")
+        code = _col(row, "종목코드", "코드", "Symbol")
+        qty_raw = _col(row, "주문수량", "수량")
+        qty, qty_is_pct = normalize_qty(qty_raw)
+        trigger = normalize_number(_col(row, "이하조건", "조건가격", "감시가격", "가격"))
+        reg_no = _col(row, "등록번호", "주문번호", "번호")
+        if market == "KR":
+            ticker = _map_kr_ticker(name, code, name_map) or code
+            mkt = "KR"
+        else:
+            ticker = code.upper() if code else name.upper()
+            mkt = "US"
+        out.append(
+            AutoWatchOrder(
+                ticker=ticker,
+                name=name,
+                market=mkt,
+                side="SELL",
+                status=status,
+                qty=qty,
+                qty_is_pct=qty_is_pct,
+                trigger_price=trigger,
+                reg_no=reg_no,
+                raw={str(k): str(v) for k, v in row.items()},
+            )
+        )
+    return out
+
+
+def parse_reservations(
+    path: PathLike,
+    *,
+    market: str,
+    name_map: Mapping[str, str],
+    excel_date: bool = False,
+) -> List[ReservationOrder]:
+    """Parse 0632 (KR) / 9453 (US) reservations; drop 처리구분==오류."""
+    df = read_hts_csv(path)
+    out: List[ReservationOrder] = []
+    for _, row in df.iterrows():
+        proc = _col(row, "처리구분", "상태", "Status")
+        is_error = proc == "오류"
+        name = _col(row, "종목명", "Name")
+        code = _col(row, "종목코드", "코드", "Symbol")
+        side_raw = _col(row, "매매구분", "구분")
+        side = "SELL" if "매도" in side_raw else "BUY"
+        qty = normalize_number(_col(row, "주문수량", "수량")) or 0.0
+        filled = normalize_number(_col(row, "체결수량", "체결")) or 0.0
+        rid = _col(row, "예약번호", "주문번호", "번호")
+        date_raw = _col(row, "예약일자", "일자", "날짜")
+        if excel_date:
+            target_date = excel_serial_to_date(date_raw)
+        else:
+            target_date = excel_serial_to_date(date_raw) or (date_raw[:10] if date_raw else None)
+        # optional time normalize (side effect free)
+        _ = normalize_time_token(_col(row, "예약시각", "시각", "시간"))
+        if market == "KR":
+            ticker = _map_kr_ticker(name, code, name_map) or code
+            mkt = "KR"
+        else:
+            ticker = code.upper() if code else name.upper()
+            mkt = "US"
+        if is_error:
+            continue
+        out.append(
+            ReservationOrder(
+                ticker=ticker,
+                name=name,
+                market=mkt,
+                side=side,
+                qty=float(qty),
+                filled_qty=float(filled),
+                status=proc,
+                reservation_id=rid,
+                target_date=target_date,
+                is_error=False,
+                raw={str(k): str(v) for k, v in row.items()},
+            )
+        )
+    return out
+
+
+@dataclass
+class HtsPaths:
+    balance_0621: Optional[PathLike] = None
+    cash_0655: Optional[PathLike] = None
+    auto_kr_8570: Optional[PathLike] = None
+    auto_us_9380: Optional[PathLike] = None
+    reserve_kr_0632: Optional[PathLike] = None
+    reserve_us_9453: Optional[PathLike] = None
+
+
+def parse_hts_bundle(
+    paths: HtsPaths,
+    name_map: Mapping[str, str],
+    *,
+    ignored_tickers: Sequence[str] = ("2563",),
+) -> HtsParseResult:
+    """Assemble full HtsParseResult from available CSV paths."""
+    holdings: List[HtsHolding] = []
+    ignored: List[Dict[str, Any]] = []
+    warnings: Dict[str, Any] = {}
+    auto_orders: List[AutoWatchOrder] = []
+    reservations: List[ReservationOrder] = []
+    cash = 0.0
+
+    if paths.balance_0621 is not None:
+        holdings, ignored, warnings = parse_0621(
+            paths.balance_0621, name_map, ignored_tickers=ignored_tickers
+        )
+    if paths.cash_0655 is not None:
+        cash = parse_0655(paths.cash_0655)
+    if paths.auto_kr_8570 is not None:
+        auto_orders.extend(parse_auto_orders(paths.auto_kr_8570, market="KR", name_map=name_map))
+    if paths.auto_us_9380 is not None:
+        auto_orders.extend(parse_auto_orders(paths.auto_us_9380, market="US", name_map=name_map))
+    if paths.reserve_kr_0632 is not None:
+        reservations.extend(
+            parse_reservations(paths.reserve_kr_0632, market="KR", name_map=name_map)
+        )
+    if paths.reserve_us_9453 is not None:
+        reservations.extend(
+            parse_reservations(
+                paths.reserve_us_9453, market="US", name_map=name_map, excel_date=True
+            )
+        )
+
+    momentum_eval = sum(h.eval_amount_krw for h in holdings if h.is_momentum)
+    equity = momentum_eval + cash
+    return HtsParseResult(
+        holdings=holdings,
+        available_cash_krw=float(cash),
+        equity_krw=float(equity),
+        momentum_eval_krw=float(momentum_eval),
+        auto_orders=auto_orders,
+        reservations=reservations,
+        ignored_holdings=ignored,
+        warnings=warnings,
+    )

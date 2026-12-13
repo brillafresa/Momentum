@@ -22,7 +22,6 @@ from core.krx_universe import (
     TRACKING_SNAPSHOT_COLUMNS,
     eligible_etf_rows,
     normalize_krx_etf_frame,
-    rebuild_irp_universe,
     rebuild_korean_universe,
     tracking_labels_from_snapshot,
 )
@@ -324,9 +323,6 @@ def test_normalize_krx_frame_rejects_duplicates_and_missing_columns() -> None:
 def test_rebuild_universes_from_snapshot() -> None:
     snap = normalize_krx_etf_frame(_raw_krx(), "2026-12-06")
 
-    irp = rebuild_irp_universe(snap)
-    assert irp["Symbol"].tolist() == ["069500.KS", "0112X0.KS", "261240.KS", "360750.KS"]
-
     domestic = eligible_etf_rows(snap, domestic_only=True)
     assert domestic["Symbol"].tolist() == ["069500.KS", "0112X0.KS"]
 
@@ -337,11 +333,11 @@ def test_rebuild_universes_from_snapshot() -> None:
         }
     )
     new, report = rebuild_korean_universe(
-        snap, existing, old_irp_symbols=["069500.KS"], expected_stock_rows=2
+        snap, existing, old_etf_symbols=["069500.KS"], expected_stock_rows=2
     )
     assert new["Symbol"].tolist() == ["005930.KS", "035720.KQ", "069500.KS", "0112X0.KS"]
     assert report["stock_rows"] == 2
     assert "114800.KS" in report["removed"] and "999999.KS" in report["removed"]
 
     with pytest.raises(ValueError):
-        rebuild_korean_universe(snap, existing, old_irp_symbols=[], expected_stock_rows=3)
+        rebuild_korean_universe(snap, existing, old_etf_symbols=[], expected_stock_rows=3)
