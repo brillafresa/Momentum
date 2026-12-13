@@ -15,6 +15,7 @@
 - [x] `docs/OPERATOR_MANUAL.md` 기계적 일일 운용 매뉴얼
 - [x] 리허설 임시 `portfolio_state` / `sessions` / `audit` 정리 · 브레드스·스냅샷 보존
 - [x] pytest · `check_momentum_sync --strict-fms` · `main` 병합 · 태그 `v6.0.0`
+- [x] work-plan: `docs/work-plans/2026-12-13-phase3-4-rehearsal-release.md` · 실전 전 리허설 state 최종 비움
 
 ### 2026-12-13 — Phase 3-3 3탭 콕핏 + Layer 3–4 감사
 
