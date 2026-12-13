@@ -1,0 +1,209 @@
+"""Physical 0621 holdings ↔ portfolio ledger reconciliation."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Dict, Mapping, Optional, Union
+
+import pandas as pd
+
+from strategy.models import PortfolioState, PositionState, SlotStatus
+from strategy.rules import ChampionRules
+
+PathLike = Union[str, Path]
+
+
+def default_state_path(state_dir: PathLike, filename: str = "portfolio_state.json") -> Path:
+    return Path(state_dir) / filename
+
+
+def load_portfolio_state(path: PathLike) -> PortfolioState:
+    p = Path(path)
+    if not p.exists():
+        return PortfolioState()
+    with p.open("r", encoding="utf-8") as fh:
+        raw = json.load(fh)
+    return PortfolioState.from_dict(raw)
+
+
+def save_portfolio_state(state: PortfolioState, path: PathLike) -> None:
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with p.open("w", encoding="utf-8") as fh:
+        json.dump(state.to_dict(), fh, ensure_ascii=False, indent=2)
+
+
+def _snapshot_row(snapshot: Optional[pd.DataFrame], ticker: str) -> Optional[pd.Series]:
+    if snapshot is None or snapshot.empty:
+        return None
+    if ticker in snapshot.index:
+        return snapshot.loc[ticker]
+    # Symbol column fallback
+    if "Symbol" in snapshot.columns:
+        hit = snapshot[snapshot["Symbol"].astype(str) == ticker]
+        if not hit.empty:
+            return hit.iloc[0]
+    return None
+
+
+def _finite(val: Any, default: float = 0.0) -> float:
+    try:
+        x = float(val)
+    except (TypeError, ValueError):
+        return default
+    if x != x:  # NaN
+        return default
+    return x
+
+
+def _med3_or_close(row: Optional[pd.Series], close_fallback: float) -> float:
+    if row is None:
+        return float(close_fallback)
+    med = _finite(row.get("MED3") if hasattr(row, "get") else None, default=float("nan"))
+    if med == med and med > 0:
+        return med
+    close = _finite(row.get("Close") if hasattr(row, "get") else None, default=float("nan"))
+    if close == close and close > 0:
+        return close
+    return float(close_fallback)
+
+
+def _infer_market(ticker: str) -> str:
+    t = str(ticker).upper()
+    if t.endswith((".KS", ".KQ")):
+        return "KR"
+    if t.endswith(".HK"):
+        return "HK"
+    return "US"
+
+
+def reconcile_state(
+    *,
+    on_share_holdings: Mapping[str, Mapping[str, Any]],
+    prior_state: PortfolioState,
+    snapshot: Optional[pd.DataFrame] = None,
+    prior_snapshot: Optional[pd.DataFrame] = None,
+    rules: Optional[ChampionRules] = None,
+    asof: str = "",
+) -> PortfolioState:
+    """Sync ledger with physical on-share holdings.
+
+    ``on_share_holdings`` maps ticker → {shares, avg_price, cost_basis_krw, name?, market?}.
+
+    Steps:
+      1. Drop vanished tickers (clear trailing lock via deletion).
+      2. Auto-init missing on-shares as IN; HWM=MED3 else Close.
+      3. Sync shares/avg/cost; raise HWM if not fired and MED3 > HWM.
+      4. Missed trailing: armed yesterday and prior Low <= HWM*0.93 →
+         shares down ⇒ trailing_sold + HWM=MED3; unchanged ⇒ missed_trailing.
+    """
+    rules = rules or ChampionRules()
+    act = float(rules.trail_activation_pct)
+    drop = float(rules.trail_drop_pct)
+    act_mult = 1.0 + act
+    drop_mult = 1.0 - drop
+
+    def _is_armed(hwm: float, avg: float) -> bool:
+        if avg <= 0 or hwm <= 0:
+            return False
+        # Avoid binary float edge: 100*(1.0+0.10) > 110.0
+        return (hwm / avg) >= (act_mult - 1e-12)
+
+    next_state = PortfolioState(asof=asof or prior_state.asof, meta=dict(prior_state.meta))
+    live = {str(k): dict(v) for k, v in on_share_holdings.items()}
+
+    # 1) keep only tickers still held
+    for ticker, prev in prior_state.positions.items():
+        if ticker not in live:
+            continue  # vanished → drop (clears trailing lock)
+        next_state.positions[ticker] = PositionState.from_dict(prev.to_dict())
+
+    # 2 + 3 + 4
+    for ticker, raw in live.items():
+        shares = int(round(float(raw.get("shares") or 0)))
+        if shares <= 0:
+            continue
+        avg = float(raw.get("avg_price") or 0.0)
+        cost = float(raw.get("cost_basis_krw") or (shares * avg))
+        name = str(raw.get("name") or "")
+        market = str(raw.get("market") or _infer_market(ticker))
+        row = _snapshot_row(snapshot, ticker)
+        med3 = _med3_or_close(row, close_fallback=float(raw.get("last_price") or avg or 0.0))
+
+        if ticker not in next_state.positions:
+            pos = PositionState(
+                ticker=ticker,
+                name=name,
+                market=market,
+                slot_status=SlotStatus.IN.value,
+                shares=shares,
+                avg_price=avg,
+                cost_basis_krw=cost,
+                highest_3d_median=med3,
+                trailing_armed=_is_armed(med3, avg),
+                trailing_sold=False,
+                missed_trailing=False,
+                entry_date=asof,
+            )
+            next_state.positions[ticker] = pos
+            continue
+
+        pos = next_state.positions[ticker]
+        prev_shares = int(pos.shares)
+        prior_hwm = float(pos.highest_3d_median or 0.0)
+        was_armed = (not pos.trailing_sold) and _is_armed(prior_hwm, avg)
+
+        # Missed trailing detection uses prior_snapshot Low vs prior HWM
+        prior_row = _snapshot_row(prior_snapshot, ticker)
+        prior_low = _finite(
+            prior_row.get("Low") if prior_row is not None else None, default=float("nan")
+        )
+        fired_level = prior_hwm * drop_mult if prior_hwm > 0 else float("nan")
+        missed_condition = (
+            was_armed
+            and prior_low == prior_low
+            and fired_level == fired_level
+            and prior_low <= fired_level + 1e-12
+        )
+
+        if missed_condition:
+            if shares < prev_shares:
+                pos.trailing_sold = True
+                pos.missed_trailing = False
+                pos.highest_3d_median = med3
+            else:
+                pos.missed_trailing = True
+
+        # Sync physical fields
+        pos.shares = shares
+        pos.avg_price = avg
+        pos.cost_basis_krw = cost
+        if name:
+            pos.name = name
+        pos.market = market
+
+        # Raise HWM if not fired
+        if not pos.trailing_sold:
+            if med3 > float(pos.highest_3d_median or 0.0):
+                pos.highest_3d_median = med3
+            pos.trailing_armed = _is_armed(float(pos.highest_3d_median or 0.0), avg)
+
+        next_state.positions[ticker] = pos
+
+    return next_state
+
+
+def holdings_from_parse(holdings) -> Dict[str, Dict[str, Any]]:
+    """Convert HtsHolding list to reconcile input mapping."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for h in holdings:
+        out[h.ticker] = {
+            "shares": h.shares,
+            "avg_price": h.avg_price,
+            "cost_basis_krw": h.cost_basis_krw,
+            "name": h.name,
+            "market": h.market,
+            "last_price": h.last_price,
+        }
+    return out

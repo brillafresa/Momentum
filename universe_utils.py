@@ -22,9 +22,8 @@ from bs4 import BeautifulSoup
 
 KST = pytz.timezone("Asia/Seoul")
 
-# 모드 상수 정의
+# 모드 상수 정의 (IRP 제거 — FREE 단일)
 MODE_FREE = "FREE"
-MODE_IRP = "IRP"
 
 # ---------------------------------------------------------------------------
 # US Finviz performance prefilter vs local post-filter
@@ -442,18 +441,12 @@ def check_universe_file_freshness(mode: str = MODE_FREE):
     파일 타임스탬프 대신 별도 저장된 업데이트 시간을 사용합니다.
     
     Args:
-        mode (str): 계좌 모드 ("FREE" 또는 "IRP", 기본값: "FREE")
-        - FREE: screened_universe.csv (Finviz 스크리닝 결과)
-        - IRP: korean_etf_univers.csv (수동 관리, 신선도 체크 불필요)
+        mode (str): 계좌 모드 (기본값: "FREE"; FREE만 지원)
     
     Returns:
         tuple: (is_fresh, last_updated_time, hours_since_update)
     """
     try:
-        # IRP 모드는 수동 관리 파일이므로 신선도 체크 불필요
-        if mode == MODE_IRP:
-            return True, None, None
-        
         if not os.path.exists('screened_universe.csv'):
             return False, None, None
         
@@ -655,95 +648,74 @@ def _li_suffix(excluded) -> str:
 
 def load_universe_file(mode: str = MODE_FREE):
     """
-    모드별 유니버스 파일을 로드합니다.
+    FREE 유니버스 파일을 로드합니다.
 
     레버리지·인버스(롱숏 포함) ETF는 CSV에 섞여 있어도 로드 단계에서 방어적으로
     제외합니다 (v5.2.0, ``core.universe_policy``). 관심종목 수동 추가에는 적용하지 않습니다.
-    
+
     Args:
-        mode (str): 계좌 모드 ("FREE" 또는 "IRP", 기본값: "FREE")
+        mode (str): 계좌 모드 (기본값: "FREE"; FREE만 지원)
         - FREE: screened_universe.csv (미국) + korean_universe.csv (한국)
-               + hongkong_universe.csv (홍콩, HSI/HSCEI/HSTECH 합집합, 수동 관리)
-        - IRP: korean_etf_univers.csv (국내상장 ETF 전 종목, 레버리지·인버스 제외)
-    
+               + hongkong_universe.csv (디스크 보존·앱 병합; 일일 배치는 별도 경로에서 .HK 제외)
+
     Returns:
         tuple: (success, symbols_list, message)
     """
     try:
-        if mode == MODE_IRP:
-            # IRP 모드: 국내상장 ETF 유니버스
-            if not os.path.exists('korean_etf_univers.csv'):
-                return False, [], "IRP 유니버스 파일이 없습니다."
-            
-            universe_df = pd.read_csv('korean_etf_univers.csv')
-            universe_df, li_excluded = _exclude_leveraged_inverse(
-                universe_df,
-                symbol_col='Symbol',
-                name_col='Name' if 'Name' in universe_df.columns else None,
-            )
-            symbols = universe_df['Symbol'].tolist()
-            
-            return (
-                True,
-                symbols,
-                f"IRP 유니버스 로드 완료: {len(symbols)}개 종목{_li_suffix(li_excluded)}",
-            )
-        else:
-            # FREE 모드: 미국 + 한국 + 홍콩 유니버스 병합
-            usa_symbols = []
-            kor_symbols = []
-            hkg_symbols = []
-            li_excluded = []
-            
-            # 미국 유니버스 로드
-            if os.path.exists('screened_universe.csv'):
-                usa_df = pd.read_csv('screened_universe.csv')
-                usa_df, excl = _exclude_leveraged_inverse(
-                    usa_df,
-                    symbol_col='Symbol',
-                    name_col='Name' if 'Name' in usa_df.columns else None,
-                )
-                li_excluded += excl
-                usa_symbols = usa_df['Symbol'].tolist()
-            
-            # 한국 유니버스 로드
-            if os.path.exists('korean_universe.csv'):
-                kor_df = pd.read_csv('korean_universe.csv')
-                kor_df, excl = _exclude_leveraged_inverse(
-                    kor_df,
-                    symbol_col='Symbol',
-                    name_col='Name' if 'Name' in kor_df.columns else None,
-                )
-                li_excluded += excl
-                kor_symbols = kor_df['Symbol'].tolist()
+        if mode != MODE_FREE:
+            return False, [], f"지원하지 않는 모드: {mode} (FREE만 사용)"
 
-            # 홍콩 유니버스 로드 (FREE 모드 전용)
-            if os.path.exists('hongkong_universe.csv'):
-                hkg_df = pd.read_csv('hongkong_universe.csv')
-                if 'Symbol' in hkg_df.columns:
-                    hkg_df, excl = _exclude_leveraged_inverse(
-                        hkg_df,
-                        symbol_col='Symbol',
-                        name_col='Name' if 'Name' in hkg_df.columns else None,
-                    )
-                    li_excluded += excl
-                    hkg_symbols = hkg_df['Symbol'].tolist()
-            
-            # 유지: USA→KR→HK 순서 우선, 중복 제거는 안정적으로 수행
-            all_symbols = usa_symbols + kor_symbols + hkg_symbols
-            all_symbols = list(dict.fromkeys(all_symbols))
-            
-            if not all_symbols:
-                return False, [], "유니버스 파일이 없습니다."
-            
-            return (
-                True,
-                all_symbols,
-                "유니버스 로드 완료: "
-                f"미국 {len(usa_symbols)}개 + 한국 {len(kor_symbols)}개 + 홍콩 {len(hkg_symbols)}개 = 총 {len(all_symbols)}개 종목"
-                f"{_li_suffix(li_excluded)}",
+        # FREE 모드: 미국 + 한국 + 홍콩 유니버스 병합 (파일은 유지; 전략/배치는 .HK 제외)
+        usa_symbols = []
+        kor_symbols = []
+        hkg_symbols = []
+        li_excluded = []
+
+        if os.path.exists('screened_universe.csv'):
+            usa_df = pd.read_csv('screened_universe.csv')
+            usa_df, excl = _exclude_leveraged_inverse(
+                usa_df,
+                symbol_col='Symbol',
+                name_col='Name' if 'Name' in usa_df.columns else None,
             )
-        
+            li_excluded += excl
+            usa_symbols = usa_df['Symbol'].tolist()
+
+        if os.path.exists('korean_universe.csv'):
+            kor_df = pd.read_csv('korean_universe.csv')
+            kor_df, excl = _exclude_leveraged_inverse(
+                kor_df,
+                symbol_col='Symbol',
+                name_col='Name' if 'Name' in kor_df.columns else None,
+            )
+            li_excluded += excl
+            kor_symbols = kor_df['Symbol'].tolist()
+
+        if os.path.exists('hongkong_universe.csv'):
+            hkg_df = pd.read_csv('hongkong_universe.csv')
+            if 'Symbol' in hkg_df.columns:
+                hkg_df, excl = _exclude_leveraged_inverse(
+                    hkg_df,
+                    symbol_col='Symbol',
+                    name_col='Name' if 'Name' in hkg_df.columns else None,
+                )
+                li_excluded += excl
+                hkg_symbols = hkg_df['Symbol'].tolist()
+
+        all_symbols = usa_symbols + kor_symbols + hkg_symbols
+        all_symbols = list(dict.fromkeys(all_symbols))
+
+        if not all_symbols:
+            return False, [], "유니버스 파일이 없습니다."
+
+        return (
+            True,
+            all_symbols,
+            "유니버스 로드 완료: "
+            f"미국 {len(usa_symbols)}개 + 한국 {len(kor_symbols)}개 + 홍콩 {len(hkg_symbols)}개 = 총 {len(all_symbols)}개 종목"
+            f"{_li_suffix(li_excluded)}",
+        )
+
     except Exception as e:
         return False, [], f"유니버스 파일 로드 중 오류: {str(e)}"
 

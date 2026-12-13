@@ -94,7 +94,7 @@ def _feature_row(prices: pd.DataFrame, symbol: str) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("symbol", nargs="?", default="381560.KS")
-    parser.add_argument("--mode", default="FREE", choices=["FREE", "IRP"])
+    parser.add_argument("--mode", default="FREE", choices=["FREE"])
     args = parser.parse_args()
     symbol = str(args.symbol).strip()
 

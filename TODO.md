@@ -1,13 +1,42 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-07** (KST) · 제품 버전 **v5.3.0**
+> 최종 갱신: **2026-12-13** (KST) · 제품 버전 **v6.0.0** (Phase 3-4 완료)
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-13 — Phase 3-4 리허설 · 매뉴얼 · v6.0.0
+
+- [x] 실계좌 HTS 리허설(정합·확정·이행 검증) · 파서/배치/UI/검증기 핫픽스 + 회귀 테스트
+- [x] `docs/OPERATOR_MANUAL.md` 기계적 일일 운용 매뉴얼
+- [x] 리허설 임시 `portfolio_state` / `sessions` / `audit` 정리 · 브레드스·스냅샷 보존
+- [x] pytest · `check_momentum_sync --strict-fms` · `main` 병합 · 태그 `v6.0.0`
+
+### 2026-12-13 — Phase 3-3 3탭 콕핏 + Layer 3–4 감사
+
+- [x] `app.py` 3탭 미니멀 콕핏 (레거시 Radar UI 제거)
+- [x] `ui/charts.py` · `ui/session_store.py`
+- [x] `strategy/audit_report.py` · `scripts/audit_live_vs_backtest.py`
+- [x] 단위 테스트 + pytest · `check_momentum_sync --strict-fms` IN SYNC
+
+### 2026-12-13 — Phase 3-2 HTS · State · Decision · Orders · Audit
+
+- [x] `strategy/models.py` + `tests/fixtures/hts/` 합성 6 CSV · name_map
+- [x] `hts_parser` / `state_reconciler` / `decision_engine` / `order_planner` / `verifier` / `audit_logger`
+- [x] 단위 테스트 5종 + strategy 계약(네트워크 금지) · FMS/정책 CSV 무수정
+- [x] pytest · `check_momentum_sync --strict-fms` IN SYNC
+
+### 2026-12-13 — Phase 3-1 실행 콕핏 기반 (v6.0.0-dev)
+
+- [x] 태그 `v5.3.0-legacy-archive` · 브랜치 `feat/v6-execution-cockpit` · `.gitignore` `state/`/`audit/`
+- [x] `strategy/{rules,completed_bars,regime}.py` + 계약/단위 테스트 (BTM v2.0.0 경계)
+- [x] calibration/IRP 제거 · app 최소 정리 · 유니버스/워치리스트 FREE 단일
+- [x] `run_daily_batch.py`: 공백 백필(유효 거래일만) · 스냅샷/레짐 · bat/wrapper
+- [x] pytest · `check_momentum_sync --strict-fms` IN SYNC · core FMS/정책 CSV 무수정
 
 ### 2026-12-07 — UI 적립/편출 액션 기능 제거 (v5.3.0)
 
@@ -316,10 +345,12 @@
 
 ## 지금 당장 (Next — 우선순위 순)
 
-> **2026-12-07**: v5.3.0 UI 적립/편출 액션 기능 제거 (수식·유니버스 불변).  
-> **2026-12-06**: v5.2.0 레버리지/인버스 유니버스 전면 제외 + 편출 컷 0.75. FMS alive_pullback 수식 불변.  
-> **2026-12-05**: v5.1.3 세부보기 캡션 FMS·적립/편출 (v5.3.0에서 제거).  
-> 다음 기본 축은 사용자 명시 UI pain, 또는 중기 엔트리포인트/adapters 잔여 정리.
+> **2026-12-13**: Phase 3-4 완료 · **v6.0.0**. 다음 세션은 실전 첫 가동 관찰·월간 패리티 감사.  
+> 운용 절차 SSOT: [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)
+
+- [x] **Phase 3-2**: HTS 파서 · 포트폴리오 상태머신 · champion engine 이식 · audit 로그
+- [x] **Phase 3-3**: Streamlit 3탭 콕핏 UI · Layer 3–4 감사
+- [x] **Phase 3-4**: 리허설 · 운용매뉴얼 · main 병합 · 태그 `v6.0.0`
 
 - [x] **2026-12-06 레버리지/인버스 전면 제외 (v5.2.0)**: `core/universe_policy.py` · KRX 스냅샷 · 국내 ETF 유니버스 재생성 · 편출 컷 0.75
 - [x] **2026-12-05 세부보기 캡션**: 종목코드·명 + FMS + 적립/편출 (v5.3.0에서 액션 표시 제거)

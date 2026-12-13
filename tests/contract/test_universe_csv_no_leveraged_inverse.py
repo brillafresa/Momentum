@@ -57,7 +57,6 @@ def test_krx_snapshot_schema_uses_tracking_label(snapshot) -> None:
     [
         ("screened_universe.csv", None),
         ("korean_universe.csv", "Name"),
-        ("korean_etf_univers.csv", "Name"),
         ("hongkong_universe.csv", "Name"),
     ],
 )
@@ -70,9 +69,8 @@ def test_checked_in_universes_have_no_leveraged_inverse(csv_name, name_col, labe
     assert excluded == [], f"{csv_name}: leveraged/inverse rows present: {excluded[:10]}"
 
 
-@pytest.mark.parametrize("csv_name", ["korean_universe.csv", "korean_etf_univers.csv"])
-def test_korean_etf_rows_that_are_in_krx_snapshot_are_plain(csv_name, labels) -> None:
-    df = _read(csv_name)
+def test_korean_etf_rows_that_are_in_krx_snapshot_are_plain(labels) -> None:
+    df = _read("korean_universe.csv")
     labelled = [labels[s] for s in df["Symbol"] if s in labels]
     assert labelled, "no overlap with the KRX snapshot"
     assert set(labelled) == {"일반"}
@@ -89,22 +87,17 @@ def test_korean_universe_keeps_350_stock_rows_and_anchors(snapshot) -> None:
 
 def test_regenerated_universe_row_counts_and_symbol_shape() -> None:
     """Pins the 2026-12-06 KRX regeneration (update when the snapshot is refreshed)."""
-    irp = _read("korean_etf_univers.csv")
     kr = _read("korean_universe.csv")
-    assert len(irp) == 1090
     assert len(kr) == 933
-    assert irp["Symbol"].str.fullmatch(r"[0-9][0-9A-Z]{5}\.KS").all()
     etf_rows = kr[~kr["Symbol"].str.endswith(".KQ")]
     assert etf_rows["Symbol"].str.fullmatch(r"[0-9][0-9A-Z]{5}\.KS").all()
     # Long/short pair futures ETFs are excluded although KRX labels them "일반".
-    assert not ({"360140.KS", "360150.KS"} & (set(irp["Symbol"]) | set(kr["Symbol"])))
+    assert not ({"360140.KS", "360150.KS"} & set(kr["Symbol"]))
 
 
 def test_previously_manually_excluded_domestic_etfs_are_reincluded() -> None:
     kr = set(_read("korean_universe.csv")["Symbol"])
-    irp = set(_read("korean_etf_univers.csv")["Symbol"])
     assert REINCLUDED_KR_ETFS <= kr
-    assert REINCLUDED_KR_ETFS <= irp
 
 
 def test_us_snapshot_if_present_has_schema_and_no_plain_etfs() -> None:

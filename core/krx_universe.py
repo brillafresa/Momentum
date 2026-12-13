@@ -7,11 +7,11 @@ loaded into a DataFrame by a script; the file is cp949 and needs a KRX login).
 Rules reproduced from the pre-v5.2 universe files (verified against the
 2026-12-06 export):
 
-- ``korean_etf_univers.csv`` (IRP): every ETF whose ``추적배수`` is ``일반``.
 - ``korean_universe.csv`` (FREE) ETF part: ``기초시장분류 == 국내`` and
   ``추적배수 == 일반``. The stock part (KOSPI200 + KOSDAQ150) is preserved.
 - v5.2.0 additionally drops long/short pair ETFs (``숏``), which KRX labels
   ``일반``, via :func:`core.universe_policy.is_leveraged_or_inverse_etf`.
+- IRP ``korean_etf_univers.csv`` was removed in v6 Phase 3-1.
 """
 
 from __future__ import annotations
@@ -121,12 +121,6 @@ def eligible_etf_rows(snapshot: pd.DataFrame, *, domestic_only: bool) -> pd.Data
     return plain.loc[keep].reset_index(drop=True)
 
 
-def rebuild_irp_universe(snapshot: pd.DataFrame) -> pd.DataFrame:
-    """IRP universe: all plain-tracking ETFs (``Symbol``, ``Name``), KRX order."""
-    rows = eligible_etf_rows(snapshot, domestic_only=False)
-    return rows[["Symbol", "Name"]].reset_index(drop=True)
-
-
 def split_korean_universe_rows(
     existing: pd.DataFrame,
     known_etf_symbols: Iterable[str],
@@ -134,8 +128,8 @@ def split_korean_universe_rows(
     """Split ``korean_universe.csv`` rows into (stock rows, ETF rows).
 
     A row is an ETF when its symbol is in ``known_etf_symbols`` (KRX snapshot ∪
-    previous IRP file) or its name starts with an ETF brand (covers delisted ETFs
-    absent from both lists).
+    previous ETF symbols) or its name starts with an ETF brand (covers delisted
+    ETFs absent from both lists).
     """
     known = set(str(s) for s in known_etf_symbols)
     is_etf = existing["Symbol"].astype(str).isin(known) | existing["Name"].astype(
@@ -147,7 +141,7 @@ def split_korean_universe_rows(
 def rebuild_korean_universe(
     snapshot: pd.DataFrame,
     existing: pd.DataFrame,
-    old_irp_symbols: Iterable[str],
+    old_etf_symbols: Iterable[str],
     *,
     expected_stock_rows: Optional[int] = None,
 ) -> Tuple[pd.DataFrame, Dict[str, Any]]:
@@ -156,14 +150,14 @@ def rebuild_korean_universe(
     Args:
         snapshot: Normalized KRX snapshot.
         existing: Current ``korean_universe.csv`` (``Symbol``, ``Name``).
-        old_irp_symbols: Symbols of the previous ``korean_etf_univers.csv``.
+        old_etf_symbols: Prior ETF symbols (for stock/ETF split safety).
         expected_stock_rows: When given, abort if the preserved stock row count
             differs (guards against misclassifying stocks as ETFs).
 
     Returns:
         ``(new_universe, report)``.
     """
-    known = set(snapshot["Symbol"].astype(str)) | set(str(s) for s in old_irp_symbols)
+    known = set(snapshot["Symbol"].astype(str)) | set(str(s) for s in old_etf_symbols)
     stocks, old_etfs = split_korean_universe_rows(existing, known)
     if expected_stock_rows is not None and len(stocks) != expected_stock_rows:
         raise ValueError(

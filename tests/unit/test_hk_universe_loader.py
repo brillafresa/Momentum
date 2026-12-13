@@ -28,19 +28,8 @@ def test_load_universe_free_merges_hk_only_when_file_exists(monkeypatch) -> None
     assert symbols == ["AAPL", "005930.KS", "0005.HK"]
 
 
-def test_load_universe_irp_does_not_include_hk(monkeypatch) -> None:
-    def _exists(path: str) -> bool:
-        return path in {"korean_etf_univers.csv"}
-
-    def _read_csv(path: str, *args, **kwargs) -> pd.DataFrame:
-        if path == "korean_etf_univers.csv":
-            return pd.DataFrame({"Symbol": ["005930.KS"]})
-        raise AssertionError(f"unexpected path: {path}")
-
-    monkeypatch.setattr(universe_utils.os.path, "exists", _exists)
-    monkeypatch.setattr(universe_utils.pd, "read_csv", _read_csv)
-
-    ok, symbols, _msg = universe_utils.load_universe_file(mode=universe_utils.MODE_IRP)
-    assert ok is True
-    assert symbols == ["005930.KS"]
-
+def test_load_universe_rejects_non_free_mode(monkeypatch) -> None:
+    ok, symbols, msg = universe_utils.load_universe_file(mode="IRP")
+    assert ok is False
+    assert symbols == []
+    assert "FREE" in msg

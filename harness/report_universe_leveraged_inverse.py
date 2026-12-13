@@ -33,7 +33,6 @@ import universe_utils
 DEFAULT_CSVS = (
     "screened_universe.csv",
     "korean_universe.csv",
-    "korean_etf_univers.csv",
     "hongkong_universe.csv",
 )
 

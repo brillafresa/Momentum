@@ -11,24 +11,21 @@ from typing import List, Tuple
 from datetime import datetime
 from io import StringIO
 
-# 모드 상수 정의
+# 모드 상수 정의 (IRP 제거 — FREE 단일)
 MODE_FREE = "FREE"
-MODE_IRP = "IRP"
+
 
 def get_watchlist_file_path(mode: str = MODE_FREE) -> str:
     """
     모드에 따른 관심종목 파일 경로를 반환합니다.
-    
+
     Args:
-        mode (str): 계좌 모드 ("FREE" 또는 "IRP")
-    
+        mode (str): 계좌 모드 (기본값 FREE; FREE만 지원)
+
     Returns:
         str: 파일 경로
     """
-    if mode == MODE_IRP:
-        return "watchlist_irp.csv"
-    else:
-        return "watchlist_free.csv"
+    return "watchlist_free.csv"
 
 def migrate_legacy_watchlist():
     """

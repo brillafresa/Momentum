@@ -1,12 +1,13 @@
 streamlit>=1.28.0
-pandas>=2.0.0
-numpy>=1.24.0
+pandas>=2.0.0,<3
+numpy>=1.24.0,<2.3
 plotly>=5.15.0
 yfinance>=0.2.18
 pytz>=2023.3
 requests>=2.31.0
 finvizfinance>=1.1.1
 psutil>=5.9.0
-scipy>=1.10.0
+scipy>=1.10.0,<1.16
+packaging>=20,<26
 pytest>=7.4.0
 pyarrow>=14.0.0
