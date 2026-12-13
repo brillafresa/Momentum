@@ -415,10 +415,11 @@ def parse_reservations(
         code = _col(row, "종목코드", "코드", "Symbol")
         side_raw = _col(row, "매매구분", "구분")
         side = "SELL" if "매도" in side_raw else "BUY"
-        qty = normalize_number(_col(row, "주문수량", "수량")) or 0.0
-        filled = normalize_number(_col(row, "체결수량", "체결")) or 0.0
+        # Kairos 0632/9453: 예약수량 / 총체결수량 (fixtures may use 주문수량)
+        qty = normalize_number(_col(row, "예약수량", "주문수량", "수량")) or 0.0
+        filled = normalize_number(_col(row, "총체결수량", "체결수량", "체결")) or 0.0
         rid = _col(row, "예약번호", "주문번호", "번호")
-        date_raw = _col(row, "예약일자", "일자", "날짜")
+        date_raw = _col(row, "예약일자", "예약등록일", "일자", "날짜")
         if excel_date:
             target_date = excel_serial_to_date(date_raw)
         else:

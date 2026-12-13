@@ -12,9 +12,11 @@ from strategy.models import (
     OrderIntent,
     OrderUrgency,
     PortfolioState,
+    ReservationOrder,
     Side,
     TrailingAutoDiff,
 )
+from strategy.reservation_net import filter_intents_against_reservations
 from strategy.rules import ChampionRules
 
 
@@ -60,11 +62,21 @@ def build_execution_plan(
     state: PortfolioState,
     existing_auto_orders: Sequence[AutoWatchOrder],
     rules: Optional[ChampionRules] = None,
+    *,
+    open_reservations: Optional[Sequence[ReservationOrder]] = None,
 ) -> ExecutionPlan:
-    """Split intents into 4 blocks and diff trailing auto-orders vs 8570/9380."""
+    """Split intents into 4 blocks and diff trailing auto-orders vs 8570/9380.
+
+    When ``open_reservations`` (0632/9453) is provided, intents already covered by a
+    live reservation of the same side are omitted so overnight unfilled orders are
+    not double-booked the next morning.
+    """
     rules = rules or ChampionRules()
     plan = ExecutionPlan()
-    for it in intents:
+    kept, _suppressed = filter_intents_against_reservations(
+        intents, open_reservations or []
+    )
+    for it in kept:
         if it.side == Side.SELL.value and it.urgency == OrderUrgency.EMERGENCY.value:
             if it.note == "trailing_stop" or "trailing" in (it.reason_code or "").lower():
                 # Trailing stop sell is emergency but auto-order path also planned separately

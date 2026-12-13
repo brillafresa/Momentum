@@ -19,6 +19,7 @@ from strategy.decision_engine import run_daily_decision
 from strategy.hts_parser import HtsPaths, load_name_symbol_map, parse_hts_bundle
 from strategy.models import ExecutionPlan, OrderUrgency, PortfolioState, Side, TrailingAutoDiff
 from strategy.order_planner import build_execution_plan, round_tick
+from strategy.reservation_net import filter_intents_against_reservations
 from strategy.rules import ChampionRules
 from strategy.state_reconciler import (
     holdings_from_parse,
@@ -35,6 +36,7 @@ from ui.charts import (
     shared_rebased_log_range,
 )
 from ui.checklist_order import sort_checklist_items
+from ui.human_labels import format_gates_us_kr, format_slot_status, label_verify_status
 from ui.ticker_names import (
     clean_display_name,
     load_symbol_names_cache,
@@ -63,6 +65,40 @@ SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
 st.set_page_config(page_title="KRW Momentum Radar v6.0.0", page_icon="⚡", layout="wide")
+# Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
+st.markdown(
+    """
+    <style>
+    .block-container {
+        padding-top: 1.0rem !important;
+        padding-bottom: 1.0rem !important;
+        padding-left: 1.5rem !important;
+        padding-right: 1.5rem !important;
+    }
+    h1 {
+        margin-top: 0 !important;
+        margin-bottom: 0.35rem !important;
+        padding-top: 0 !important;
+        font-size: 1.55rem !important;
+    }
+    h2, h3 {
+        margin-top: 0.55rem !important;
+        margin-bottom: 0.3rem !important;
+    }
+    div[data-testid="stMetric"] {
+        background: transparent;
+        padding: 0.1rem 0.25rem !important;
+    }
+    div[data-testid="stMetric"] label { font-size: 0.78rem !important; }
+    div[data-testid="stMetric"] [data-testid="stMetricValue"] { font-size: 1.05rem !important; }
+    div[data-testid="stVerticalBlock"] > div { gap: 0.35rem !important; }
+    .stTabs [data-baseweb="tab-panel"] { padding-top: 0.5rem !important; }
+    div[data-testid="stCaptionContainer"] { margin-top: 0.1rem !important; }
+    hr { margin: 0.4rem 0 !important; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 st.title("⚡ KRW Momentum Radar v6.0.0")
 
 
@@ -73,6 +109,32 @@ def _today_kst() -> str:
         return datetime.now(tz=ZoneInfo("Asia/Seoul")).strftime("%Y-%m-%d")
     except Exception:
         return datetime.now().strftime("%Y-%m-%d")
+
+
+def _format_batch_run_at(raw: Any) -> str:
+    """Compact KST stamp from ``latest_meta.run_at_kst`` (e.g. ``12-14 07:07``)."""
+    text = str(raw or "").strip()
+    if not text:
+        return "—"
+    try:
+        # Accept ISO with offset; drop fractional seconds for display.
+        cleaned = text.replace("Z", "+00:00")
+        if "." in cleaned:
+            head, rest = cleaned.split(".", 1)
+            # keep timezone after fractional part if present
+            tz = ""
+            for sep in ("+", "-"):
+                # timezone on the fractional side: 128572+09:00
+                if sep in rest[1:] or (sep == "+" and "+" in rest):
+                    idx = rest.rfind("+") if "+" in rest else rest.rfind("-")
+                    if idx > 0:
+                        tz = rest[idx:]
+                        break
+            cleaned = head + tz
+        dt = datetime.fromisoformat(cleaned)
+        return dt.strftime("%m-%d %H:%M")
+    except Exception:
+        return text[:16]
 
 
 def _load_json(path: Path) -> Dict[str, Any]:
@@ -141,6 +203,49 @@ def _primary_upload_paths(day: str) -> HtsPaths:
         cash_0655=stage / "0655_cash.csv" if (stage / "0655_cash.csv").exists() else None,
         auto_kr_8570=stage / "8570_auto_kr.csv" if (stage / "8570_auto_kr.csv").exists() else None,
         auto_us_9380=stage / "9380_auto_us.csv" if (stage / "9380_auto_us.csv").exists() else None,
+        reserve_kr_0632=stage / "0632_reserve_kr.csv"
+        if (stage / "0632_reserve_kr.csv").exists()
+        else None,
+        reserve_us_9453=stage / "9453_reserve_us.csv"
+        if (stage / "9453_reserve_us.csv").exists()
+        else None,
+    )
+
+
+def _fallback_reserve_paths(day: str) -> tuple[Optional[Path], Optional[Path]]:
+    """Prefer today's primary uploads; else latest verify dumps (incl. prior day)."""
+    primary = _primary_upload_paths(day)
+    kr = primary.reserve_kr_0632
+    us = primary.reserve_us_9453
+    if kr is not None and us is not None:
+        return kr, us
+    uploads = STATE_DIR / "uploads"
+    # newest verify folders first
+    verify_dirs = sorted(
+        [p for p in uploads.glob("*_verify") if p.is_dir()],
+        key=lambda p: p.name,
+        reverse=True,
+    )
+    for folder in verify_dirs:
+        kr_c = folder / "0632.csv"
+        us_c = folder / "9453.csv"
+        if kr is None and kr_c.exists():
+            kr = kr_c
+        if us is None and us_c.exists():
+            us = us_c
+        if kr is not None and us is not None:
+            break
+    return kr, us
+
+
+def _build_plan(decision, parsed) -> ExecutionPlan:
+    """Build plan with open 0632/9453 reservations netted out."""
+    return build_execution_plan(
+        decision.intents,
+        decision.next_state,
+        parsed.auto_orders,
+        rules=ChampionRules(),
+        open_reservations=list(getattr(parsed, "reservations", None) or []),
     )
 
 
@@ -162,6 +267,16 @@ def _rehydrate_preview_from_disk(
     paths = _primary_upload_paths(day)
     if paths.balance_0621 is None or paths.cash_0655 is None:
         return False
+    if paths.reserve_kr_0632 is None or paths.reserve_us_9453 is None:
+        fb_kr, fb_us = _fallback_reserve_paths(day)
+        paths = HtsPaths(
+            balance_0621=paths.balance_0621,
+            cash_0655=paths.cash_0655,
+            auto_kr_8570=paths.auto_kr_8570,
+            auto_us_9380=paths.auto_us_9380,
+            reserve_kr_0632=paths.reserve_kr_0632 or fb_kr,
+            reserve_us_9453=paths.reserve_us_9453 or fb_us,
+        )
     name_map = load_name_symbol_map(NAME_MAP_PATH)
     ignored = tuple(settings.get("ignored_tickers") or ["2563"])
     parsed = parse_hts_bundle(paths, name_map, ignored_tickers=ignored)
@@ -185,9 +300,7 @@ def _rehydrate_preview_from_disk(
         dry_run=True,
         asof=day,
     )
-    plan = build_execution_plan(
-        decision.intents, decision.next_state, parsed.auto_orders, rules=ChampionRules()
-    )
+    plan = _build_plan(decision, parsed)
     st.session_state["preview_parse"] = parsed
     st.session_state["preview_decision"] = decision
     st.session_state["preview_plan"] = plan
@@ -546,13 +659,14 @@ cash = float((session.get("hts_summary") or {}).get("cash_krw") or 0)
 port = load_portfolio_state(STATE_DIR / "portfolio_state.json")
 in_count = sum(1 for p in port.positions.values() if p.is_in)
 
-c1, c2, c3, c4, c5, c6 = st.columns([1.2, 1.2, 1.1, 1.2, 1.2, 1.0])
+c1, c2, c3, c4, c5, c6, c7 = st.columns([1.15, 1.15, 1.2, 1.15, 1.15, 0.95, 1.15])
 c1.metric("KR 기준일", str(meta.get("kr_asof_date") or "—"))
 c2.metric("US 기준일", str(meta.get("us_asof_date") or "—"))
-c3.metric("게이트 US/KR", f"{gates.get('US', '—')} / {gates.get('KR', '—')}")
-c4.metric("Equity", f"{equity:,.0f}")
+c3.metric("게이트 US/KR", format_gates_us_kr(gates.get("US"), gates.get("KR")))
+c4.metric("평가자산", f"{equity:,.0f}")
 c5.metric("현금 D+2", f"{cash:,.0f}")
-c6.metric("IN 슬롯", f"{in_count} / 25")
+c6.metric("보유 슬롯", f"{in_count} / 25")
+c7.metric("배치 완료", _format_batch_run_at(meta.get("run_at_kst")))
 
 if st.button("배치 강제 실행"):
     with st.spinner("daily batch…"):
@@ -581,16 +695,23 @@ with tab1:
             st.caption(f"미리보기 복원 생략: {exc}")
 
     st.subheader("1. HTS 1차 업로드 & 정합")
-    up_cols = st.columns(4)
+    st.caption(
+        "0632·9453 미체결 예약을 함께 올리면, 이미 걸어 둔 주문은 지시서에서 자동 제외됩니다."
+    )
+    up_cols = st.columns(6)
     u0621 = up_cols[0].file_uploader("0621 종합잔고", type=["csv"], key="u0621")
     u0655 = up_cols[1].file_uploader("0655 예수금", type=["csv"], key="u0655")
-    u8570 = up_cols[2].file_uploader("8570 국내주식서버자동주문", type=["csv"], key="u8570")
-    u9380 = up_cols[3].file_uploader("9380 해외주식서버자동주문", type=["csv"], key="u9380")
+    u0632 = up_cols[2].file_uploader("0632 국내주식예약주문내역", type=["csv"], key="u0632")
+    u9453 = up_cols[3].file_uploader("9453 해외주식예약주문내역", type=["csv"], key="u9453")
+    u8570 = up_cols[4].file_uploader("8570 국내주식서버자동주문", type=["csv"], key="u8570")
+    u9380 = up_cols[5].file_uploader("9380 해외주식서버자동주문", type=["csv"], key="u9380")
 
     if st.button("정합 및 지시 분석 실행", type="primary"):
         stage = _upload_stage(today)
         p0621 = _save_upload(u0621, stage, "0621_balance.csv")
         p0655 = _save_upload(u0655, stage, "0655_cash.csv")
+        p0632 = _save_upload(u0632, stage, "0632_reserve_kr.csv")
+        p9453 = _save_upload(u9453, stage, "9453_reserve_us.csv")
         p8570 = _save_upload(u8570, stage, "8570_auto_kr.csv")
         p9380 = _save_upload(u9380, stage, "9380_auto_us.csv")
         if p0621 is None or p0655 is None:
@@ -598,8 +719,14 @@ with tab1:
             disk = _primary_upload_paths(today)
             p0621 = p0621 or disk.balance_0621
             p0655 = p0655 or disk.cash_0655
+            p0632 = p0632 or disk.reserve_kr_0632
+            p9453 = p9453 or disk.reserve_us_9453
             p8570 = p8570 or disk.auto_kr_8570
             p9380 = p9380 or disk.auto_us_9380
+        if p0632 is None or p9453 is None:
+            fb_kr, fb_us = _fallback_reserve_paths(today)
+            p0632 = p0632 or fb_kr
+            p9453 = p9453 or fb_us
         if p0621 is None or p0655 is None:
             st.error("0621·0655 필수 (파일 선택 또는 이전에 저장한 업로드 필요)")
         else:
@@ -611,6 +738,8 @@ with tab1:
                     cash_0655=p0655,
                     auto_kr_8570=p8570,
                     auto_us_9380=p9380,
+                    reserve_kr_0632=p0632,
+                    reserve_us_9453=p9453,
                 ),
                 name_map,
                 ignored_tickers=ignored,
@@ -638,8 +767,9 @@ with tab1:
                 dry_run=True,
                 asof=today,
             )
-            plan = build_execution_plan(
-                decision.intents, decision.next_state, parsed.auto_orders, rules=ChampionRules()
+            plan = _build_plan(decision, parsed)
+            _kept, suppressed = filter_intents_against_reservations(
+                decision.intents, parsed.reservations
             )
             session["hts_summary"] = {
                 "equity_krw": parsed.equity_krw,
@@ -659,15 +789,24 @@ with tab1:
             st.session_state["preview_parse"] = parsed
             st.session_state["reconciled_state"] = recon
             save_session(STATE_DIR, session)
-            st.success(
-                f"정합 완료 · holdings={len(parsed.holdings)} · equity={parsed.equity_krw:,.0f}"
+            msg = (
+                f"정합 완료 · holdings={len(parsed.holdings)} · "
+                f"평가자산={parsed.equity_krw:,.0f}"
             )
+            if suppressed:
+                msg += f" · 미체결예약으로 제외 {len(suppressed)}건"
+            elif p0632 is None and p9453 is None:
+                st.warning(
+                    "0632·9453이 없어 미체결 예약을 걸러내지 못했습니다. "
+                    "예약 파일을 올리고 다시 정합하세요."
+                )
+            st.success(msg)
 
     hs = session.get("hts_summary") or {}
     if hs.get("n_holdings"):
         st.write(
-            f"보유 {hs.get('n_holdings')} · Equity {hs.get('equity_krw', 0):,.0f} · "
-            f"Cash {hs.get('cash_krw', 0):,.0f}"
+            f"보유 {hs.get('n_holdings')} · 평가자산 {hs.get('equity_krw', 0):,.0f} · "
+            f"현금 {hs.get('cash_krw', 0):,.0f}"
         )
         warns = hs.get("warnings") or {}
         if warns.get("fractional_holdings"):
@@ -734,9 +873,7 @@ with tab1:
                     dry_run=True,
                     asof=today,
                 )
-                plan = build_execution_plan(
-                    decision.intents, decision.next_state, parsed.auto_orders
-                )
+                plan = _build_plan(decision, parsed)
                 session["execution_plan"] = plan.to_dict()
                 session["reason_by_ticker"] = decision.reason_by_ticker
                 st.session_state["preview_decision"] = decision
@@ -746,7 +883,8 @@ with tab1:
     else:
         st.caption(
             "2. 신규·재편입 후보 없음 "
-            f"(게이트 {gates.get('US')}/{gates.get('KR')} — 후보 심사 패널은 생략됩니다)"
+            f"(게이트 {format_gates_us_kr(gates.get('US'), gates.get('KR'))} "
+            "— 후보 심사 패널은 생략됩니다)"
         )
 
     can_commit = st.session_state.get("preview_parse") is not None and not session.get("committed")
@@ -773,9 +911,7 @@ with tab1:
             dry_run=False,
             asof=today,
         )
-        plan = build_execution_plan(
-            decision.intents, decision.next_state, parsed.auto_orders
-        )
+        plan = _build_plan(decision, parsed)
         save_portfolio_state(decision.next_state, STATE_DIR / "portfolio_state.json")
         run_id = next_run_id(AUDIT_DIR, today)
         stage = _upload_stage(today)
@@ -783,6 +919,8 @@ with tab1:
         for key, name in (
             ("0621", "0621_balance.csv"),
             ("0655", "0655_cash.csv"),
+            ("0632", "0632_reserve_kr.csv"),
+            ("9453", "9453_reserve_us.csv"),
             ("8570", "8570_auto_kr.csv"),
             ("9380", "9380_auto_us.csv"),
         ):
@@ -907,12 +1045,13 @@ with tab1:
                 write_decision_trace(
                     AUDIT_DIR, today, run_id, plan=plan, verify=vr, extras={"event": "verify"}
                 )
+                _cat = {"sell": "매도", "buy": "매수", "auto": "감시"}
                 rows = [
                     {
-                        "ticker": i.ticker,
-                        "category": i.category,
-                        "status": i.status,
-                        "detail": i.detail,
+                        "종목": i.ticker,
+                        "구분": _cat.get(str(i.category), str(i.category)),
+                        "상태": label_verify_status(i.status),
+                        "내용": i.detail,
                     }
                     for i in vr.items
                 ]
@@ -945,9 +1084,9 @@ with tab2:
         hwm = float(pos.highest_3d_median or 0)
         trig = round_tick(hwm * (1.0 - ChampionRules().trail_drop_pct), pos.market or "US") if hwm else 0
         m1, m2, m3, m4 = st.columns(4)
-        m1.metric("슬롯", f"{pos.slot_status}/{pos.out_reason or '-'}")
+        m1.metric("슬롯", format_slot_status(pos.slot_status, pos.out_reason))
         m2.metric("주수/평단", f"{pos.shares} / {pos.avg_price:,.2f}")
-        m3.metric("HWM / 감시가", f"{hwm:,.2f} / {trig:,.2f}")
+        m3.metric("고점 / 감시가", f"{hwm:,.2f} / {trig:,.2f}")
         m4.metric("분할경과일", str(pos.liquidation_days_passed))
         if not prices.empty and pick in prices.columns:
             ylog = shared_rebased_log_range(prices[[pick]], period)

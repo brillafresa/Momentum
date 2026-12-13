@@ -21,6 +21,15 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "오늘의 실행" in src
     assert "포트폴리오 현황" in src
     assert "v6.0" in src
+    assert "block-container" in src
+    assert "padding-top: 1.0rem" in src
+    assert "format_gates_us_kr" in src
+    assert "format_slot_status" in src
+    assert "_format_batch_run_at" in src
+    assert "배치 완료" in src
+    assert "0632 국내주식예약주문내역" in src
+    assert "open_reservations" in src or "_build_plan" in src
+    assert "filter_intents_against_reservations" in src
     # refresh must not hide commit — rehydrate + labeled commit section
     assert "_rehydrate_preview_from_disk" in src
     assert "지시서 최종 확정" in src

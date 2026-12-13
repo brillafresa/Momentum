@@ -1,0 +1,63 @@
+"""Open 0632/9453 reservations must suppress duplicate next-day intents."""
+
+from __future__ import annotations
+
+from strategy.models import OrderIntent, ReservationOrder
+from strategy.order_planner import build_execution_plan
+from strategy.reservation_net import (
+    filter_intents_against_reservations,
+    is_open_reservation,
+)
+from strategy.models import PortfolioState
+
+
+def _res(ticker: str, side: str = "SELL", status: str = "정상", qty: float = 9.0):
+    return ReservationOrder(
+        ticker=ticker,
+        name=ticker,
+        market="KR",
+        side=side,
+        qty=qty,
+        filled_qty=0.0,
+        status=status,
+        reservation_id="1",
+        target_date="2026-12-14",
+        is_error=False,
+    )
+
+
+def test_cancelled_reservation_not_open():
+    assert is_open_reservation(_res("A", status="취소")) is False
+    assert is_open_reservation(_res("A", status="정상", qty=9)) is True
+    # qty unknown but live status → still open (Kairos edge)
+    assert is_open_reservation(_res("A", status="정상", qty=0)) is True
+
+
+def test_filter_suppresses_matching_side_only():
+    intents = [
+        OrderIntent("003490.KS", "SELL", 0, "SCHEDULED", "SCHEDULED_LIQ", target_value_krw=200000),
+        OrderIntent("AAPL", "BUY", 2, "SCHEDULED", "NEW_ENTRY"),
+        OrderIntent("VOO", "SELL", 4, "EMERGENCY", "EXIT_HARD_STOP"),
+    ]
+    kept, suppressed = filter_intents_against_reservations(
+        intents,
+        [_res("003490.KS", "SELL"), _res("AAPL", "SELL")],  # BUY not covered
+    )
+    assert [i.ticker for i in suppressed] == ["003490.KS"]
+    assert [i.ticker for i in kept] == ["AAPL", "VOO"]
+
+
+def test_build_execution_plan_omits_reserved_sells():
+    intents = [
+        OrderIntent("035900.KQ", "SELL", 2, "SCHEDULED", "EXIT_FMS_LT_1.5"),
+        OrderIntent("JEPI", "SELL", 10, "EMERGENCY", "EXIT_MISSED_TRAILING", note="trailing_stop"),
+    ]
+    plan = build_execution_plan(
+        intents,
+        PortfolioState(positions={}),
+        existing_auto_orders=[],
+        open_reservations=[_res("035900.KQ", "SELL", qty=2)],
+    )
+    assert plan.scheduled_sells == []
+    assert len(plan.emergency_sells) == 1
+    assert plan.emergency_sells[0].ticker == "JEPI"
