@@ -31,6 +31,8 @@ def test_cancelled_reservation_not_open():
     assert is_open_reservation(_res("A", status="정상", qty=9)) is True
     # qty unknown but live status → still open (Kairos edge)
     assert is_open_reservation(_res("A", status="정상", qty=0)) is True
+    # 접수완료 must stay open (do not treat bare '완료' substring as closed)
+    assert is_open_reservation(_res("VOO", status="접수완료", qty=1)) is True
 
 
 def test_filter_suppresses_matching_side_only():

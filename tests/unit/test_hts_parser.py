@@ -182,3 +182,29 @@ def test_reservations_exclude_errors(parsed):
     assert "U102" not in ids
     u101 = next(r for r in parsed.reservations if r.reservation_id == "U101")
     assert u101.target_date is not None
+
+
+def test_parse_kairos_9453_uses_종목번호_and_접수완료(tmp_path, name_map):
+    """Live Kairos overseas reserve export: ticker in 종목번호, status 접수완료."""
+    from strategy.hts_parser import parse_reservations
+
+    path = tmp_path / "9453_kairos.csv"
+    path.write_text(
+        ",거래소,예약구분,예약시간종류,예약번호,매매구분,가격조건,종목번호,종목명,구분,"
+        "예약수량,예약단가,주문구분,원화주문금액,외화주문금액,처리구분,대출일자,주문일자,접수일자,예약시간\n"
+        ",아멕스,일반,장개시+30분 주문,3935,매도,시장가,VOO,VANGUARD S&P 500,현금,"
+        "1,,,0,0,접수완료,,2026/12/14,2026/12/14,10:42:32\n"
+        ",나스닥,일반,장개시+30분 주문,143,매도,시장가,ACM,애이콤 테크놀로지,현금,"
+        "11,,,0,0,취소,,2026/12/14,2026/12/13,22:49:12\n"
+        ",,,,,,,,,,,,,,\n",
+        encoding="utf-8-sig",
+    )
+    rows = parse_reservations(path, market="US", name_map=name_map, excel_date=True)
+    by_id = {r.reservation_id: r for r in rows}
+    assert "3935" in by_id
+    assert by_id["3935"].ticker == "VOO"
+    assert by_id["3935"].side == "SELL"
+    assert by_id["3935"].qty == 1.0
+    assert by_id["3935"].status == "접수완료"
+    assert by_id["143"].ticker == "ACM"
+    assert by_id["143"].status == "취소"

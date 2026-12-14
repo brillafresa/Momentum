@@ -10,8 +10,15 @@ from typing import Iterable, List, Sequence, Set, Tuple
 
 from strategy.models import OrderIntent, ReservationOrder
 
-# 처리구분 values that mean the reservation is no longer actionable.
-_CLOSED_STATUS_TOKENS = ("취소", "오류", "거부", "완료", "폐기", "만료")
+# Closed / dead statuses. Do NOT use bare "완료" — Kairos uses "접수완료" for live orders.
+_CLOSED_STATUS_TOKENS = ("취소", "오류", "거부", "폐기", "만료", "체결완료", "처리완료")
+_OPEN_STATUS_EXACT = {
+    "정상",
+    "접수",
+    "접수완료",
+    "미체결",
+    "대기",
+}
 
 
 def is_open_reservation(row: ReservationOrder) -> bool:
@@ -24,10 +31,10 @@ def is_open_reservation(row: ReservationOrder) -> bool:
     qty = float(getattr(row, "qty", 0.0) or 0.0)
     filled = float(getattr(row, "filled_qty", 0.0) or 0.0)
     # Prefer residual qty when HTS provides sizes; if qty is missing/0 but status is
-    # still live (e.g. 정상), treat as open so we never double-book.
+    # still live (e.g. 정상 / 접수완료), treat as open so we never double-book.
     if qty > 0 and (qty - filled) <= 1e-9:
         return False
-    if status and status not in {"정상", "접수", "미체결", "대기"}:
+    if status and status not in _OPEN_STATUS_EXACT:
         # Unknown non-closed label: still conservative — keep as open.
         pass
     return True

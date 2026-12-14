@@ -14,6 +14,7 @@ from strategy.models import (
     VerifyResult,
     VerifyStatus,
 )
+from strategy.reservation_net import is_open_reservation
 
 
 def _holdings_qty(parsed: HtsParseResult) -> Dict[str, float]:
@@ -58,9 +59,9 @@ def _check_sell(
             VerifyStatus.QTY_MISMATCH.value,
             f"expected {intent.qty} got {dropped}",
         )
-    # no fill — check reservation
+    # no fill — check live reservation (접수완료/정상 등; 취소 제외)
     res = reservations.get(ticker) or []
-    sell_res = [r for r in res if r.side == "SELL" and not r.is_error]
+    sell_res = [r for r in res if r.side == "SELL" and is_open_reservation(r)]
     if sell_res:
         return VerifyItem(ticker, "sell", VerifyStatus.RESERVED_OK.value, "reservation present")
     return VerifyItem(ticker, "sell", VerifyStatus.MISSING.value, "no fill / no reservation")
@@ -85,7 +86,7 @@ def _check_buy(
             f"expected {intent.qty} got {gained}",
         )
     res = reservations.get(ticker) or []
-    buy_res = [r for r in res if r.side == "BUY" and not r.is_error]
+    buy_res = [r for r in res if r.side == "BUY" and is_open_reservation(r)]
     if buy_res:
         return VerifyItem(ticker, "buy", VerifyStatus.RESERVED_OK.value, "reservation present")
     return VerifyItem(ticker, "buy", VerifyStatus.MISSING.value, "no fill / no reservation")

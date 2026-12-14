@@ -412,27 +412,33 @@ def parse_reservations(
         proc = _col(row, "처리구분", "상태", "Status")
         is_error = proc == "오류"
         name = _col(row, "종목명", "Name")
-        code = _col(row, "종목코드", "코드", "Symbol")
+        # Kairos US 9453 uses 종목번호 for ticker; KR/fixtures use 종목코드.
+        code = _col(row, "종목번호", "종목코드", "코드", "Symbol")
         side_raw = _col(row, "매매구분", "구분")
-        side = "SELL" if "매도" in side_raw else "BUY"
+        # Prefer 매매구분; bare 구분 on Kairos 9453 is often "현금" (not side).
+        if "매도" not in side_raw and "매수" not in side_raw:
+            side_raw = _col(row, "매매구분")
+        side = "SELL" if "매도" in side_raw else ("BUY" if "매수" in side_raw else "")
         # Kairos 0632/9453: 예약수량 / 총체결수량 (fixtures may use 주문수량)
         qty = normalize_number(_col(row, "예약수량", "주문수량", "수량")) or 0.0
         filled = normalize_number(_col(row, "총체결수량", "체결수량", "체결")) or 0.0
         rid = _col(row, "예약번호", "주문번호", "번호")
-        date_raw = _col(row, "예약일자", "예약등록일", "일자", "날짜")
+        date_raw = _col(row, "예약일자", "예약등록일", "접수일자", "일자", "날짜")
         if excel_date:
             target_date = excel_serial_to_date(date_raw)
         else:
             target_date = excel_serial_to_date(date_raw) or (date_raw[:10] if date_raw else None)
         # optional time normalize (side effect free)
-        _ = normalize_time_token(_col(row, "예약시각", "시각", "시간"))
+        _ = normalize_time_token(_col(row, "예약시각", "예약시간", "시각", "시간"))
         if market == "KR":
             ticker = _map_kr_ticker(name, code, name_map) or code
             mkt = "KR"
         else:
-            ticker = code.upper() if code else name.upper()
+            ticker = (code or "").strip().upper() or (name or "").strip().upper()
             mkt = "US"
         if is_error:
+            continue
+        if not ticker or not side:
             continue
         out.append(
             ReservationOrder(
