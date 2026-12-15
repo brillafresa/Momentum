@@ -58,6 +58,8 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "9453 해외주식예약주문내역" in src
     assert "8570 국내주식서버자동주문" in src
     assert "9380 해외주식서버자동주문" in src
+    assert "first_hts_upload_error" in src
+    assert "_live_gates" in src
 
 
 def test_ui_charts_fig_smoke():

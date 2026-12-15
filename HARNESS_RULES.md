@@ -4,7 +4,7 @@
 > 이 프로젝트의 모든 코드 수정·기능 추가·버그 수정은 본 문서의 원칙을 따른다.  
 > 문서와 코드가 상충하면 우선순위는 **1) 실제 동작 소스코드 → 2) `.cursorrules` → 3) 본 문서 및 `docs/*.md`**.
 
-최종 갱신: 2026-12-15 (KST) · 제품 버전 v6.0.2
+최종 갱신: 2026-12-15 (KST) · 제품 버전 v6.0.3
 
 ---
 
@@ -19,6 +19,9 @@
 | `strategy/regime.py` | breadth_trend + 지수 SMA 게이트 · effective max | `test_v2_regime` |
 | `strategy/models.py` | Position/Portfolio/OrderIntent/ExecutionPlan DTOs | (unit imports) |
 | `strategy/hts_parser.py` | HTS 6 CSV (0621/0655/8570/9380/0632/9453) | `test_hts_parser` + `tests/fixtures/hts/` |
+| `strategy/hts_slot_validate.py` | 업로드 슬롯/형식 fail-closed (유사 파일 거부) | `test_hts_slot_validate` |
+| `strategy/reservation_net.py` | 0632/9453 open 판정 (취소·접수완료·과거 실행일/asof) | `test_reservation_net` |
+| `hts_parser.reservation_target_date` | Kairos `주문실행기간`·`최종주문일`/`주문일자` 우선 (등록/접수 후순위) | `test_hts_parser` (kairos 0632/9453) |
 | `strategy/state_reconciler.py` | 0621 ↔ ledger (init/HWM/missed trail) | `test_state_reconciler` |
 | `strategy/decision_engine.py` | BTM Steps 1–5 순수 일일 의사결정 | `test_v2_decision_engine` |
 | `strategy/order_planner.py` / `verifier.py` | 실행 계획 · KRX tick · 8570/9380 diff · 2nd-upload verify | `test_order_planner_and_verifier` |

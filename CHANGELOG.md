@@ -5,6 +5,22 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.0.3] - 2026-12-15
+
+### 수정
+
+- **HTS 업로드 슬롯 검증**: 1차·2차 업로드에서 잘못된 슬롯/유사 파일(0632↔9453,
+  8570↔9380 등)을 fail-closed로 차단 (`strategy/hts_slot_validate.py`).
+- **예약 CSV (0632/9453)**: Kairos `주문실행기간`(종료일)·`최종주문일`/`예약실행일`/
+  `주문일자` 우선, 접수·등록일 후순위; 당일 실행 창의 정상 예약은 open(재지시 억제),
+  과거 실행 창은 open 아님 (`reservation_net` asof).
+- **매수 게이트 재개**: 의사결정은 배치 레짐의 live gate만 사용 — 세션에 남은
+  `BRAKE_ZERO`로 매수가 멈춘 채로 남지 않음.
+
+### 테스트
+
+- `test_hts_slot_validate` · 예약일/취소/과거일 · `test_buy_gate_resumes_after_prolonged_brake_zero`.
+
 ## [6.0.2] - 2026-12-15
 
 ### 추가

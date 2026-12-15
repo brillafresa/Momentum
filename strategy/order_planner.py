@@ -64,17 +64,19 @@ def build_execution_plan(
     rules: Optional[ChampionRules] = None,
     *,
     open_reservations: Optional[Sequence[ReservationOrder]] = None,
+    asof: Optional[str] = None,
 ) -> ExecutionPlan:
     """Split intents into 4 blocks and diff trailing auto-orders vs 8570/9380.
 
     When ``open_reservations`` (0632/9453) is provided, intents already covered by a
     live reservation of the same side are omitted so overnight unfilled orders are
-    not double-booked the next morning.
+    not double-booked the next morning. Past ``target_date`` rows (before ``asof``)
+    do not suppress intents.
     """
     rules = rules or ChampionRules()
     plan = ExecutionPlan()
     kept, _suppressed = filter_intents_against_reservations(
-        intents, open_reservations or []
+        intents, open_reservations or [], asof=asof
     )
     for it in kept:
         if it.side == Side.SELL.value and it.urgency == OrderUrgency.EMERGENCY.value:

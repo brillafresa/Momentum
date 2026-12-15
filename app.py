@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.0.2
+# KRW Momentum Radar - v6.0.3
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from strategy.audit_logger import archive_inputs, next_run_id, write_decision_tr
 from strategy.audit_report import build_ops_dashboard
 from strategy.decision_engine import run_daily_decision
 from strategy.hts_parser import HtsPaths, load_name_symbol_map, parse_hts_bundle
+from strategy.hts_slot_validate import first_hts_upload_error
 from strategy.models import ExecutionPlan, OrderUrgency, PortfolioState, Side, TrailingAutoDiff
 from strategy.ops_performance import (
     append_ops_record,
@@ -79,7 +80,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.0.2", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.0.3", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -114,7 +115,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.0.2")
+st.title("⚡ KRW Momentum Radar v6.0.3")
 
 
 def _today_kst() -> str:
@@ -253,15 +254,22 @@ def _fallback_reserve_paths(day: str) -> tuple[Optional[Path], Optional[Path]]:
     return kr, us
 
 
-def _build_plan(decision, parsed) -> ExecutionPlan:
+def _build_plan(decision, parsed, *, asof: Optional[str] = None) -> ExecutionPlan:
     """Build plan with open 0632/9453 reservations netted out."""
+    day = asof or getattr(decision.next_state, "asof", None) or ""
     return build_execution_plan(
         decision.intents,
         decision.next_state,
         parsed.auto_orders,
         rules=ChampionRules(),
         open_reservations=list(getattr(parsed, "reservations", None) or []),
+        asof=day or None,
     )
+
+
+def _live_gates(regime_gates: Mapping[str, Any]) -> Dict[str, Any]:
+    """Always use current batch regime gates for decisions (no sticky BRAKE)."""
+    return dict(regime_gates or {})
 
 
 def _rehydrate_preview_from_disk(
@@ -304,22 +312,24 @@ def _rehydrate_preview_from_disk(
         rules=ChampionRules(),
         asof=day,
     )
+    live_gates = _live_gates(gates)
     decision = run_daily_decision(
         recon,
         parsed.equity_krw,
         parsed.available_cash_krw,
         snap if not snap.empty else pd.DataFrame(),
-        dict(session.get("gates") or gates),
+        live_gates,
         session.get("rejected_tickers") or [],
         rules=ChampionRules(),
         dry_run=True,
         asof=day,
     )
-    plan = _build_plan(decision, parsed)
+    plan = _build_plan(decision, parsed, asof=day)
     st.session_state["preview_parse"] = parsed
     st.session_state["preview_decision"] = decision
     st.session_state["preview_plan"] = plan
     st.session_state["reconciled_state"] = recon
+    session["gates"] = live_gates
     # Keep disk session summary in sync if it was wiped / stale
     session["hts_summary"] = {
         "equity_krw": parsed.equity_krw,
@@ -743,6 +753,19 @@ with tab1:
         if p0621 is None or p0655 is None:
             st.error(missing_0621_0655_error(uploads_on_disk=uploads_on_disk))
         else:
+            slot_err = first_hts_upload_error(
+                {
+                    "0621": p0621,
+                    "0655": p0655,
+                    "0632": p0632,
+                    "9453": p9453,
+                    "8570": p8570,
+                    "9380": p9380,
+                }
+            )
+            if slot_err is not None:
+                st.error(slot_err.message)
+                st.stop()
             name_map = load_name_symbol_map(NAME_MAP_PATH)
             ignored = tuple(settings.get("ignored_tickers") or ["2563"])
             parsed = parse_hts_bundle(
@@ -768,7 +791,7 @@ with tab1:
                 rules=ChampionRules(),
                 asof=today,
             )
-            session_gates = dict(gates)
+            session_gates = _live_gates(gates)
             decision = run_daily_decision(
                 recon,
                 parsed.equity_krw,
@@ -780,9 +803,9 @@ with tab1:
                 dry_run=True,
                 asof=today,
             )
-            plan = _build_plan(decision, parsed)
+            plan = _build_plan(decision, parsed, asof=today)
             _kept, suppressed = filter_intents_against_reservations(
-                decision.intents, parsed.reservations
+                decision.intents, parsed.reservations, asof=today
             )
             session["hts_summary"] = {
                 "equity_krw": parsed.equity_krw,
@@ -875,18 +898,20 @@ with tab1:
             recon = st.session_state.get("reconciled_state") or port
             parsed = st.session_state.get("preview_parse")
             if parsed is not None and not ctx["snapshot"].empty:
+                live_gates = _live_gates(gates)
                 decision = run_daily_decision(
                     recon,
                     parsed.equity_krw,
                     parsed.available_cash_krw,
                     ctx["snapshot"],
-                    session.get("gates") or gates,
+                    live_gates,
                     rejected,
                     rules=ChampionRules(),
                     dry_run=True,
                     asof=today,
                 )
-                plan = _build_plan(decision, parsed)
+                plan = _build_plan(decision, parsed, asof=today)
+                session["gates"] = live_gates
                 session["execution_plan"] = plan.to_dict()
                 session["reason_by_ticker"] = decision.reason_by_ticker
                 st.session_state["preview_decision"] = decision
@@ -915,18 +940,20 @@ with tab1:
     if can_commit and st.button("지시서 최종 확정", type="primary", key="btn_commit_plan"):
         recon = st.session_state.get("reconciled_state") or port
         parsed = st.session_state.get("preview_parse")
+        live_gates = _live_gates(gates)
         decision = run_daily_decision(
             recon,
             parsed.equity_krw,
             parsed.available_cash_krw,
             ctx["snapshot"],
-            session.get("gates") or gates,
+            live_gates,
             session.get("rejected_tickers") or [],
             rules=ChampionRules(),
             dry_run=False,
             asof=today,
         )
-        plan = _build_plan(decision, parsed)
+        plan = _build_plan(decision, parsed, asof=today)
+        session["gates"] = live_gates
         save_portfolio_state(decision.next_state, STATE_DIR / "portfolio_state.json")
         run_id = next_run_id(AUDIT_DIR, today)
         stage = _upload_stage(today)
@@ -1072,6 +1099,18 @@ with tab1:
             if paths.balance_0621 is None:
                 st.error("0621 필요")
             else:
+                slot_err = first_hts_upload_error(
+                    {
+                        "0621": paths.balance_0621,
+                        "0632": paths.reserve_kr_0632,
+                        "9453": paths.reserve_us_9453,
+                        "8570": paths.auto_kr_8570,
+                        "9380": paths.auto_us_9380,
+                    }
+                )
+                if slot_err is not None:
+                    st.error(slot_err.message)
+                    st.stop()
                 post = parse_hts_bundle(
                     paths,
                     name_map,
@@ -1080,7 +1119,9 @@ with tab1:
                 # minimal pre if missing
                 if pre is None:
                     pre = post
-                vr = verify_execution(plan, pre_parse=pre, post_parse=post)
+                vr = verify_execution(
+                    plan, pre_parse=pre, post_parse=post, asof=today
+                )
                 session["verify_result"] = vr.to_dict()
                 save_session(STATE_DIR, session)
                 run_id = int(session.get("run_id") or next_run_id(AUDIT_DIR, today))
