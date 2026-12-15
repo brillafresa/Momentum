@@ -20,6 +20,8 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "make_motion_scatter" not in src
     assert "오늘의 실행" in src
     assert "포트폴리오 현황" in src
+    assert "이력 · 감사 · 설정" in src
+    assert "배치 · 연속성" in src
     assert "v6.0" in src
     assert "block-container" in src
     assert "padding-top: 1.0rem" in src
@@ -27,6 +29,12 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "format_slot_status" in src
     assert "_format_batch_run_at" in src
     assert "배치 완료" in src
+    assert "commit_not_ready_message" in src
+    assert "format_restore_status" in src
+    assert "primary_balance_cash_present" in src
+    # batch / ops handoff live on tab 4 — not crowding the status metrics row
+    assert "배치 · 연속성" in src and "tab4" in src
+    assert "tab4_force_batch" in src and "tab4_ops_pack" in src
     assert "0632 국내주식예약주문내역" in src
     assert "open_reservations" in src or "_build_plan" in src
     assert "filter_intents_against_reservations" in src

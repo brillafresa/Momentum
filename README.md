@@ -1,6 +1,6 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v6.0.0**은 BackTestMomentum v2.0.0 챔피언 규칙을 따르는 **3탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
+⚡ **KRW Momentum Radar v6.0.1**은 BackTestMomentum v2.0.0 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
 
 ## 🌟 주요 기능
 
@@ -228,7 +228,11 @@ python -m calibration.fms_recalib_plot_residuals
 
 ## 📝 버전 히스토리
 
-### v6.0.0 (현재)
+### v6.0.1 (현재)
+- **복원 UX**: 연속성 ZIP에 HTS uploads 미포함(의도) → 0621·0655 재업로드 vs 저장본 재실행 안내 분기
+- **4탭 콕핏**: 상단 메트릭 유지 · 배치 강제/운용 스냅샷·복원을 **「배치 · 연속성」** 탭으로 이동
+
+### v6.0.0
 - **3탭 실행 콕핏 정식 릴리스**: HTS 정합·후보 심사·지시 체크리스트·2차 검증 / 포트폴리오 차트 / 감사·설정
 - `strategy/` 순수 엔진 + `ui/charts`·`session_store` + Layer 3–4 감사 (`audit_report`, `audit_live_vs_backtest`)
 - **`docs/OPERATOR_MANUAL.md`** 기계적 일일 운용 매뉴얼; Kairos CSV·지시서 UX·배치 격리 채점 핫픽스

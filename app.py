@@ -1,5 +1,5 @@
-# KRW Momentum Radar - v6.0.0
-"""v6 execution cockpit — 3-tab Streamlit UI (upload · portfolio · audit)."""
+# KRW Momentum Radar - v6.0.1
+"""v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
 
@@ -36,6 +36,13 @@ from ui.charts import (
     shared_rebased_log_range,
 )
 from ui.checklist_order import sort_checklist_items
+from ui.hts_upload_gate import (
+    MSG_SECTION1_NO_UPLOADS,
+    commit_not_ready_message,
+    format_restore_status,
+    missing_0621_0655_error,
+    primary_balance_cash_present,
+)
 from ui.human_labels import format_gates_us_kr, format_slot_status, label_verify_status
 from ui.ticker_names import (
     clean_display_name,
@@ -65,7 +72,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.0.0", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.0.1", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -100,7 +107,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.0.0")
+st.title("⚡ KRW Momentum Radar v6.0.1")
 
 
 def _today_kst() -> str:
@@ -669,70 +676,11 @@ c5.metric("현금 D+2", f"{cash:,.0f}")
 c6.metric("보유 슬롯", f"{in_count} / 25")
 c7.metric("배치 완료", _format_batch_run_at(meta.get("run_at_kst")))
 
-# Same row: force batch + ops continuity pack/unpack (private zip; never git).
-b_batch, b_pack, b_up, b_go = st.columns([1.25, 1.35, 2.1, 1.35])
-with b_batch:
-    if st.button("배치 강제 실행"):
-        with st.spinner("daily batch…"):
-            from run_daily_batch import run_daily_batch
+uploads_on_disk = primary_balance_cash_present(_upload_stage(today))
 
-            run_daily_batch(state_dir=STATE_DIR, skip_universe_update=True)
-        st.session_state.pop("ops_status", None)
-        st.success("배치 완료")
-        st.rerun()
-with b_pack:
-    if st.button("운용데이터 스냅샷"):
-        try:
-            zname = f"ops_handoff_{today}.zip"
-            result = pack_continuity(ROOT, dest=ROOT / zname)
-            st.session_state["ops_pack_blob"] = result.blob
-            st.session_state["ops_pack_name"] = zname
-            st.session_state["ops_status"] = (
-                f"스냅샷 준비됨 · {len(result.files)}개 파일 · {result.size_bytes:,} bytes"
-            )
-        except Exception as exc:
-            st.session_state["ops_status"] = f"스냅샷 실패: {exc}"
-    if st.session_state.get("ops_pack_blob"):
-        st.download_button(
-            "ZIP 다운로드",
-            data=st.session_state["ops_pack_blob"],
-            file_name=st.session_state.get("ops_pack_name", f"ops_handoff_{today}.zip"),
-            mime="application/zip",
-            key="ops_pack_dl",
-        )
-with b_up:
-    ops_zip = st.file_uploader(
-        "복원 ZIP",
-        type=["zip"],
-        key="ops_handoff_upload",
-        help="USB·비공개로 받은 ops_handoff_*.zip (uploads/audit 제외)",
-    )
-    ops_confirm = st.checkbox("덮어쓰기 확인", key="ops_unpack_confirm")
-with b_go:
-    if st.button("운용데이터 복원"):
-        if ops_zip is None:
-            st.session_state["ops_status"] = "복원 실패: ZIP을 먼저 선택하세요"
-        elif not ops_confirm:
-            st.session_state["ops_status"] = "복원 실패: 덮어쓰기 확인에 체크하세요"
-        else:
-            try:
-                result = unpack_continuity_bytes(ROOT, ops_zip.getvalue())
-                st.session_state["ops_status"] = f"복원 완료 · {len(result.files)}개 파일"
-                st.session_state.pop("ops_pack_blob", None)
-                st.session_state.pop("ops_pack_name", None)
-                st.rerun()
-            except Exception as exc:
-                st.session_state["ops_status"] = f"복원 실패: {exc}"
-
-ops_status = st.session_state.get("ops_status")
-if ops_status:
-    sc1, sc2 = st.columns([5, 1])
-    sc1.caption(ops_status)
-    if sc2.button("상태 지우기", key="ops_status_clear"):
-        st.session_state.pop("ops_status", None)
-        st.rerun()
-
-tab1, tab2, tab3 = st.tabs(["오늘의 실행", "포트폴리오 현황", "이력 · 감사 · 설정"])
+tab1, tab2, tab3, tab4 = st.tabs(
+    ["오늘의 실행", "포트폴리오 현황", "이력 · 감사 · 설정", "배치 · 연속성"]
+)
 
 # ===================== Tab 1 =====================
 with tab1:
@@ -754,6 +702,8 @@ with tab1:
     st.caption(
         "0632·9453 미체결 예약을 함께 올리면, 이미 걸어 둔 주문은 지시서에서 자동 제외됩니다."
     )
+    if not uploads_on_disk:
+        st.info(MSG_SECTION1_NO_UPLOADS)
     up_cols = st.columns(6)
     u0621 = up_cols[0].file_uploader("0621 종합잔고", type=["csv"], key="u0621")
     u0655 = up_cols[1].file_uploader("0655 예수금", type=["csv"], key="u0655")
@@ -784,7 +734,7 @@ with tab1:
             p0632 = p0632 or fb_kr
             p9453 = p9453 or fb_us
         if p0621 is None or p0655 is None:
-            st.error("0621·0655 필수 (파일 선택 또는 이전에 저장한 업로드 필요)")
+            st.error(missing_0621_0655_error(uploads_on_disk=uploads_on_disk))
         else:
             name_map = load_name_symbol_map(NAME_MAP_PATH)
             ignored = tuple(settings.get("ignored_tickers") or ["2563"])
@@ -947,12 +897,14 @@ with tab1:
     st.subheader("2-b. 지시서 최종 확정")
     if session.get("committed"):
         st.success(f"이미 확정됨 · run{session.get('run_id')}")
-    elif not can_commit:
-        st.warning(
-            "확정 버튼이 아직 준비되지 않았습니다. "
-            "위에서 `[정합 및 지시 분석 실행]`을 한 번 눌러 주세요 "
-            "(파일 재선택 없이, 저장된 업로드로도 동작합니다)."
+    else:
+        gate_msg = commit_not_ready_message(
+            has_preview=st.session_state.get("preview_parse") is not None,
+            committed=bool(session.get("committed")),
+            uploads_on_disk=uploads_on_disk,
         )
+        if gate_msg:
+            st.warning(gate_msg)
     if can_commit and st.button("지시서 최종 확정", type="primary", key="btn_commit_plan"):
         recon = st.session_state.get("reconciled_state") or port
         parsed = st.session_state.get("preview_parse")
@@ -1220,3 +1172,81 @@ with tab3:
         file_name="portfolio_state.json",
         mime="application/json",
     )
+
+# ===================== Tab 4: batch force + ops continuity =====================
+with tab4:
+    st.subheader("배치 강제 실행")
+    st.caption(
+        "스케줄러 배치가 안 돌았거나 실패했을 때 사용합니다. "
+        "유니버스 갱신은 건너뛰고 스냅샷·브레드스만 다시 만듭니다."
+    )
+    if st.button("배치 강제 실행", key="tab4_force_batch"):
+        with st.spinner("daily batch…"):
+            from run_daily_batch import run_daily_batch
+
+            run_daily_batch(state_dir=STATE_DIR, skip_universe_update=True)
+        st.session_state.pop("ops_status", None)
+        st.success("배치 완료")
+        st.rerun()
+
+    st.subheader("운용 연속성 (핸드오프)")
+    st.caption(
+        "원장·세션·관심종목 등을 ZIP으로 옮겨 PC를 이어갑니다. "
+        "**HTS 원본 CSV(`state/uploads`)·audit·cache는 포함되지 않습니다.** "
+        "복원 후에는 「오늘의 실행」에서 0621·0655를 다시 올려 정합하세요."
+    )
+    b_pack, b_up, b_go = st.columns([1.4, 2.2, 1.4])
+    with b_pack:
+        if st.button("운용데이터 스냅샷", key="tab4_ops_pack"):
+            try:
+                zname = f"ops_handoff_{today}.zip"
+                result = pack_continuity(ROOT, dest=ROOT / zname)
+                st.session_state["ops_pack_blob"] = result.blob
+                st.session_state["ops_pack_name"] = zname
+                st.session_state["ops_status"] = (
+                    f"스냅샷 준비됨 · {len(result.files)}개 파일 · {result.size_bytes:,} bytes"
+                )
+            except Exception as exc:
+                st.session_state["ops_status"] = f"스냅샷 실패: {exc}"
+        if st.session_state.get("ops_pack_blob"):
+            st.download_button(
+                "ZIP 다운로드",
+                data=st.session_state["ops_pack_blob"],
+                file_name=st.session_state.get("ops_pack_name", f"ops_handoff_{today}.zip"),
+                mime="application/zip",
+                key="ops_pack_dl",
+            )
+    with b_up:
+        ops_zip = st.file_uploader(
+            "복원 ZIP",
+            type=["zip"],
+            key="ops_handoff_upload",
+            help="USB·비공개로 받은 ops_handoff_*.zip (uploads/audit 제외)",
+        )
+        ops_confirm = st.checkbox("덮어쓰기 확인", key="ops_unpack_confirm")
+    with b_go:
+        if st.button("운용데이터 복원", key="tab4_ops_unpack"):
+            if ops_zip is None:
+                st.session_state["ops_status"] = "복원 실패: ZIP을 먼저 선택하세요"
+            elif not ops_confirm:
+                st.session_state["ops_status"] = "복원 실패: 덮어쓰기 확인에 체크하세요"
+            else:
+                try:
+                    result = unpack_continuity_bytes(ROOT, ops_zip.getvalue())
+                    st.session_state["ops_status"] = format_restore_status(len(result.files))
+                    st.session_state.pop("ops_pack_blob", None)
+                    st.session_state.pop("ops_pack_name", None)
+                    st.rerun()
+                except Exception as exc:
+                    st.session_state["ops_status"] = f"복원 실패: {exc}"
+
+    ops_status = st.session_state.get("ops_status")
+    if ops_status:
+        sc1, sc2 = st.columns([5, 1])
+        if "복원 완료" in str(ops_status):
+            sc1.info(ops_status)
+        else:
+            sc1.caption(ops_status)
+        if sc2.button("상태 지우기", key="ops_status_clear"):
+            st.session_state.pop("ops_status", None)
+            st.rerun()
