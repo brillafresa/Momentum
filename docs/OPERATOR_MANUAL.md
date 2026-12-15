@@ -24,7 +24,7 @@ GitHub 저장소가 **공개**이므로, 계좌·포지션이 들어 있는 파�
 | 채널 | 포함 | 제외 |
 |------|------|------|
 | **git clone / pull** | 코드·테스트·매뉴얼·`requirements.txt` (유니버스 CSV는 코드와 함께 배포되지만 **운용 중 덮어쓸 수 있음**) | `state/**`, `audit/**`, `cache/**`, HTS CSV, `ops_handoff*.zip`, `venv/` |
-| **ops handoff zip** (USB·비공개 전송) | **gitignored 런타임:** `portfolio_state.json`, `sessions/`, `breadth_history.csv`, `latest_meta.json`, `daily_snapshots/`, `settings.json`(있으면), `symbol_names_cache.json`, `universe_last_updated.txt`(있으면). **배포되지만 운용이 덮어쓰는 파일:** `watchlist_*.csv`, `screened_universe.csv`, `korean_universe.csv` / `hongkong_universe.csv` / `korean_etf_univers.csv`(있으면) | `state/uploads/**`, `audit/**`, `cache/**` |
+| **ops handoff zip** (USB·비공개 전송) | **gitignored 런타임:** `portfolio_state.json`, `sessions/`, `ops_performance/`(성과 JSONL), `breadth_history.csv`, `latest_meta.json`, `daily_snapshots/`, `settings.json`(있으면), `symbol_names_cache.json`, `universe_last_updated.txt`(있으면). **배포되지만 운용이 덮어쓰는 파일:** `watchlist_*.csv`, `screened_universe.csv`, `korean_universe.csv` / `hongkong_universe.csv` / `korean_etf_univers.csv`(있으면) | `state/uploads/**`, `audit/**`, `cache/**` |
 
 매니페스트 SSOT: `adapters/ops_continuity.py` 의 `CONTINUITY_MANIFEST` (+ `CONTINUITY_GLOBS`).  
 새 기능이 로컬 운용 상태를 만들면 **여기에 경로를 등록**하고 `tests/unit/test_pack_ops_continuity.py` 계약을 갱신한다.
@@ -187,7 +187,16 @@ venv\Scripts\python.exe scripts\pack_ops_continuity.py unpack 경로\ops_handoff
 **실전 원장을 지우면 운영 연속성이 끊깁니다.** 리허설 PC에서만 하세요.
 
 - 삭제: `state/portfolio_state.json`, `state/sessions/` 안 파일, `audit/` 안 파일  
-- 보존: `state/breadth_history.csv`, `state/daily_snapshots/`, `state/latest_meta.json`, `state/settings.json`
+  (리허설 기록까지 지울 때만 `state/ops_performance/` 도 삭제)
+- 보존: `state/breadth_history.csv`, `state/daily_snapshots/`, `state/latest_meta.json`, `state/settings.json`,
+  실전 성과 원장 `state/ops_performance/` (Gemini 등 사후 분석용 · continuity ZIP에 포함)
+
+### 운용 성과 원장 (사후 분석용)
+
+지시서 **최종 확정**과 **이행 검증** 때 `state/ops_performance/YYYY-MM.jsonl`에
+자동으로 한 줄씩 쌓입니다 (현금·슬롯·게이트·지시 사유·FMS 요약·검증 결과).  
+앱 안 분석 UI는 없습니다. 나중에 ZIP(`ops_handoff_*.zip`) 또는 해당 JSONL을
+복사해 Gemini 등에 넘기면 됩니다. HTS 원본 CSV·`audit/`는 포함되지 않습니다.
 
 ---
 

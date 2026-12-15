@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.0.1
+# KRW Momentum Radar - v6.0.2
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -18,6 +18,11 @@ from strategy.audit_report import build_ops_dashboard
 from strategy.decision_engine import run_daily_decision
 from strategy.hts_parser import HtsPaths, load_name_symbol_map, parse_hts_bundle
 from strategy.models import ExecutionPlan, OrderUrgency, PortfolioState, Side, TrailingAutoDiff
+from strategy.ops_performance import (
+    append_ops_record,
+    build_commit_record,
+    build_verify_record,
+)
 from strategy.order_planner import build_execution_plan, round_tick
 from strategy.reservation_net import filter_intents_against_reservations
 from strategy.rules import ChampionRules
@@ -72,7 +77,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.0.1", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.0.2", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -107,7 +112,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.0.1")
+st.title("⚡ KRW Momentum Radar v6.0.2")
 
 
 def _today_kst() -> str:
@@ -955,6 +960,33 @@ with tab1:
                 "regime": regime,
             },
         )
+        append_ops_record(
+            STATE_DIR,
+            build_commit_record(
+                date=today,
+                run_id=run_id,
+                decision=decision,
+                plan=plan,
+                pre_state=recon if isinstance(recon, PortfolioState) else port,
+                post_state=decision.next_state,
+                equity_krw=float(parsed.equity_krw),
+                cash_krw=float(parsed.available_cash_krw),
+                gates=session.get("gates") or gates,
+                regime=regime,
+                batch_meta={
+                    **dict(meta or {}),
+                    "snapshot_date": ctx.get("day") or meta.get("snapshot_date"),
+                    "asof_kr": session.get("asof_kr")
+                    or meta.get("kr_asof_date")
+                    or meta.get("asof_kr"),
+                    "asof_us": session.get("asof_us")
+                    or meta.get("us_asof_date")
+                    or meta.get("asof_us"),
+                },
+                rejected_tickers=session.get("rejected_tickers") or [],
+                snapshot=ctx.get("snapshot"),
+            ),
+        )
         session["committed"] = True
         session["run_id"] = run_id
         session["execution_plan"] = plan.to_dict()
@@ -1052,6 +1084,26 @@ with tab1:
                 run_id = int(session.get("run_id") or next_run_id(AUDIT_DIR, today))
                 write_decision_trace(
                     AUDIT_DIR, today, run_id, plan=plan, verify=vr, extras={"event": "verify"}
+                )
+                append_ops_record(
+                    STATE_DIR,
+                    build_verify_record(
+                        date=today,
+                        run_id=run_id,
+                        verify=vr,
+                        plan=plan,
+                        gates=session.get("gates") or gates,
+                        batch_meta={
+                            **dict(meta or {}),
+                            "snapshot_date": ctx.get("day") or meta.get("snapshot_date"),
+                            "asof_kr": session.get("asof_kr")
+                            or meta.get("kr_asof_date")
+                            or meta.get("asof_kr"),
+                            "asof_us": session.get("asof_us")
+                            or meta.get("us_asof_date")
+                            or meta.get("asof_us"),
+                        },
+                    ),
                 )
                 _cat = {"sell": "매도", "buy": "매수", "auto": "감시"}
                 rows = [

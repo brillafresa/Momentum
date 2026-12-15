@@ -5,6 +5,21 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.0.2] - 2026-12-15
+
+### 추가
+
+- **운용 성과 원장** (`strategy/ops_performance.py`): 지시 확정·이행 검증 시
+  `state/ops_performance/YYYY-MM.jsonl`에 append-only lean 기록
+  (현금/슬롯, 게이트, 지시 사유·주문, FMS/Tradeable 패널, verify 결과, 배치 메타).
+  앱 내 분석 UI 없음 — 이후 Gemini 등 외부 분석용. `audit/`(PII)와 분리.
+- Continuity: `CONTINUITY_GLOBS`에 `state/ops_performance/*.jsonl` 등록.
+- 테스트: `test_ops_performance` · `test_pack_ops_continuity` 라운드트립 확장.
+
+### 문서
+
+- `HARNESS_RULES.md` Ops-state field guidance · `OPERATOR_MANUAL` · `DEPLOYMENT`.
+
 ## [6.0.1] - 2026-12-15
 
 ### 수정

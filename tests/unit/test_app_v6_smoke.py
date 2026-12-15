@@ -38,6 +38,9 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "0632 국내주식예약주문내역" in src
     assert "open_reservations" in src or "_build_plan" in src
     assert "filter_intents_against_reservations" in src
+    assert "append_ops_record" in src
+    assert "build_commit_record" in src
+    assert "build_verify_record" in src
     # refresh must not hide commit — rehydrate + labeled commit section
     assert "_rehydrate_preview_from_disk" in src
     assert "지시서 최종 확정" in src

@@ -4,7 +4,7 @@
 > 이 프로젝트의 모든 코드 수정·기능 추가·버그 수정은 본 문서의 원칙을 따른다.  
 > 문서와 코드가 상충하면 우선순위는 **1) 실제 동작 소스코드 → 2) `.cursorrules` → 3) 본 문서 및 `docs/*.md`**.
 
-최종 갱신: 2026-12-13 (KST) · 제품 버전 v6.0.0 (Phase 3-4)
+최종 갱신: 2026-12-15 (KST) · 제품 버전 v6.0.2
 
 ---
 
@@ -23,12 +23,13 @@
 | `strategy/decision_engine.py` | BTM Steps 1–5 순수 일일 의사결정 | `test_v2_decision_engine` |
 | `strategy/order_planner.py` / `verifier.py` | 실행 계획 · KRX tick · 8570/9380 diff · 2nd-upload verify | `test_order_planner_and_verifier` |
 | `strategy/audit_logger.py` | Layer-1 입력 아카이브 · Layer-2 JSONL | `test_audit_logger` |
+| `strategy/ops_performance.py` | 운용 성과 원장(append-only JSONL · continuity 포함) | `test_ops_performance` |
 | `strategy/audit_report.py` | Layer-4 이행률·슬리피지 bp·무결성 · 패리티 분류 | `test_audit_report` / `test_audit_live_vs_backtest` |
 | `scripts/audit_live_vs_backtest.py` | Layer-3 live vs BTM Champion 교차 감사 CLI | `test_audit_live_vs_backtest` (mock) |
 | `ui/charts.py` / `ui/session_store.py` | Plotly fig 빌더 · 일일 세션 JSON | `test_charts_smoke` / `test_session_store` / `test_app_v6_smoke` |
 | `app.py` | 4탭 실행 콕핏 (v6.0.1) · 배치/연속성은 「배치 · 연속성」 | `test_app_v6_smoke` / `test_checklist_labels_ko` |
 | `ui/hts_upload_gate.py` | 0621/0655 디스크 유무 · 복원 후 재업로드 vs 저장본 재실행 안내 | `test_hts_upload_gate` |
-| `adapters/ops_continuity.py` · `scripts/pack_ops_continuity.py` | 운용 연속성 pack/unpack (ledger·sessions·ops-mutated CSV; **uploads/audit/cache 제외**) · 「배치 · 연속성」 탭 스냅샷/복원 | `test_pack_ops_continuity` (manifest 계약 · pack→unpack 라운드트립) |
+| `adapters/ops_continuity.py` · `scripts/pack_ops_continuity.py` | 운용 연속성 pack/unpack (ledger·sessions·ops_performance·ops-mutated CSV; **uploads/audit/cache 제외**) · 「배치 · 연속성」 탭 스냅샷/복원 | `test_pack_ops_continuity` (manifest 계약 · pack→unpack 라운드트립) |
 | `run_daily_batch.py` | US+KR 배치 · 공백 백필(유효봉만) · LinAlg 격리 · state 스냅샷/레짐 | `test_daily_batch_offline` / `test_score_panel_resilient` |
 | `tests/contract/test_no_network_in_strategy.py` | `strategy/` 네트워크/UI import 금지 | (pytest 포함) |
 | `docs/OPERATOR_MANUAL.md` | 기계적 일일 운용 절차서(한글) | (문서 SSOT · 운영) |
@@ -40,6 +41,16 @@
 만들면 `adapters/ops_continuity.py` 의 `CONTINUITY_MANIFEST` / `CONTINUITY_GLOBS` 에 상대 경로를
 등록하고 `tests/unit/test_pack_ops_continuity.py` 에 포함·라운드트립 단언을 추가한다.
 `state/uploads`·`audit`·`cache` 는 절대 포함하지 않는다 (공개 GitHub 안전).
+
+**Ops-state field guidance (continuity vs audit):**
+- **연속성(ZIP 포함) 대상:** 나중에 PC 이전·외부 분석(Gemini 등)에 다시 필요하지만 HTS 원본이
+  아닌 요약·원장. 예: `state/portfolio_state.json`, `state/sessions/*.json`,
+  `state/ops_performance/*.jsonl`(지시 확정·이행 검증의 lean 성과 기록), breadth/meta/snapshots,
+  ops가 덮어쓰는 유니버스/관심종목 CSV.
+- **audit 전용(ZIP 제외):** 계좌 덤프·CSV SHA 아카이브·풀 트레이스 (`audit/inputs`, `audit/traces`).
+  새 필드가 “나중에 전략 점검에 필요”하면 `audit/`에만 두지 말고 `state/` lean 원장으로도 남긴다.
+- 스키마를 늘릴 때: append-only JSONL 선호 · PII/원본 CSV 금지 ·
+  `CONTINUITY_GLOBS`/`MANIFEST` + `test_pack_ops_continuity` 동시 갱신.
 
 ### UI / 시장 데이터 캐시 (v5.0.3 / v5.0.14–5.0.15 / v5.1.1–5.1.2)
 

@@ -26,6 +26,11 @@ def _seed_ops_tree(root: Path) -> None:
     (state / "latest_meta.json").write_text("{}", encoding="utf-8")
     (state / "settings.json").write_text('{"theme":"dark"}', encoding="utf-8")
     (state / "sessions" / "2026-12-15.json").write_text('{"date":"2026-12-15"}', encoding="utf-8")
+    (state / "ops_performance").mkdir(parents=True)
+    (state / "ops_performance" / "2026-12.jsonl").write_text(
+        '{"event":"commit","date":"2026-12-15"}\n',
+        encoding="utf-8",
+    )
     (state / "daily_snapshots" / "d.parquet").write_bytes(b"pq")
     (state / "uploads" / "0621.csv").write_text("secret", encoding="utf-8")
     (root / "symbol_names_cache.json").write_text('{"ACM":"AECOM"}', encoding="utf-8")
@@ -37,6 +42,8 @@ def _seed_ops_tree(root: Path) -> None:
 
 def test_manifest_registers_ops_mutated_deploy_files():
     """New ops-state features must land in CONTINUITY_MANIFEST (harness contract)."""
+    from adapters.ops_continuity import CONTINUITY_GLOBS
+
     for required in (
         "state/portfolio_state.json",
         "watchlist_free.csv",
@@ -44,6 +51,7 @@ def test_manifest_registers_ops_mutated_deploy_files():
         "symbol_names_cache.json",
     ):
         assert required in CONTINUITY_MANIFEST
+    assert "state/ops_performance/*.jsonl" in CONTINUITY_GLOBS
 
 
 def test_iter_include_skips_uploads_and_includes_deploy_mutables(tmp_path):
@@ -52,6 +60,7 @@ def test_iter_include_skips_uploads_and_includes_deploy_mutables(tmp_path):
     rels = set(list_include_relative(root))
     assert "state/portfolio_state.json" in rels
     assert "state/sessions/2026-12-15.json" in rels
+    assert "state/ops_performance/2026-12.jsonl" in rels
     assert "state/settings.json" in rels
     assert "watchlist_free.csv" in rels
     assert "screened_universe.csv" in rels
@@ -71,10 +80,12 @@ def test_pack_and_unpack_roundtrip_restores_key_state(tmp_path):
     with zipfile.ZipFile(zpath) as zf:
         names = set(zf.namelist())
     assert "state/portfolio_state.json" in names
+    assert "state/ops_performance/2026-12.jsonl" in names
     assert "watchlist_free.csv" in names
     assert "screened_universe.csv" in names
     assert "symbol_names_cache.json" in names
     assert all("uploads" not in n for n in names)
+    assert all("audit" not in n for n in names)
 
     root2 = tmp_path / "ops"
     root2.mkdir()
@@ -89,6 +100,9 @@ def test_pack_and_unpack_roundtrip_restores_key_state(tmp_path):
     assert (root2 / "watchlist_free.csv").read_text(encoding="utf-8") == "Symbol\nAAPL\n"
     assert (root2 / "screened_universe.csv").read_text(encoding="utf-8") == "Symbol\nMSFT\n"
     assert (root2 / "state" / "sessions" / "2026-12-15.json").is_file()
+    assert (root2 / "state" / "ops_performance" / "2026-12.jsonl").read_text(
+        encoding="utf-8"
+    ).startswith('{"event":"commit"')
     assert not (root2 / "state" / "uploads").exists() or not any(
         (root2 / "state" / "uploads").iterdir()
     )
