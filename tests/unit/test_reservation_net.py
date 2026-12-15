@@ -35,6 +35,52 @@ def test_cancelled_reservation_not_open():
     assert is_open_reservation(_res("VOO", status="접수완료", qty=1)) is True
 
 
+def test_past_execution_date_not_open_vs_asof():
+    row = ReservationOrder(
+        ticker="A",
+        name="A",
+        market="KR",
+        side="SELL",
+        qty=2.0,
+        filled_qty=0.0,
+        status="접수완료",
+        reservation_id="1",
+        target_date="2026-12-10",
+        is_error=False,
+    )
+    assert is_open_reservation(row, asof="2026-12-15") is False
+    assert is_open_reservation(row, asof="2026-12-10") is True
+    assert is_open_reservation(row, asof="2026-12-09") is True
+
+
+def test_filter_ignores_past_and_cancelled():
+    intents = [
+        OrderIntent("A", "SELL", 2, "SCHEDULED", "SCHEDULED_LIQ"),
+        OrderIntent("B", "BUY", 1, "SCHEDULED", "NEW_ENTRY"),
+    ]
+    kept, suppressed = filter_intents_against_reservations(
+        intents,
+        [
+            _res("A", "SELL", status="취소"),
+            ReservationOrder(
+                ticker="B",
+                name="B",
+                market="US",
+                side="BUY",
+                qty=1,
+                filled_qty=0,
+                status="접수완료",
+                reservation_id="9",
+                target_date="2026-12-01",
+                is_error=False,
+            ),
+        ],
+        asof="2026-12-15",
+    )
+    assert suppressed == []
+    assert [i.ticker for i in kept] == ["A", "B"]
+
+
 def test_filter_suppresses_matching_side_only():
     intents = [
         OrderIntent("003490.KS", "SELL", 0, "SCHEDULED", "SCHEDULED_LIQ", target_value_krw=200000),

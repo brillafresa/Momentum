@@ -206,5 +206,42 @@ def test_parse_kairos_9453_uses_종목번호_and_접수완료(tmp_path, name_map
     assert by_id["3935"].side == "SELL"
     assert by_id["3935"].qty == 1.0
     assert by_id["3935"].status == "접수완료"
+    assert by_id["3935"].target_date == "2026-12-14"
     assert by_id["143"].ticker == "ACM"
     assert by_id["143"].status == "취소"
+
+
+def test_parse_reservations_prefers_예약실행일_over_접수일자(tmp_path, name_map):
+    """0632/9453 must not treat 접수/등록일을 실행일로 오인."""
+    from strategy.hts_parser import parse_reservations
+
+    path = tmp_path / "0632_dates.csv"
+    path.write_text(
+        "예약번호,종목명,종목코드,매매구분,예약수량,총체결수량,처리구분,"
+        "예약실행일,예약등록일,접수일자\n"
+        "K9,BGF리테일,A282330,매도,3,0,접수,2026-12-20,2026-12-01,2026-12-01\n",
+        encoding="utf-8-sig",
+    )
+    rows = parse_reservations(path, market="KR", name_map=name_map)
+    assert len(rows) == 1
+    assert rows[0].target_date == "2026-12-20"
+
+
+def test_parse_reservations_drops_오류_keeps_취소_row(tmp_path, name_map):
+    from strategy.hts_parser import parse_reservations
+    from strategy.reservation_net import is_open_reservation
+
+    path = tmp_path / "0632_status.csv"
+    path.write_text(
+        "예약번호,종목명,종목코드,매매구분,주문수량,체결수량,처리구분,예약일자\n"
+        "E1,BGF리테일,A282330,매도,1,0,오류,2026-12-15\n"
+        "C1,CJ,A001040,매수,2,0,취소,2026-12-15\n"
+        "O1,BNK금융지주,A138930,매도,3,0,접수완료,2026-12-15\n",
+        encoding="utf-8-sig",
+    )
+    rows = parse_reservations(path, market="KR", name_map=name_map)
+    by_id = {r.reservation_id: r for r in rows}
+    assert "E1" not in by_id
+    assert by_id["C1"].status == "취소"
+    assert is_open_reservation(by_id["C1"], asof="2026-12-15") is False
+    assert is_open_reservation(by_id["O1"], asof="2026-12-15") is True

@@ -37,6 +37,8 @@ def _check_sell(
     pre_qty: float,
     post_qty: Optional[float],
     reservations: Dict[str, List],
+    *,
+    asof: Optional[str] = None,
 ) -> VerifyItem:
     ticker = intent.ticker
     if post_qty is None:
@@ -59,9 +61,9 @@ def _check_sell(
             VerifyStatus.QTY_MISMATCH.value,
             f"expected {intent.qty} got {dropped}",
         )
-    # no fill — check live reservation (접수완료/정상 등; 취소 제외)
+    # no fill — check live reservation (접수완료/정상 등; 취소·과거 실행일 제외)
     res = reservations.get(ticker) or []
-    sell_res = [r for r in res if r.side == "SELL" and is_open_reservation(r)]
+    sell_res = [r for r in res if r.side == "SELL" and is_open_reservation(r, asof=asof)]
     if sell_res:
         return VerifyItem(ticker, "sell", VerifyStatus.RESERVED_OK.value, "reservation present")
     return VerifyItem(ticker, "sell", VerifyStatus.MISSING.value, "no fill / no reservation")
@@ -72,6 +74,8 @@ def _check_buy(
     pre_qty: float,
     post_qty: Optional[float],
     reservations: Dict[str, List],
+    *,
+    asof: Optional[str] = None,
 ) -> VerifyItem:
     ticker = intent.ticker
     post = 0.0 if post_qty is None else post_qty
@@ -86,7 +90,7 @@ def _check_buy(
             f"expected {intent.qty} got {gained}",
         )
     res = reservations.get(ticker) or []
-    buy_res = [r for r in res if r.side == "BUY" and is_open_reservation(r)]
+    buy_res = [r for r in res if r.side == "BUY" and is_open_reservation(r, asof=asof)]
     if buy_res:
         return VerifyItem(ticker, "buy", VerifyStatus.RESERVED_OK.value, "reservation present")
     return VerifyItem(ticker, "buy", VerifyStatus.MISSING.value, "no fill / no reservation")
@@ -97,6 +101,7 @@ def verify_execution(
     *,
     pre_parse: HtsParseResult,
     post_parse: Optional[HtsParseResult] = None,
+    asof: Optional[str] = None,
 ) -> VerifyResult:
     """Compare plan vs optional 2nd-pass parse (0621 required in post for fills)."""
     result = VerifyResult()
@@ -117,6 +122,7 @@ def verify_execution(
                 pre_qty.get(intent.ticker, 0.0),
                 post_shares(intent.ticker),
                 reservations,
+                asof=asof,
             )
         )
 
@@ -127,6 +133,7 @@ def verify_execution(
                 pre_qty.get(intent.ticker, 0.0),
                 post_shares(intent.ticker),
                 reservations,
+                asof=asof,
             )
         )
 

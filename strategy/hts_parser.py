@@ -423,7 +423,11 @@ def parse_reservations(
         qty = normalize_number(_col(row, "예약수량", "주문수량", "수량")) or 0.0
         filled = normalize_number(_col(row, "총체결수량", "체결수량", "체결")) or 0.0
         rid = _col(row, "예약번호", "주문번호", "번호")
-        date_raw = _col(row, "예약일자", "예약등록일", "접수일자", "일자", "날짜")
+        # Prefer execution / order date over registration or receipt timestamps.
+        # Using 접수일자/예약등록일 first made past registrations look like future targets.
+        date_raw = _col(row, "예약실행일", "예약일자", "주문일자")
+        if not date_raw:
+            date_raw = _col(row, "예약등록일", "접수일자", "일자", "날짜")
         if excel_date:
             target_date = excel_serial_to_date(date_raw)
         else:

@@ -395,3 +395,75 @@ def test_hk_excluded_from_entry():
         state, 100_000_000, 50_000_000, snap, {"US": "NORMAL", "KR": "NORMAL"}, [], asof="d"
     )
     assert not any(i.ticker == "0700.HK" for i in res.intents if i.side == "BUY")
+
+
+def test_buy_gate_resumes_after_prolonged_brake_zero():
+    """BRAKE_ZERO blocks buys; lifting to NORMAL must emit buys again (no sticky off)."""
+    state = PortfolioState(
+        positions={
+            "AAA": _pos(
+                "AAA",
+                shares=10,
+                avg_price=100.0,
+                cost_basis_krw=1000.0,
+                highest_3d_median=100.0,
+            )
+        }
+    )
+    snap = _snap(
+        {
+            "AAA": {
+                "FMS": 9.0,
+                "Tradeable": True,
+                "Close": 100.0,
+                "Low": 99.0,
+                "MED3": 100.0,
+                "Close_KRW": 100.0,
+                "EMA20": 98.0,
+                "EMA50": 97.0,
+                "R_1M": 0.1,
+            },
+            "NEW": {
+                "FMS": 8.5,
+                "Tradeable": True,
+                "Close": 50.0,
+                "Low": 49.0,
+                "MED3": 50.0,
+                "Close_KRW": 50.0,
+                "EMA20": 48.0,
+                "EMA50": 47.0,
+                "R_1M": 0.2,
+            },
+        }
+    )
+    braked = run_daily_decision(
+        state,
+        100_000_000,
+        50_000_000,
+        snap,
+        {"US": "BRAKE_ZERO", "KR": "BRAKE_ZERO"},
+        [],
+        asof="2026-12-01",
+    )
+    assert [i for i in braked.intents if i.side == "BUY"] == []
+    assert braked.reason_by_ticker.get("AAA") == ReasonCode.BLOCK_REGIME.value
+    assert braked.reason_by_ticker.get("NEW") == ReasonCode.BLOCK_REGIME.value
+
+    # Same portfolio object after prolonged brake — gate lift must restore buy path
+    resumed = run_daily_decision(
+        braked.next_state,
+        100_000_000,
+        50_000_000,
+        snap,
+        {"US": "NORMAL", "KR": "NORMAL"},
+        [],
+        asof="2026-12-15",
+    )
+    buy_tickers = {i.ticker for i in resumed.intents if i.side == "BUY"}
+    assert "AAA" in buy_tickers
+    assert resumed.reason_by_ticker["AAA"] in {
+        ReasonCode.BUY_TIER1.value,
+        ReasonCode.BUY_TIER2.value,
+    }
+    assert "NEW" in buy_tickers
+    assert resumed.reason_by_ticker["NEW"] == ReasonCode.NEW_ENTRY.value
