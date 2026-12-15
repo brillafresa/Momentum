@@ -1,13 +1,18 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-15** (KST) · 제품 버전 **v6.0.1**
+> 최종 갱신: **2026-12-15** (KST) · 제품 버전 **v6.0.2**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-15 — v6.0.2 운용 성과 원장
+
+- [x] `strategy/ops_performance.py` append-only JSONL (commit/verify)
+- [x] Continuity `state/ops_performance/*.jsonl` + 테스트/문서/HARNESS guidance
 
 ### 2026-12-15 — v6.0.1 복원 UX · 배치/연속성 탭
 

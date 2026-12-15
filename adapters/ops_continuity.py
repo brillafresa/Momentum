@@ -6,6 +6,7 @@ INCLUDE
   A) Gitignored runtime ledger (required for ops continuity)
      - state/portfolio_state.json          (positions / trailing locks)
      - state/sessions/*.json               (day checklist / plan / verify)
+     - state/ops_performance/*.jsonl       (append-only ops performance ledger)
      - state/breadth_history.csv           (regime breadth series)
      - state/latest_meta.json              (last successful batch stamp)
      - state/daily_snapshots/*             (FMS parquet + regime JSON)
@@ -25,7 +26,9 @@ EXCLUDE (never pack or unpack)
   - venv/, .env, secrets, ops_handoff*.zip itself as source
 
 When adding a feature that creates durable local state, append the relative
-path to CONTINUITY_MANIFEST (and a unit assertion in test_pack_ops_continuity).
+path to CONTINUITY_MANIFEST or CONTINUITY_GLOBS (and a unit assertion in
+test_pack_ops_continuity). Ops performance / session-like append-only series
+belong under state/ (continuity) — not audit/ (handoff-excluded).
 """
 
 from __future__ import annotations
@@ -61,6 +64,7 @@ CONTINUITY_MANIFEST: Tuple[str, ...] = (
 CONTINUITY_GLOBS: Tuple[str, ...] = (
     "state/sessions/*.json",
     "state/daily_snapshots/*",
+    "state/ops_performance/*.jsonl",
 )
 
 CRITICAL_RELATIVE = "state/portfolio_state.json"

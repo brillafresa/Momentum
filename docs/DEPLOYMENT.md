@@ -36,9 +36,12 @@ GitHub `brillafresa/Momentum` 은 **공개 저장소**입니다.
    → `...\pack_ops_continuity.py unpack <zip경로>` (또는 콕핏에서 ZIP 업로드 + 덮어쓰기 확인)
 3. 배치 실행 → 아침 HTS 1차 업로드
 
-매니페스트 SSOT: `adapters/ops_continuity.py` (`CONTINUITY_MANIFEST`).  
-gitignored 런타임 + **운용이 덮어쓰는 배포 CSV**(watchlist / screened / KR·HK 유니버스)를 포함한다.  
+매니페스트 SSOT: `adapters/ops_continuity.py` (`CONTINUITY_MANIFEST` + `CONTINUITY_GLOBS`).  
+gitignored 런타임(`portfolio_state`·`sessions`·`ops_performance` JSONL·snapshots 등) +
+**운용이 덮어쓰는 배포 CSV**(watchlist / screened / KR·HK 유니버스)를 포함한다.  
 `state/uploads`·`audit`·`cache`는 절대 포함하지 않는다.
+새 운용 상태 필드는 manifest/globs에 등록하고 `test_pack_ops_continuity`를 갱신한다
+(가이던스: `HARNESS_RULES.md` Ops-state field guidance).
 
 상세 절차: [`OPERATOR_MANUAL.md`](OPERATOR_MANUAL.md) §0「코드 vs 운용 원장」.
 
