@@ -23,9 +23,13 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "이력 · 감사 · 설정" in src
     assert "배치 · 연속성" in src
     assert "v6.0" in src
-    assert "v6.0.6" in src
+    assert "v6.0.7" in src
     assert "label_visibility=\"collapsed\"" in src or "label_visibility='collapsed'" in src
     assert "vertical_alignment=\"bottom\"" in src or "vertical_alignment='bottom'" in src
+    # Detail nav must mutate selectbox key via on_click (before widgets), not after.
+    assert "on_click=_on_detail_nav" in src
+    assert "detail_nav_symbol" in src
+    assert "st.session_state[DETAIL_SELECT_KEY] = ordered_held[" not in src
     assert "block-container" in src
     assert "padding-top: 1.0rem" in src
     assert "format_gates_us_kr" in src

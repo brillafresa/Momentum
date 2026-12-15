@@ -5,6 +5,20 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.0.7] - 2026-12-15
+
+### 수정
+
+- **세부 종목 내비 Streamlit 오류**: v6.0.6에서 셀렉트를 버튼 앞으로 옮긴 뒤 ▲/▼/⏬가
+  위젯 생성 후 `st.session_state.detail_selectbox`를 수정해
+  `StreamlitAPIException`이 나던 회귀를 수정. 내비는 `on_click` 콜백으로
+  위젯 인스턴스화 **이전**에 상태를 갱신 (`detail_nav_symbol` + `_on_detail_nav`).
+
+### 테스트
+
+- `test_detail_view_atom`: `detail_nav_symbol` prev/next/end · 빈 옵션 · 알 수 없는 action.
+- `test_app_v6_smoke`: `on_click=_on_detail_nav` · 버튼 본문에서 `DETAIL_SELECT_KEY` 직접 대입 금지 · v6.0.7.
+
 ## [6.0.6] - 2026-12-15
 
 ### 수정

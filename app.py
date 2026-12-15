@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.0.6
+# KRW Momentum Radar - v6.0.7
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from adapters.ui_data_bundle import (
     DETAIL_INDEX_KEY,
     DETAIL_SELECT_KEY,
     build_detail_view_atom,
+    detail_nav_symbol,
     fingerprint_price_panel,
     reconcile_detail_selection,
     symbols_for_detail_chart_scale,
@@ -93,7 +94,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.0.6", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.0.7", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -128,7 +129,13 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.0.6")
+st.title("⚡ KRW Momentum Radar v6.0.7")
+
+
+def _on_detail_nav(sym: str, idx: int) -> None:
+    """Set detail selectbox state in an ``on_click`` callback (before widgets)."""
+    st.session_state[DETAIL_SELECT_KEY] = sym
+    st.session_state[DETAIL_INDEX_KEY] = idx
 
 
 def _today_kst() -> str:
@@ -1276,42 +1283,41 @@ with tab2:
             )
             if pick in ordered_held:
                 st.session_state[DETAIL_INDEX_KEY] = ordered_held.index(pick)
+        # Nav must use on_click: mutating DETAIL_SELECT_KEY after selectbox
+        # is instantiated raises StreamlitAPIException (v6.0.6 layout order).
+        prev_sym, prev_idx = detail_nav_symbol(ordered_held, detail_idx, "prev")
+        next_sym, next_idx = detail_nav_symbol(ordered_held, detail_idx, "next")
+        end_sym, end_idx = detail_nav_symbol(ordered_held, detail_idx, "end")
         with nav2:
-            if st.button(
+            st.button(
                 "▲",
                 disabled=detail_idx <= 0,
                 key="tab2_detail_prev",
                 help="이전 종목 (FMS 상위)",
                 use_container_width=True,
-            ):
-                if detail_idx > 0:
-                    st.session_state[DETAIL_SELECT_KEY] = ordered_held[detail_idx - 1]
-                    st.session_state[DETAIL_INDEX_KEY] = detail_idx - 1
-                    st.rerun()
+                on_click=_on_detail_nav,
+                args=(prev_sym, prev_idx),
+            )
         with nav3:
-            if st.button(
+            st.button(
                 "▼",
                 disabled=detail_idx >= len(ordered_held) - 1,
                 key="tab2_detail_next",
                 help="다음 종목 (FMS 하위)",
                 use_container_width=True,
-            ):
-                if detail_idx < len(ordered_held) - 1:
-                    st.session_state[DETAIL_SELECT_KEY] = ordered_held[detail_idx + 1]
-                    st.session_state[DETAIL_INDEX_KEY] = detail_idx + 1
-                    st.rerun()
+                on_click=_on_detail_nav,
+                args=(next_sym, next_idx),
+            )
         with nav4:
-            if st.button(
+            st.button(
                 "⏬",
                 disabled=detail_idx >= len(ordered_held) - 1,
                 key="tab2_detail_end",
                 help="맨 끝으로 이동",
                 use_container_width=True,
-            ):
-                if detail_idx < len(ordered_held) - 1:
-                    st.session_state[DETAIL_SELECT_KEY] = ordered_held[-1]
-                    st.session_state[DETAIL_INDEX_KEY] = len(ordered_held) - 1
-                    st.rerun()
+                on_click=_on_detail_nav,
+                args=(end_sym, end_idx),
+            )
 
         pos = port.positions[pick]
         snap_row = (

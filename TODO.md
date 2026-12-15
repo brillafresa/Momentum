@@ -1,13 +1,19 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-15** (KST) · 제품 버전 **v6.0.6**
+> 최종 갱신: **2026-12-15** (KST) · 제품 버전 **v6.0.7**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-15 — v6.0.7 세부 종목 내비 Streamlit 상태 오류
+
+- [x] ▲/▼/⏬ `on_click`으로 `detail_selectbox` 위젯 키 후수정 제거
+- [x] `detail_nav_symbol` + `test_detail_view_atom` / `test_app_v6_smoke`
+- [x] 승인 전 미머지 PR (wrap-up과 destructive conflict 회피 · main 기준 신규)
 
 ### 2026-12-15 — v6.0.6 세부 종목 컨트롤 정렬
 

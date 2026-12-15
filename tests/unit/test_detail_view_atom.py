@@ -18,6 +18,7 @@ import pandas as pd
 from adapters.ui_data_bundle import (
     DetailViewAtom,
     build_detail_view_atom,
+    detail_nav_symbol,
     reconcile_detail_selection,
 )
 
@@ -132,3 +133,21 @@ def test_reconcile_empty_options():
     sym, idx = reconcile_detail_selection([], "B", "DEFAULT")
     assert sym == "DEFAULT"
     assert idx == 0
+
+
+def test_detail_nav_prev_next_end():
+    opts = ["A", "B", "C"]
+    assert detail_nav_symbol(opts, 1, "prev") == ("A", 0)
+    assert detail_nav_symbol(opts, 1, "next") == ("C", 2)
+    assert detail_nav_symbol(opts, 0, "end") == ("C", 2)
+    assert detail_nav_symbol(opts, 0, "prev") == ("A", 0)
+    assert detail_nav_symbol(opts, 2, "next") == ("C", 2)
+    assert detail_nav_symbol([], 0, "next") == ("", 0)
+
+
+def test_detail_nav_unknown_action_raises():
+    try:
+        detail_nav_symbol(["A"], 0, "jump")
+        assert False, "expected ValueError"
+    except ValueError as exc:
+        assert "unknown detail nav action" in str(exc)

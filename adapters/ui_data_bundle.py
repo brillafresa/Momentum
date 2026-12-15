@@ -242,6 +242,34 @@ def reconcile_detail_selection(
     return sym, options.index(sym)
 
 
+def detail_nav_symbol(
+    ordered_options: Sequence[str],
+    current_idx: int,
+    action: str,
+) -> Tuple[str, int]:
+    """Return ``(symbol, index)`` for detail prev/next/end navigation.
+
+    Pure helper for Streamlit ``on_click`` args (must not mutate widget keys
+    after ``st.selectbox(..., key=DETAIL_SELECT_KEY)`` is instantiated).
+    Unknown ``action`` raises ``ValueError``. Empty options → ``("", 0)``.
+    """
+    options = [str(s) for s in ordered_options]
+    if not options:
+        return "", 0
+
+    n = len(options)
+    idx = max(0, min(int(current_idx), n - 1))
+    if action == "prev":
+        idx = max(0, idx - 1)
+    elif action == "next":
+        idx = min(n - 1, idx + 1)
+    elif action == "end":
+        idx = n - 1
+    else:
+        raise ValueError(f"unknown detail nav action: {action!r}")
+    return options[idx], idx
+
+
 SESSION_BUNDLE_KEY = "ui_watchlist_bundle"
 SESSION_BUNDLE_FP_KEY = "ui_watchlist_bundle_fp"
 DETAIL_ATOM_CACHE_KEY = "ui_detail_atom_cache"

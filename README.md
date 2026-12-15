@@ -1,6 +1,6 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v6.0.6**은 BackTestMomentum v2.0.0 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
+⚡ **KRW Momentum Radar v6.0.7**은 BackTestMomentum v2.0.0 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
 
 ## 🌟 주요 기능
 
@@ -34,7 +34,7 @@
 
 ### 📁 관심종목 관리
 
-- **계좌 모드별 관리**: 자유투자계좌와 퇴직연금IRP 모드별로 독립적인 관심종목 관리
+- **관심종목 관리**: FREE 단일 `watchlist_free.csv` (v6에서 IRP 모드 제거)
 - **파일 업로드/다운로드**: CSV 파일로 관심종목 백업 및 복원
 - **수동 관리**: 개별 종목 추가/삭제 (즉시 파일 저장)
 - 동적 관심종목 관리 (다운로드/업로드)
@@ -147,10 +147,9 @@ streamlit run app.py --server.port 8501
 - 앱/배치 모두 동일한 단일 FMS/필터 로직(`core/fms.py` · `core/fms_features.py`)을 사용합니다.
 - yfinance 레이트리밋 발생 시 지수 백오프로 최대 10회 재시도하며, 상장폐지/데이터 없음은 건너뜁니다.
 - **다국가 스캔**: USA(Finviz 스크리닝) + Korea(KOSPI 200 + KOSDAQ 150 + 국내 1배 ETF) 통합 스캔 지원
-- **계좌 모드별 스캔**: 자유투자계좌(FREE)와 퇴직연금IRP(IRP) 모드별로 다른 유니버스 스캔
-  - FREE 모드: 미국(Finviz) + 한국(KOSPI200/KOSDAQ150/국내상장 ETF 전 종목)
-  - IRP 모드: 국내상장 ETF 전 종목 (korean_etf_univers.csv)
-  - 작업 스케줄러에서 파라미터 없이 실행 시 두 모드 모두 자동 실행
+- **유니버스 스캔 (v6)**: FREE 단일 — 미국(Finviz) + 한국(KOSPI200/KOSDAQ150/국내 1배 ETF).
+  IRP 모드·`korean_etf_univers.csv`는 v6에서 제거. 일일 배치는 `run_daily_batch.py` /
+  `run_batch_manual.bat` (HK는 디스크 CSV 보존·런타임 제외).
 
 ## 📊 지표 설명
 
@@ -201,11 +200,9 @@ python fms_recalib_refit.py
 - one-standard-error 규칙으로 단순 모델 우선
 - nested holdout, symbol bootstrap, LOO, 모든 review label 변형 검증
 
-개발 잔차는 다음 명령으로 고정 snapshot 차트를 확인합니다.
-
-```bash
-python -m calibration.fms_recalib_plot_residuals
-```
+개발 잔차 차트용 `calibration/` 패키지는 v6(Phase 3-1)에서 폐기되었습니다.
+production FMS는 `core/fms*`만 사용합니다. 역사적 절차는
+[`docs/FMS_RECALIBRATION_WORKFLOW.md`](docs/FMS_RECALIBRATION_WORKFLOW.md)를 참고하세요.
 
 ### 4. 후보와 production의 분리
 
@@ -228,7 +225,11 @@ python -m calibration.fms_recalib_plot_residuals
 
 ## 📝 버전 히스토리
 
-### v6.0.6 (현재)
+### v6.0.7 (현재)
+
+- **세부 종목 내비**: ▲/▼/⏬를 `on_click`으로 전환 — selectbox 키를 위젯 생성 후에 바꾸던 Streamlit 오류 수정
+
+### v6.0.6
 
 - **세부 종목 UI**: 제목 분리 · 셀렉트와 ▲/▼/⏬를 한 줄로 정렬
 
