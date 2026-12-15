@@ -22,6 +22,8 @@ from strategy.ops_performance import (
     append_ops_record,
     build_commit_record,
     build_verify_record,
+    list_ledger_months,
+    pack_ops_performance_range,
 )
 from strategy.order_planner import build_execution_plan, round_tick
 from strategy.reservation_net import filter_intents_against_reservations
@@ -1302,3 +1304,63 @@ with tab4:
         if sc2.button("상태 지우기", key="ops_status_clear"):
             st.session_state.pop("ops_status", None)
             st.rerun()
+
+    st.subheader("운용 성과 분석 다운로드")
+    st.caption(
+        "기간을 고르면 `state/ops_performance` JSONL을 ZIP으로 받습니다 "
+        "(Gemini 등 외부 분석용). 데이터 없는 달은 조용히 건너뜁니다."
+    )
+    _months = list_ledger_months(STATE_DIR)
+    _default_end = datetime.strptime(today, "%Y-%m-%d").date()
+    if _months:
+        _default_start = datetime.strptime(f"{_months[0]}-01", "%Y-%m-%d").date()
+    else:
+        _default_start = _default_end.replace(day=1)
+    a1, a2, a3 = st.columns([1.4, 1.4, 1.6])
+    with a1:
+        analysis_from = st.date_input(
+            "시작일",
+            value=_default_start,
+            key="tab4_analysis_from",
+        )
+    with a2:
+        analysis_to = st.date_input(
+            "종료일",
+            value=_default_end,
+            key="tab4_analysis_to",
+        )
+    with a3:
+        if st.button("분석 ZIP 준비", key="tab4_analysis_pack"):
+            exported = pack_ops_performance_range(
+                STATE_DIR,
+                str(analysis_from),
+                str(analysis_to),
+            )
+            if exported.blob:
+                zname = f"ops_performance_{exported.date_from}_{exported.date_to}.zip"
+                st.session_state["ops_analysis_blob"] = exported.blob
+                st.session_state["ops_analysis_name"] = zname
+                st.session_state["ops_analysis_status"] = (
+                    f"준비됨 · {len(exported.files)}개 파일 · "
+                    f"{exported.n_records}건 · {exported.size_bytes:,} bytes"
+                )
+            else:
+                st.session_state.pop("ops_analysis_blob", None)
+                st.session_state.pop("ops_analysis_name", None)
+                st.session_state["ops_analysis_status"] = (
+                    "해당 기간에 기록된 성과 원장이 없습니다"
+                )
+        if st.session_state.get("ops_analysis_blob"):
+            st.download_button(
+                "분석 ZIP 다운로드",
+                data=st.session_state["ops_analysis_blob"],
+                file_name=st.session_state.get(
+                    "ops_analysis_name",
+                    f"ops_performance_{today}.zip",
+                ),
+                mime="application/zip",
+                key="ops_analysis_dl",
+            )
+    analysis_status = st.session_state.get("ops_analysis_status")
+    if analysis_status:
+        st.caption(analysis_status)

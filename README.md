@@ -229,7 +229,7 @@ python -m calibration.fms_recalib_plot_residuals
 ## 📝 버전 히스토리
 
 ### v6.0.2 (현재)
-- **운용 성과 원장**: 지시 확정·이행 검증 시 `state/ops_performance/YYYY-MM.jsonl` append-only 기록 (continuity ZIP 포함, 앱 내 분석 UI 없음)
+- **운용 성과 원장**: 지시 확정·이행 검증 시 `state/ops_performance/YYYY-MM.jsonl` append-only 기록 (continuity ZIP 포함) · 「배치 · 연속성」에서 기간별 분석 ZIP 다운로드
 
 ### v6.0.1
 - **복원 UX**: 연속성 ZIP에 HTS uploads 미포함(의도) → 0621·0655 재업로드 vs 저장본 재실행 안내 분기

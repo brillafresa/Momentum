@@ -10,12 +10,14 @@ and full snapshot parquets are intentionally omitted.
 
 from __future__ import annotations
 
+import io
 import json
 import math
-from dataclasses import asdict, is_dataclass
+import zipfile
+from dataclasses import asdict, dataclass, is_dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Union
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
 
 from strategy.models import (
     DecisionResult,
@@ -28,6 +30,18 @@ PathLike = Union[str, Path]
 
 SCHEMA_VERSION = 1
 LEDGER_SUBDIR = "ops_performance"
+
+
+@dataclass(frozen=True)
+class AnalysisExportResult:
+    """ZIP bytes for a date-range export (empty when nothing matched)."""
+
+    blob: Optional[bytes]
+    files: Tuple[str, ...]
+    n_records: int
+    size_bytes: int
+    date_from: str
+    date_to: str
 
 # Snapshot columns worth keeping for post-hoc strategy review (when present).
 _FEATURE_COLS = (
@@ -474,3 +488,142 @@ def iter_ledger_records(
                 continue
             rows.append(json.loads(line))
     return rows
+
+
+def _normalize_day(value: Any) -> Optional[str]:
+    """Accept ``YYYY-MM-DD`` or date-like; return canonical day string or None."""
+    if value is None:
+        return None
+    if hasattr(value, "isoformat") and not isinstance(value, str):
+        try:
+            return value.isoformat()[:10]  # type: ignore[no-any-return]
+        except Exception:
+            return None
+    text = str(value).strip()
+    if len(text) >= 10 and text[4] == "-" and text[7] == "-":
+        return text[:10]
+    return None
+
+
+def _months_spanning(date_from: str, date_to: str) -> List[str]:
+    """Inclusive YYYY-MM list between two day stamps (empty if inverted/invalid)."""
+    start = _normalize_day(date_from)
+    end = _normalize_day(date_to)
+    if not start or not end or start > end:
+        return []
+    y, m = int(start[:4]), int(start[5:7])
+    y_end, m_end = int(end[:4]), int(end[5:7])
+    out: List[str] = []
+    while (y, m) <= (y_end, m_end):
+        out.append(f"{y:04d}-{m:02d}")
+        m += 1
+        if m > 12:
+            m = 1
+            y += 1
+    return out
+
+
+def list_ledger_months(state_dir: PathLike) -> List[str]:
+    """Sorted YYYY-MM shards that exist on disk (missing dir → [])."""
+    root = ledger_dir(state_dir)
+    if not root.is_dir():
+        return []
+    months: List[str] = []
+    for path in sorted(root.glob("*.jsonl")):
+        stem = path.stem
+        if len(stem) == 7 and stem[4] == "-":
+            months.append(stem)
+    return months
+
+
+def filter_records_in_range(
+    records: Iterable[Mapping[str, Any]],
+    date_from: str,
+    date_to: str,
+) -> List[Dict[str, Any]]:
+    start = _normalize_day(date_from) or ""
+    end = _normalize_day(date_to) or ""
+    if not start or not end or start > end:
+        return []
+    out: List[Dict[str, Any]] = []
+    for raw in records:
+        day = _normalize_day(raw.get("date"))
+        if day is None or day < start or day > end:
+            continue
+        out.append(dict(raw))
+    return out
+
+
+def pack_ops_performance_range(
+    state_dir: PathLike,
+    date_from: str,
+    date_to: str,
+) -> AnalysisExportResult:
+    """Zip monthly JSONL shards filtered to ``[date_from, date_to]``.
+
+    Missing months/files are skipped silently. No matching records → empty
+    result (``blob is None``) without raising.
+    """
+    start = _normalize_day(date_from) or ""
+    end = _normalize_day(date_to) or ""
+    empty = AnalysisExportResult(
+        blob=None,
+        files=(),
+        n_records=0,
+        size_bytes=0,
+        date_from=start,
+        date_to=end,
+    )
+    if not start or not end or start > end:
+        return empty
+
+    root = ledger_dir(state_dir)
+    members: List[Tuple[str, str]] = []  # (arcname, jsonl body)
+    n_records = 0
+    for month in _months_spanning(start, end):
+        path = root / f"{month}.jsonl"
+        if not path.is_file():
+            continue
+        try:
+            raw_lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        kept: List[str] = []
+        for line in raw_lines:
+            text = line.strip()
+            if not text:
+                continue
+            try:
+                row = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(row, dict):
+                continue
+            day = _normalize_day(row.get("date"))
+            if day is None or day < start or day > end:
+                continue
+            kept.append(json.dumps(row, ensure_ascii=False))
+        if not kept:
+            continue
+        body = "\n".join(kept) + "\n"
+        members.append((f"{LEDGER_SUBDIR}/{month}.jsonl", body))
+        n_records += len(kept)
+
+    if not members:
+        return empty
+
+    buf = io.BytesIO()
+    names: List[str] = []
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for arc, body in members:
+            zf.writestr(arc, body.encode("utf-8"))
+            names.append(arc)
+    data = buf.getvalue()
+    return AnalysisExportResult(
+        blob=data,
+        files=tuple(names),
+        n_records=n_records,
+        size_bytes=len(data),
+        date_from=start,
+        date_to=end,
+    )

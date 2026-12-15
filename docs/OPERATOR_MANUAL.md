@@ -195,8 +195,9 @@ venv\Scripts\python.exe scripts\pack_ops_continuity.py unpack 경로\ops_handoff
 
 지시서 **최종 확정**과 **이행 검증** 때 `state/ops_performance/YYYY-MM.jsonl`에
 자동으로 한 줄씩 쌓입니다 (현금·슬롯·게이트·지시 사유·FMS 요약·검증 결과).  
-앱 안 분석 UI는 없습니다. 나중에 ZIP(`ops_handoff_*.zip`) 또는 해당 JSONL을
-복사해 Gemini 등에 넘기면 됩니다. HTS 원본 CSV·`audit/`는 포함되지 않습니다.
+콕핏 탭 **「배치 · 연속성」** → **운용 성과 분석 다운로드**에서 기간을 고르면
+해당 JSONL을 ZIP으로 받을 수 있습니다 (데이터 없는 달은 건너뜀).  
+continuity ZIP(`ops_handoff_*.zip`)에도 포함됩니다. HTS 원본 CSV·`audit/`는 포함되지 않습니다.
 
 ---
 

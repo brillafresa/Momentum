@@ -41,6 +41,9 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "append_ops_record" in src
     assert "build_commit_record" in src
     assert "build_verify_record" in src
+    assert "pack_ops_performance_range" in src
+    assert "tab4_analysis_pack" in src
+    assert "운용 성과 분석 다운로드" in src
     # refresh must not hide commit — rehydrate + labeled commit section
     assert "_rehydrate_preview_from_disk" in src
     assert "지시서 최종 확정" in src

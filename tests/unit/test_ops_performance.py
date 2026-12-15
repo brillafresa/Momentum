@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 
@@ -27,6 +28,8 @@ from strategy.ops_performance import (
     extract_fms_features,
     iter_ledger_records,
     ledger_path,
+    list_ledger_months,
+    pack_ops_performance_range,
     summarize_portfolio,
 )
 
@@ -203,3 +206,57 @@ def test_summarize_portfolio_slot_counts():
     assert summary["n_slots_in"] == 1
     assert summary["n_slots_out"] == 1
     assert summary["equity_krw"] == 1.0
+
+
+def test_pack_ops_performance_range_skips_empty_months(tmp_path: Path):
+    import zipfile
+
+    perf = tmp_path / "ops_performance"
+    perf.mkdir()
+    (perf / "2026-11.jsonl").write_text(
+        json.dumps({"event": "commit", "date": "2026-11-30", "run_id": 1}) + "\n",
+        encoding="utf-8",
+    )
+    (perf / "2026-12.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps({"event": "commit", "date": "2026-12-01", "run_id": 1}),
+                json.dumps({"event": "verify", "date": "2026-12-15", "run_id": 1}),
+                json.dumps({"event": "commit", "date": "2026-12-20", "run_id": 2}),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    # January shard exists but all dates outside filter window for a Nov-only query
+    (perf / "2027-01.jsonl").write_text(
+        json.dumps({"event": "commit", "date": "2027-01-05", "run_id": 1}) + "\n",
+        encoding="utf-8",
+    )
+
+    assert list_ledger_months(tmp_path) == ["2026-11", "2026-12", "2027-01"]
+
+    # Missing month 2026-10 skipped; Nov+Dec filtered; Jan out of range
+    exported = pack_ops_performance_range(tmp_path, "2026-11-15", "2026-12-15")
+    assert exported.blob is not None
+    # Nov-30, Dec-01, Dec-15 (Dec-20 excluded)
+    assert exported.n_records == 3
+    assert "ops_performance/2026-11.jsonl" in exported.files
+    assert "ops_performance/2026-12.jsonl" in exported.files
+    assert "ops_performance/2027-01.jsonl" not in exported.files
+
+    with zipfile.ZipFile(io.BytesIO(exported.blob)) as zf:
+        names = set(zf.namelist())
+        assert names == set(exported.files)
+        dec = zf.read("ops_performance/2026-12.jsonl").decode("utf-8")
+        assert "2026-12-15" in dec
+        assert "2026-12-20" not in dec
+
+    # Empty range / no overlap → soft empty, no raise
+    empty = pack_ops_performance_range(tmp_path, "2025-01-01", "2025-01-31")
+    assert empty.blob is None
+    assert empty.files == ()
+    assert empty.n_records == 0
+
+    inverted = pack_ops_performance_range(tmp_path, "2026-12-31", "2026-12-01")
+    assert inverted.blob is None

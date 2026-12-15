@@ -23,7 +23,7 @@
 | `strategy/decision_engine.py` | BTM Steps 1–5 순수 일일 의사결정 | `test_v2_decision_engine` |
 | `strategy/order_planner.py` / `verifier.py` | 실행 계획 · KRX tick · 8570/9380 diff · 2nd-upload verify | `test_order_planner_and_verifier` |
 | `strategy/audit_logger.py` | Layer-1 입력 아카이브 · Layer-2 JSONL | `test_audit_logger` |
-| `strategy/ops_performance.py` | 운용 성과 원장(append-only JSONL · continuity 포함) | `test_ops_performance` |
+| `strategy/ops_performance.py` | 운용 성과 원장(append-only JSONL · 기간 ZIP export · continuity 포함) | `test_ops_performance` |
 | `strategy/audit_report.py` | Layer-4 이행률·슬리피지 bp·무결성 · 패리티 분류 | `test_audit_report` / `test_audit_live_vs_backtest` |
 | `scripts/audit_live_vs_backtest.py` | Layer-3 live vs BTM Champion 교차 감사 CLI | `test_audit_live_vs_backtest` (mock) |
 | `ui/charts.py` / `ui/session_store.py` | Plotly fig 빌더 · 일일 세션 JSON | `test_charts_smoke` / `test_session_store` / `test_app_v6_smoke` |

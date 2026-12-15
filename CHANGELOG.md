@@ -12,7 +12,9 @@
 - **운용 성과 원장** (`strategy/ops_performance.py`): 지시 확정·이행 검증 시
   `state/ops_performance/YYYY-MM.jsonl`에 append-only lean 기록
   (현금/슬롯, 게이트, 지시 사유·주문, FMS/Tradeable 패널, verify 결과, 배치 메타).
-  앱 내 분석 UI 없음 — 이후 Gemini 등 외부 분석용. `audit/`(PII)와 분리.
+  Gemini 등 외부 분석용. `audit/`(PII)와 분리.
+- **분석 ZIP 다운로드** (탭 「배치 · 연속성」): 기간 선택 → `pack_ops_performance_range`
+  로 해당 JSONL을 하나의 ZIP으로 받음 (빈 달 조용히 스킵).
 - Continuity: `CONTINUITY_GLOBS`에 `state/ops_performance/*.jsonl` 등록.
 - 테스트: `test_ops_performance` · `test_pack_ops_continuity` 라운드트립 확장.
 
