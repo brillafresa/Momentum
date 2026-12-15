@@ -23,6 +23,7 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "이력 · 감사 · 설정" in src
     assert "배치 · 연속성" in src
     assert "v6.0" in src
+    assert "v6.0.5" in src
     assert "block-container" in src
     assert "padding-top: 1.0rem" in src
     assert "format_gates_us_kr" in src
@@ -60,6 +61,14 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "9380 해외주식서버자동주문" in src
     assert "first_hts_upload_error" in src
     assert "_live_gates" in src
+    # portfolio tab: v5-style detail labels / cache / default 3M
+    assert "_cached_portfolio_prices_krw" in src
+    assert "DEFAULT_CHART_PERIOD" in src
+    assert "detail_option_labels" in src
+    assert "sort_symbols_by_fms" in src
+    assert "DETAIL_ATOM_CACHE_KEY" in src
+    assert "symbols_for_detail_chart_scale" in src
+    assert "보유 비교 · 세부" in src
 
 
 def test_ui_charts_fig_smoke():
