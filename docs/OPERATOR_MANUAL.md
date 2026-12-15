@@ -22,10 +22,16 @@ GitHub 저장소가 **공개**이므로, 계좌·포지션이 들어 있는 파�
 
 | 채널 | 포함 | 제외 |
 |------|------|------|
-| **git clone / pull** | 코드·테스트·유니버스 CSV·매뉴얼·`requirements.txt` | `state/**`, `audit/**`, `cache/**`, HTS CSV, `ops_handoff*.zip`, `venv/` |
-| **ops handoff zip** (USB·비공개 전송) | `portfolio_state.json`, `sessions/`, `breadth_history.csv`, `latest_meta.json`, `daily_snapshots/`, `settings.json`(있으면), `symbol_names_cache.json` | `state/uploads/**`, `audit/**`, `cache/**` |
+| **git clone / pull** | 코드·테스트·매뉴얼·`requirements.txt` (유니버스 CSV는 코드와 함께 배포되지만 **운용 중 덮어쓸 수 있음**) | `state/**`, `audit/**`, `cache/**`, HTS CSV, `ops_handoff*.zip`, `venv/` |
+| **ops handoff zip** (USB·비공개 전송) | **gitignored 런타임:** `portfolio_state.json`, `sessions/`, `breadth_history.csv`, `latest_meta.json`, `daily_snapshots/`, `settings.json`(있으면), `symbol_names_cache.json`, `universe_last_updated.txt`(있으면). **배포되지만 운용이 덮어쓰는 파일:** `watchlist_*.csv`, `screened_universe.csv`, `korean_universe.csv` / `hongkong_universe.csv` / `korean_etf_univers.csv`(있으면) | `state/uploads/**`, `audit/**`, `cache/**` |
 
-실전 하루가 끝난 뒤 (지시서 확정·HTS 입력·검증까지 끝난 뒤):
+매니페스트 SSOT: `adapters/ops_continuity.py` 의 `CONTINUITY_MANIFEST` (+ `CONTINUITY_GLOBS`).  
+새 기능이 로컬 운용 상태를 만들면 **여기에 경로를 등록**하고 `tests/unit/test_pack_ops_continuity.py` 계약을 갱신한다.
+
+실전 하루가 끝난 뒤 (지시서 확정·HTS 입력·검증까지 끝난 뒤) — **콕핏** 또는 CLI:
+
+- 콕핏 상단(배치 강제 실행과 같은 줄): **`[운용데이터 스냅샷]`** → **ZIP 다운로드** / **`[운용데이터 복원]`** (ZIP 선택 + 덮어쓰기 확인)
+- CLI:
 
 ```bat
 venv\Scripts\python.exe scripts\pack_ops_continuity.py pack

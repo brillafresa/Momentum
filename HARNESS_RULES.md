@@ -27,12 +27,18 @@
 | `scripts/audit_live_vs_backtest.py` | Layer-3 live vs BTM Champion 교차 감사 CLI | `test_audit_live_vs_backtest` (mock) |
 | `ui/charts.py` / `ui/session_store.py` | Plotly fig 빌더 · 일일 세션 JSON | `test_charts_smoke` / `test_session_store` / `test_app_v6_smoke` |
 | `app.py` | 3탭 실행 콕핏 (v6.0.0) | `test_app_v6_smoke` / `test_checklist_labels_ko` |
+| `adapters/ops_continuity.py` · `scripts/pack_ops_continuity.py` | 운용 연속성 pack/unpack (ledger·sessions·ops-mutated CSV; **uploads/audit/cache 제외**) · 콕핏 상단 스냅샷/복원 | `test_pack_ops_continuity` (manifest 계약 · pack→unpack 라운드트립) |
 | `run_daily_batch.py` | US+KR 배치 · 공백 백필(유효봉만) · LinAlg 격리 · state 스냅샷/레짐 | `test_daily_batch_offline` / `test_score_panel_resilient` |
 | `tests/contract/test_no_network_in_strategy.py` | `strategy/` 네트워크/UI import 금지 | (pytest 포함) |
 | `docs/OPERATOR_MANUAL.md` | 기계적 일일 운용 절차서(한글) | (문서 SSOT · 운영) |
 
 **calibration/ 폐기 (Phase 3-1):** 패키지·루트 `fms_recalib_*`·관련 단위 테스트 삭제. production FMS는 `core/fms*`만.  
 **Phase 3-3~3-4:** 레거시 Radar UI 제거 · FMS/정책 SSOT·KR/HK CSV 무수정 · v6.0.0 정식.
+
+**Ops continuity (pack/unpack):** 새 기능이 로컬 운용 상태(원장·세션·관심종목·유니버스 덮어쓰기 등)를
+만들면 `adapters/ops_continuity.py` 의 `CONTINUITY_MANIFEST` / `CONTINUITY_GLOBS` 에 상대 경로를
+등록하고 `tests/unit/test_pack_ops_continuity.py` 에 포함·라운드트립 단언을 추가한다.
+`state/uploads`·`audit`·`cache` 는 절대 포함하지 않는다 (공개 GitHub 안전).
 
 ### UI / 시장 데이터 캐시 (v5.0.3 / v5.0.14–5.0.15 / v5.1.1–5.1.2)
 
