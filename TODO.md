@@ -1,13 +1,19 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-13** (KST) · 제품 버전 **v6.0.0** (Phase 3-4 완료)
+> 최종 갱신: **2026-12-15** (KST) · 제품 버전 **v6.0.1**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-15 — v6.0.1 복원 UX · 배치/연속성 탭
+
+- [x] 연속성 ZIP uploads 제외(의도) 후 0621·0655 안내 분기 (`ui/hts_upload_gate.py`)
+- [x] 상단 메트릭 유지 · 배치/스냅샷/복원 → 탭 **「배치 · 연속성」**
+- [x] `test_hts_upload_gate` · `test_app_v6_smoke` · OPERATOR_MANUAL/DEPLOYMENT
 
 ### 2026-12-13 — Phase 3-4 리허설 · 매뉴얼 · v6.0.0
 

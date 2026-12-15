@@ -5,6 +5,20 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.0.1] - 2026-12-15
+
+### 수정
+
+- **연속성 복원 후 0621·0655 안내**: ops handoff ZIP이 `state/uploads`를 제외하는 것은
+  의도(PII). 복원 직후 `[정합 및 지시 분석 실행]`의 필수 오류·2-b 경고를
+  「재업로드 필요」와 「오늘 저장본으로 재실행 가능」으로 분기 (`ui/hts_upload_gate.py`).
+- **콕핏 탭**: 상단 상태 메트릭은 유지하고, `[배치 강제 실행]`·운용 스냅샷/복원을
+  새 탭 **「배치 · 연속성」** 으로 이동 (4탭).
+
+### 문서
+
+- `docs/OPERATOR_MANUAL.md` · `docs/DEPLOYMENT.md`: 탭 위치·복원 후 HTS 재업로드 절차 반영.
+
 ## [6.0.0] - 2026-12-13
 
 ### 추가 (정식 릴리스 · Phase 3-4)

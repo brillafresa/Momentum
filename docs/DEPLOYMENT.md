@@ -28,7 +28,9 @@ GitHub `brillafresa/Momentum` 은 **공개 저장소**입니다.
 
 1. 코드: `git pull` (또는 신규 `git clone`)
 2. 원장·관심종목·유니버스 스냅샷: 실전 종료 후  
-   - 콕핏 상단 **`[운용데이터 스냅샷]`** / **`[운용데이터 복원]`** (배치 강제 실행과 같은 줄), 또는  
+   - 콕핏 탭 **「배치 · 연속성」** 의 **`[운용데이터 스냅샷]`** / **`[운용데이터 복원]`**
+     (복원 후 HTS 0621·0655는 「오늘의 실행」에서 다시 업로드 — ZIP에 uploads 미포함), 또는  
+
    - `venv\Scripts\python.exe scripts\pack_ops_continuity.py pack`  
    → `ops_handoff_YYYY-MM-DD.zip` 을 USB·비공개 채널로 운영 PC에 복사  
    → `...\pack_ops_continuity.py unpack <zip경로>` (또는 콕핏에서 ZIP 업로드 + 덮어쓰기 확인)
