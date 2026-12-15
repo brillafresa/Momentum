@@ -81,6 +81,47 @@ def test_filter_ignores_past_and_cancelled():
     assert [i.ticker for i in kept] == ["A", "B"]
 
 
+def test_today_exec_reservation_suppresses_reinstruct():
+    """Normal reservation whose exec target is asof → already reserved, drop intent."""
+    intents = [
+        OrderIntent("035760.KQ", "SELL", 4, "SCHEDULED", "SCHEDULED_LIQ"),
+        OrderIntent("VOO", "SELL", 1, "SCHEDULED", "SCHEDULED_LIQ"),
+        OrderIntent("NEW", "BUY", 2, "SCHEDULED", "NEW_ENTRY"),
+    ]
+    kept, suppressed = filter_intents_against_reservations(
+        intents,
+        [
+            ReservationOrder(
+                ticker="035760.KQ",
+                name="CJ ENM",
+                market="KR",
+                side="SELL",
+                qty=4,
+                filled_qty=0,
+                status="정상",
+                reservation_id="218",
+                target_date="2026-12-15",
+                is_error=False,
+            ),
+            ReservationOrder(
+                ticker="VOO",
+                name="VOO",
+                market="US",
+                side="SELL",
+                qty=1,
+                filled_qty=0,
+                status="주문완료",
+                reservation_id="3935",
+                target_date="2026-12-15",
+                is_error=False,
+            ),
+        ],
+        asof="2026-12-15",
+    )
+    assert {i.ticker for i in suppressed} == {"035760.KQ", "VOO"}
+    assert [i.ticker for i in kept] == ["NEW"]
+
+
 def test_filter_suppresses_matching_side_only():
     intents = [
         OrderIntent("003490.KS", "SELL", 0, "SCHEDULED", "SCHEDULED_LIQ", target_value_krw=200000),

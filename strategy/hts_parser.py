@@ -110,6 +110,58 @@ def excel_serial_to_date(raw: Any) -> Optional[str]:
         return None
 
 
+_EXEC_PERIOD_RE = re.compile(
+    r"(\d{4}[-/.]\d{1,2}[-/.]\d{1,2})\s*[~\-–—]\s*(\d{4}[-/.]\d{1,2}[-/.]\d{1,2})"
+)
+
+
+def parse_execution_period_end(raw: Any) -> Optional[str]:
+    """Parse Kairos ``주문실행기간`` like ``2026-12-15 ~ 2026-12-15`` → end YYYY-MM-DD.
+
+    The end date is the open/past cutoff: a window fully before asof is stale;
+    a window whose end is asof or later still counts as live for netting.
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    m = _EXEC_PERIOD_RE.search(text.replace(" ", ""))
+    if not m:
+        # Single date in the cell
+        return excel_serial_to_date(text)
+    end = excel_serial_to_date(m.group(2))
+    if end is not None:
+        return end
+    return excel_serial_to_date(m.group(1))
+
+
+def reservation_target_date(
+    row: Mapping[str, Any],
+    *,
+    excel_date: bool = False,
+) -> Optional[str]:
+    """Resolve execution target date for 0632/9453 (never prefer 등록/접수 alone).
+
+    Priority:
+    1. ``주문실행기간`` end (Kairos KR)
+    2. ``예약실행일`` / ``예약일자`` / ``최종주문일`` / ``주문일자``
+    3. Last resort: ``예약등록일`` / ``접수일자`` / generic day columns
+    """
+    period = _col(row, "주문실행기간", "실행기간", "주문기간")
+    if period:
+        end = parse_execution_period_end(period)
+        if end:
+            return end
+
+    date_raw = _col(row, "예약실행일", "예약일자", "최종주문일", "주문일자")
+    if not date_raw:
+        date_raw = _col(row, "예약등록일", "접수일자", "일자", "날짜")
+    if not date_raw:
+        return None
+    if excel_date:
+        return excel_serial_to_date(date_raw)
+    return excel_serial_to_date(date_raw) or (date_raw[:10] if len(date_raw) >= 10 else None)
+
+
 def load_name_symbol_map(path: PathLike) -> Dict[str, str]:
     """Load Name → Symbol map (korean_universe style). First win on duplicate names."""
     df = pd.read_csv(path, dtype=str).fillna("")
@@ -423,15 +475,8 @@ def parse_reservations(
         qty = normalize_number(_col(row, "예약수량", "주문수량", "수량")) or 0.0
         filled = normalize_number(_col(row, "총체결수량", "체결수량", "체결")) or 0.0
         rid = _col(row, "예약번호", "주문번호", "번호")
-        # Prefer execution / order date over registration or receipt timestamps.
-        # Using 접수일자/예약등록일 first made past registrations look like future targets.
-        date_raw = _col(row, "예약실행일", "예약일자", "주문일자")
-        if not date_raw:
-            date_raw = _col(row, "예약등록일", "접수일자", "일자", "날짜")
-        if excel_date:
-            target_date = excel_serial_to_date(date_raw)
-        else:
-            target_date = excel_serial_to_date(date_raw) or (date_raw[:10] if date_raw else None)
+        # Execution window / order date — not 예약등록일/접수일자 alone (KR+US).
+        target_date = reservation_target_date(row, excel_date=excel_date)
         # optional time normalize (side effect free)
         _ = normalize_time_token(_col(row, "예약시각", "예약시간", "시각", "시간"))
         if market == "KR":
