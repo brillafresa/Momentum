@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.0.4
+# KRW Momentum Radar - v6.0.5
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -7,11 +7,20 @@ import json
 import tempfile
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import pandas as pd
 import streamlit as st
 
+from adapters.ui_data_bundle import (
+    DETAIL_ATOM_CACHE_KEY,
+    DETAIL_INDEX_KEY,
+    DETAIL_SELECT_KEY,
+    build_detail_view_atom,
+    fingerprint_price_panel,
+    reconcile_detail_selection,
+    symbols_for_detail_chart_scale,
+)
 from analysis_utils import build_prices_krw_from_symbols
 from strategy.audit_logger import archive_inputs, next_run_id, write_decision_trace
 from strategy.audit_report import build_ops_dashboard
@@ -37,11 +46,15 @@ from strategy.state_reconciler import (
 )
 from strategy.verifier import verify_execution
 from ui.charts import (
+    DEFAULT_CHART_PERIOD,
+    detail_option_labels,
+    display_name_for_symbol,
     make_comparison_fig,
     make_detail_price_fig,
     make_drawdown_fig,
     shared_drawdown_range,
     shared_rebased_log_range,
+    sort_symbols_by_fms,
 )
 from ui.checklist_order import sort_checklist_items
 from ui.hts_upload_gate import (
@@ -80,7 +93,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.0.4", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.0.5", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -115,7 +128,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.0.4")
+st.title("⚡ KRW Momentum Radar v6.0.5")
 
 
 def _today_kst() -> str:
@@ -671,6 +684,18 @@ def _render_checklist_block(
     return session
 
 
+@st.cache_data(ttl=60 * 60 * 6, show_spinner=False)
+def _cached_portfolio_prices_krw(
+    period_key: str, symbols: Tuple[str, ...]
+) -> pd.DataFrame:
+    """Disk-backed KRW panel for portfolio charts (period+symbols cache key).
+
+    Mirrors v5 ``@st.cache_data`` + price-cache path so ticker switches reuse the
+    same panel instead of re-downloading on every selectbox change.
+    """
+    return build_prices_krw_from_symbols(period_key, list(symbols))
+
+
 # ---------- status bar ----------
 ctx = _load_batch_context()
 meta, regime = ctx["meta"], ctx["regime"]
@@ -1167,43 +1192,193 @@ with tab2:
     if not held:
         st.caption("보유 없음")
     else:
-        period = st.selectbox("기간", ["1M", "3M", "6M", "1Y"], index=2, key="tab2_period")
+        period_options = ["1M", "3M", "6M", "1Y"]
+        default_period_idx = (
+            period_options.index(DEFAULT_CHART_PERIOD)
+            if DEFAULT_CHART_PERIOD in period_options
+            else 1
+        )
+        period = st.selectbox(
+            "기간",
+            period_options,
+            index=default_period_idx,
+            key="tab2_period",
+        )
+        ticker_names_tab2 = _build_ticker_name_lookup(
+            snap=ctx["snapshot"],
+            portfolio=port,
+            parsed=st.session_state.get("preview_parse"),
+        )
+        snap = ctx["snapshot"]
+        ordered_held = sort_symbols_by_fms(held, snap if not snap.empty else None)
+        option_labels = detail_option_labels(ordered_held, ticker_names_tab2)
+
+        held_key = tuple(ordered_held)
         try:
-            prices = build_prices_krw_from_symbols(period, held)
+            prices = _cached_portfolio_prices_krw(period, held_key)
         except Exception as exc:
             prices = pd.DataFrame()
             st.warning(f"가격 로드 실패: {exc}")
-        in_syms = [t for t, p in port.positions.items() if p.is_in and t in (prices.columns if not prices.empty else [])]
+
+        # Invalidate detail atoms when the price panel fingerprint changes.
+        panel_fp = fingerprint_price_panel(prices) if not prices.empty else ("empty",)
+        prev_fp = st.session_state.get("tab2_prices_fp")
+        if prev_fp != panel_fp:
+            st.session_state["tab2_prices_fp"] = panel_fp
+            if DETAIL_ATOM_CACHE_KEY in st.session_state:
+                del st.session_state[DETAIL_ATOM_CACHE_KEY]
+
+        in_syms = [
+            t
+            for t in ordered_held
+            if port.positions[t].is_in
+            and t in (prices.columns if not prices.empty else [])
+        ]
         if in_syms:
             st.plotly_chart(
-                make_comparison_fig(prices[in_syms], period_key=period),
+                make_comparison_fig(
+                    prices[in_syms],
+                    period_key=period,
+                    names=ticker_names_tab2,
+                ),
                 use_container_width=True,
                 config={"displayModeBar": False},
             )
-        pick = st.selectbox("세부 종목", held, key="tab2_detail")
+
+        default_sym = ordered_held[0]
+        widget_sym = st.session_state.get(DETAIL_SELECT_KEY)
+        if widget_sym not in ordered_held:
+            widget_sym = st.session_state.get("tab2_detail")
+        detail_sym, detail_idx = reconcile_detail_selection(
+            ordered_held,
+            widget_sym if isinstance(widget_sym, str) else None,
+            default_sym,
+        )
+        st.session_state[DETAIL_INDEX_KEY] = detail_idx
+        st.session_state[DETAIL_SELECT_KEY] = detail_sym
+
+        nav1, nav2, nav3, nav4 = st.columns([11, 1, 1, 1])
+        with nav2:
+            if st.button(
+                "▲",
+                disabled=detail_idx <= 0,
+                key="tab2_detail_prev",
+                help="이전 종목 (FMS 상위)",
+                use_container_width=True,
+            ):
+                if detail_idx > 0:
+                    st.session_state[DETAIL_SELECT_KEY] = ordered_held[detail_idx - 1]
+                    st.session_state[DETAIL_INDEX_KEY] = detail_idx - 1
+                    st.rerun()
+        with nav3:
+            if st.button(
+                "▼",
+                disabled=detail_idx >= len(ordered_held) - 1,
+                key="tab2_detail_next",
+                help="다음 종목 (FMS 하위)",
+                use_container_width=True,
+            ):
+                if detail_idx < len(ordered_held) - 1:
+                    st.session_state[DETAIL_SELECT_KEY] = ordered_held[detail_idx + 1]
+                    st.session_state[DETAIL_INDEX_KEY] = detail_idx + 1
+                    st.rerun()
+        with nav4:
+            if st.button(
+                "⏬",
+                disabled=detail_idx >= len(ordered_held) - 1,
+                key="tab2_detail_end",
+                help="맨 끝으로 이동",
+                use_container_width=True,
+            ):
+                if detail_idx < len(ordered_held) - 1:
+                    st.session_state[DETAIL_SELECT_KEY] = ordered_held[-1]
+                    st.session_state[DETAIL_INDEX_KEY] = len(ordered_held) - 1
+                    st.rerun()
+        with nav1:
+            pick = st.selectbox(
+                "세부 종목",
+                ordered_held,
+                index=detail_idx,
+                format_func=lambda s: option_labels.get(
+                    s, display_name_for_symbol(s, ticker_names_tab2)
+                ),
+                key=DETAIL_SELECT_KEY,
+            )
+            if pick in ordered_held:
+                st.session_state[DETAIL_INDEX_KEY] = ordered_held.index(pick)
+
         pos = port.positions[pick]
-        snap_row = ctx["snapshot"].loc[pick] if (not ctx["snapshot"].empty and pick in ctx["snapshot"].index) else None
-        close = float(snap_row["Close"]) if snap_row is not None and "Close" in snap_row.index else 0.0
+        snap_row = (
+            snap.loc[pick]
+            if (not snap.empty and pick in snap.index)
+            else None
+        )
         hwm = float(pos.highest_3d_median or 0)
-        trig = round_tick(hwm * (1.0 - ChampionRules().trail_drop_pct), pos.market or "US") if hwm else 0
+        trig = (
+            round_tick(
+                hwm * (1.0 - ChampionRules().trail_drop_pct), pos.market or "US"
+            )
+            if hwm
+            else 0
+        )
         m1, m2, m3, m4 = st.columns(4)
         m1.metric("슬롯", format_slot_status(pos.slot_status, pos.out_reason))
         m2.metric("주수/평단", f"{pos.shares} / {pos.avg_price:,.2f}")
         m3.metric("고점 / 감시가", f"{hwm:,.2f} / {trig:,.2f}")
         m4.metric("분할경과일", str(pos.liquidation_days_passed))
-        if not prices.empty and pick in prices.columns:
-            ylog = shared_rebased_log_range(prices[[pick]], period)
-            ydd = shared_drawdown_range(prices[[pick]], period)
+
+        atom_cache = st.session_state.setdefault(DETAIL_ATOM_CACHE_KEY, {})
+        atom_key = (pick, period, panel_fp)
+        atom = atom_cache.get(atom_key)
+        if atom is None or not atom.is_consistent() or atom.symbol != pick:
+            mom_for_atom = snap if not snap.empty else None
+            atom = build_detail_view_atom(
+                pick,
+                prices,
+                name_map=ticker_names_tab2,
+                mom=mom_for_atom,
+                period_key=period,
+            )
+            if atom is not None:
+                atom_cache.clear()
+                atom_cache[atom_key] = atom
+
+        if atom is None or not atom.is_consistent() or atom.symbol != pick:
+            if not prices.empty and pick in prices.columns:
+                st.warning(
+                    "세부 보기 데이터 불일치: 캐시를 비운 뒤 다시 시도해 주세요."
+                )
+        else:
+            st.caption(f"**{atom.symbol}** · {atom.display_name}")
+            hover_label = display_name_for_symbol(atom.symbol, ticker_names_tab2)
+            scale_syms = symbols_for_detail_chart_scale(ordered_held, snap)
+            scale_cols = [
+                s
+                for s in scale_syms
+                if s in prices.columns
+            ] or [c for c in ordered_held if c in prices.columns]
+            if scale_cols:
+                ylog = shared_rebased_log_range(prices[scale_cols], period)
+                ydd = shared_drawdown_range(prices[scale_cols], period)
+            else:
+                ylog = shared_rebased_log_range(prices[[pick]], period)
+                ydd = shared_drawdown_range(prices[[pick]], period)
             st.plotly_chart(
                 make_detail_price_fig(
-                    prices[pick], hover_label=pick, period_key=period, y_log_range=ylog
+                    atom.series_krw,
+                    hover_label=hover_label,
+                    period_key=period,
+                    y_log_range=ylog,
                 ),
                 use_container_width=True,
                 config={"displayModeBar": False},
             )
             st.plotly_chart(
                 make_drawdown_fig(
-                    prices[pick], hover_label=pick, period_key=period, y_range=ydd
+                    atom.series_krw,
+                    hover_label=hover_label,
+                    period_key=period,
+                    y_range=ydd,
                 ),
                 use_container_width=True,
                 config={"displayModeBar": False},
