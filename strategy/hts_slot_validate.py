@@ -100,6 +100,69 @@ def _market_votes(df: pd.DataFrame) -> Tuple[int, int]:
     return kr, us
 
 
+_KR_EXCHANGE_TOKENS = ("KRX", "한국", "코스피", "코스닥", "KOSPI", "KOSDAQ")
+_US_EXCHANGE_TOKENS = (
+    "NASDAQ",
+    "NYSE",
+    "AMEX",
+    "아멕스",
+    "나스닥",
+    "뉴욕",
+)
+
+
+def _column_values(df: pd.DataFrame, *names: str) -> List[str]:
+    lower_map = {_norm_col(c): c for c in df.columns}
+    out: List[str] = []
+    for name in names:
+        key = _norm_col(name)
+        if key not in lower_map:
+            continue
+        col = lower_map[key]
+        out.extend(str(v) for v in df[col].tolist())
+    return out
+
+
+def _exchange_votes(df: pd.DataFrame) -> Tuple[int, int]:
+    """Count KR-like vs US-like labels in 거래소 / 주문거래소 cells."""
+    kr = 0
+    us = 0
+    for raw in _column_values(df, "거래소", "주문거래소"):
+        text = str(raw or "").strip()
+        if not text or text.lower() in {"nan", "none", "-"}:
+            continue
+        upper = text.upper()
+        if any(tok in text or tok in upper for tok in _KR_EXCHANGE_TOKENS):
+            kr += 1
+        elif any(tok in text or tok in upper for tok in _US_EXCHANGE_TOKENS):
+            us += 1
+    return kr, us
+
+
+def _apply_market_exchange_votes(score: float, df: pd.DataFrame, *, prefer_kr: bool) -> float:
+    """Blend ticker + exchange votes; prefer_kr=True for 0632/8570."""
+    kr_t, us_t = _market_votes(df)
+    kr_e, us_e = _exchange_votes(df)
+    kr = kr_t + kr_e
+    us = us_t + us_e
+    if kr + us > 0:
+        if prefer_kr:
+            if kr >= us:
+                score += 3.0 + min(kr, 5) * 0.2
+            else:
+                score -= 4.0 + min(us, 5) * 0.3
+        else:
+            if us >= kr:
+                score += 3.0 + min(us, 5) * 0.2
+            else:
+                score -= 4.0 + min(kr, 5) * 0.3
+    elif _nonempty_rows(df) == 0:
+        # Header-only look-alike — fail-closed later via rival tie unless
+        # column fingerprints already separated the pair.
+        score += 0.2
+    return score
+
+
 def _nonempty_rows(df: pd.DataFrame) -> int:
     if df.empty:
         return 0
@@ -176,40 +239,29 @@ def _score_0632(cols: Set[str], df: pd.DataFrame) -> float:
     score = _score_reserve_base(cols)
     if score < 4.0:
         return score
-    # US-only Kairos markers push away from KR slot
-    if _has_any(cols, "거래소", "예약시간종류", "예약구분"):
+    # Kairos KR 0632 headers (실파일에 종목코드가 없어도 구분 가능)
+    if _has_any(cols, "주문실행기간", "예약등록일", "예약주문구분", "최종주문일"):
+        score += 3.0
+    # US-only Kairos markers — NOT bare 거래소 (KR 0632도 거래소=KRX 컬럼을 가짐)
+    if _has_any(cols, "예약시간종류", "예약구분", "외화주문금액"):
         score -= 3.0
     if _has_any(cols, "종목번호") and not _has_any(cols, "종목코드"):
-        score -= 1.5
-    kr, us = _market_votes(df)
-    if kr + us > 0:
-        if kr >= us:
-            score += 3.0 + min(kr, 5) * 0.2
-        else:
-            score -= 4.0 + min(us, 5) * 0.3
-    elif _nonempty_rows(df) == 0:
-        # Header-only look-alike with 9453 — fail-closed later via rival tie
-        score += 0.2
-    return score
+        score -= 1.0
+    return _apply_market_exchange_votes(score, df, prefer_kr=True)
 
 
 def _score_9453(cols: Set[str], df: pd.DataFrame) -> float:
     score = _score_reserve_base(cols)
     if score < 4.0:
         return score
-    if _has_any(cols, "거래소", "예약시간종류", "예약구분"):
+    # Kairos US 9453 markers (거래소 컬럼 단독은 KR 0632와 공유 → 내용/다른 헤더로 판별)
+    if _has_any(cols, "예약시간종류", "예약구분", "외화주문금액"):
         score += 3.0
+    if _has_any(cols, "주문실행기간", "예약등록일", "예약주문구분", "최종주문일"):
+        score -= 3.0
     if _has_any(cols, "종목번호"):
         score += 1.5
-    kr, us = _market_votes(df)
-    if kr + us > 0:
-        if us >= kr:
-            score += 3.0 + min(us, 5) * 0.2
-        else:
-            score -= 4.0 + min(kr, 5) * 0.3
-    elif _nonempty_rows(df) == 0:
-        score += 0.2
-    return score
+    return _apply_market_exchange_votes(score, df, prefer_kr=False)
 
 
 def _score_auto_base(cols: Set[str]) -> float:
@@ -235,20 +287,17 @@ def _score_8570(cols: Set[str], df: pd.DataFrame) -> float:
     score = _score_auto_base(cols)
     if score < 4.0:
         return score
-    kr, us = _market_votes(df)
-    if kr + us > 0:
-        if kr >= us:
-            score += 3.0 + min(kr, 5) * 0.2
-        else:
-            score -= 4.0 + min(us, 5) * 0.3
-    elif _nonempty_rows(df) == 0:
-        score += 0.2
-    # 주문거래소 hints
+    # Kairos KR uses 주문거래소; bare 거래소 is the US 9380 header fingerprint
     if _has_any(cols, "주문거래소"):
-        blob = " ".join(str(v) for v in df.get("주문거래소", pd.Series(dtype=str)).astype(str).head(20))
+        score += 1.5
+    if _has_any(cols, "거래소") and not _has_any(cols, "주문거래소"):
+        score -= 1.5
+    score = _apply_market_exchange_votes(score, df, prefer_kr=True)
+    if _has_any(cols, "주문거래소"):
+        blob = " ".join(_column_values(df, "주문거래소")[:20])
         if "KRX" in blob.upper() or "한국" in blob:
             score += 1.5
-        if any(x in blob.upper() for x in ("NASDAQ", "NYSE", "AMEX", "아멕스", "나스닥")):
+        if any(x in blob.upper() or x in blob for x in _US_EXCHANGE_TOKENS):
             score -= 2.0
     return score
 
@@ -257,17 +306,20 @@ def _score_9380(cols: Set[str], df: pd.DataFrame) -> float:
     score = _score_auto_base(cols)
     if score < 4.0:
         return score
-    kr, us = _market_votes(df)
-    if kr + us > 0:
-        if us >= kr:
-            score += 3.0 + min(us, 5) * 0.2
-        else:
-            score -= 4.0 + min(kr, 5) * 0.3
-    elif _nonempty_rows(df) == 0:
-        score += 0.2
+    if _has_any(cols, "거래소") and not _has_any(cols, "주문거래소"):
+        score += 1.5
     if _has_any(cols, "주문거래소"):
-        blob = " ".join(str(v) for v in df.get("주문거래소", pd.Series(dtype=str)).astype(str).head(20))
-        if any(x in blob.upper() for x in ("NASDAQ", "NYSE", "AMEX", "아멕스", "나스닥")):
+        score -= 1.5
+    score = _apply_market_exchange_votes(score, df, prefer_kr=False)
+    if _has_any(cols, "주문거래소"):
+        blob = " ".join(_column_values(df, "주문거래소")[:20])
+        if any(x in blob.upper() or x in blob for x in _US_EXCHANGE_TOKENS):
+            score += 1.5
+        if "KRX" in blob.upper():
+            score -= 2.0
+    elif _has_any(cols, "거래소"):
+        blob = " ".join(_column_values(df, "거래소")[:20])
+        if any(x in blob.upper() or x in blob for x in _US_EXCHANGE_TOKENS):
             score += 1.5
         if "KRX" in blob.upper():
             score -= 2.0
