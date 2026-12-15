@@ -56,6 +56,7 @@ from ui.session_store import (
     save_settings,
     toggle_checked,
 )
+from adapters.ops_continuity import pack_continuity, unpack_continuity_bytes
 
 ROOT = Path(__file__).resolve().parent
 STATE_DIR = ROOT / "state"
@@ -668,13 +669,68 @@ c5.metric("현금 D+2", f"{cash:,.0f}")
 c6.metric("보유 슬롯", f"{in_count} / 25")
 c7.metric("배치 완료", _format_batch_run_at(meta.get("run_at_kst")))
 
-if st.button("배치 강제 실행"):
-    with st.spinner("daily batch…"):
-        from run_daily_batch import run_daily_batch
+# Same row: force batch + ops continuity pack/unpack (private zip; never git).
+b_batch, b_pack, b_up, b_go = st.columns([1.25, 1.35, 2.1, 1.35])
+with b_batch:
+    if st.button("배치 강제 실행"):
+        with st.spinner("daily batch…"):
+            from run_daily_batch import run_daily_batch
 
-        run_daily_batch(state_dir=STATE_DIR, skip_universe_update=True)
-    st.success("배치 완료")
-    st.rerun()
+            run_daily_batch(state_dir=STATE_DIR, skip_universe_update=True)
+        st.session_state.pop("ops_status", None)
+        st.success("배치 완료")
+        st.rerun()
+with b_pack:
+    if st.button("운용데이터 스냅샷"):
+        try:
+            zname = f"ops_handoff_{today}.zip"
+            result = pack_continuity(ROOT, dest=ROOT / zname)
+            st.session_state["ops_pack_blob"] = result.blob
+            st.session_state["ops_pack_name"] = zname
+            st.session_state["ops_status"] = (
+                f"스냅샷 준비됨 · {len(result.files)}개 파일 · {result.size_bytes:,} bytes"
+            )
+        except Exception as exc:
+            st.session_state["ops_status"] = f"스냅샷 실패: {exc}"
+    if st.session_state.get("ops_pack_blob"):
+        st.download_button(
+            "ZIP 다운로드",
+            data=st.session_state["ops_pack_blob"],
+            file_name=st.session_state.get("ops_pack_name", f"ops_handoff_{today}.zip"),
+            mime="application/zip",
+            key="ops_pack_dl",
+        )
+with b_up:
+    ops_zip = st.file_uploader(
+        "복원 ZIP",
+        type=["zip"],
+        key="ops_handoff_upload",
+        help="USB·비공개로 받은 ops_handoff_*.zip (uploads/audit 제외)",
+    )
+    ops_confirm = st.checkbox("덮어쓰기 확인", key="ops_unpack_confirm")
+with b_go:
+    if st.button("운용데이터 복원"):
+        if ops_zip is None:
+            st.session_state["ops_status"] = "복원 실패: ZIP을 먼저 선택하세요"
+        elif not ops_confirm:
+            st.session_state["ops_status"] = "복원 실패: 덮어쓰기 확인에 체크하세요"
+        else:
+            try:
+                result = unpack_continuity_bytes(ROOT, ops_zip.getvalue())
+                st.session_state["ops_status"] = f"복원 완료 · {len(result.files)}개 파일"
+                st.session_state.pop("ops_pack_blob", None)
+                st.session_state.pop("ops_pack_name", None)
+                st.rerun()
+            except Exception as exc:
+                st.session_state["ops_status"] = f"복원 실패: {exc}"
+
+ops_status = st.session_state.get("ops_status")
+if ops_status:
+    sc1, sc2 = st.columns([5, 1])
+    sc1.caption(ops_status)
+    if sc2.button("상태 지우기", key="ops_status_clear"):
+        st.session_state.pop("ops_status", None)
+        st.rerun()
 
 tab1, tab2, tab3 = st.tabs(["오늘의 실행", "포트폴리오 현황", "이력 · 감사 · 설정"])
 

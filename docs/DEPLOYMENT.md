@@ -27,11 +27,16 @@ GitHub `brillafresa/Momentum` 은 **공개 저장소**입니다.
 ### 운영 연속성 (내일 같은 PC/다른 PC)
 
 1. 코드: `git pull` (또는 신규 `git clone`)
-2. 원장: 실전 종료 후  
-   `venv\Scripts\python.exe scripts\pack_ops_continuity.py pack`  
+2. 원장·관심종목·유니버스 스냅샷: 실전 종료 후  
+   - 콕핏 상단 **`[운용데이터 스냅샷]`** / **`[운용데이터 복원]`** (배치 강제 실행과 같은 줄), 또는  
+   - `venv\Scripts\python.exe scripts\pack_ops_continuity.py pack`  
    → `ops_handoff_YYYY-MM-DD.zip` 을 USB·비공개 채널로 운영 PC에 복사  
-   → `...\pack_ops_continuity.py unpack <zip경로>`
+   → `...\pack_ops_continuity.py unpack <zip경로>` (또는 콕핏에서 ZIP 업로드 + 덮어쓰기 확인)
 3. 배치 실행 → 아침 HTS 1차 업로드
+
+매니페스트 SSOT: `adapters/ops_continuity.py` (`CONTINUITY_MANIFEST`).  
+gitignored 런타임 + **운용이 덮어쓰는 배포 CSV**(watchlist / screened / KR·HK 유니버스)를 포함한다.  
+`state/uploads`·`audit`·`cache`는 절대 포함하지 않는다.
 
 상세 절차: [`OPERATOR_MANUAL.md`](OPERATOR_MANUAL.md) §0「코드 vs 운용 원장」.
 
