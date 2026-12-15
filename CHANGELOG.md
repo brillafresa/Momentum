@@ -5,6 +5,14 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [Unreleased]
+
+### 문서
+
+- `.cursorrules` · `HARNESS_RULES.md`: v6 현행화 — IRP/`watchlist_irp`/`korean_etf_univers`,
+  `calibration/`·`fms_recalib_*`, 3탭 UI 잔존 서술을 제거하고 4탭 콕핏·FREE 단일·
+  `strategy/`/`ui/`/`run_daily_batch.py` 기준으로 정리 (SemVer 미범프).
+
 ## [6.0.8] - 2026-12-15
 
 ### 수정

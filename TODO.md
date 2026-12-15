@@ -9,6 +9,11 @@
 
 ## 완료됨
 
+### 2026-12-15 — 세션 마무리 (docs: v6 레거시 정리)
+
+- [x] `.cursorrules` / `HARNESS_RULES.md`: IRP·`calibration/`·3탭 잔존 문구 → v6.0.8 4탭·FREE·strategy/ui
+- [x] SemVer 미범프 (문서만) · SSOT/게이트 확인 · **푸시 없음** (로컬 커밋만)
+
 ### 2026-12-15 — v6.0.8 세부 종목 selectbox 이중 초기화 경고
 
 - [x] `detail_selectbox`에서 `index=` 제거 · session_state만 사용

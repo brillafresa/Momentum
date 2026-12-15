@@ -30,7 +30,7 @@
 | `strategy/audit_report.py` | Layer-4 이행률·슬리피지 bp·무결성 · 패리티 분류 | `test_audit_report` / `test_audit_live_vs_backtest` |
 | `scripts/audit_live_vs_backtest.py` | Layer-3 live vs BTM Champion 교차 감사 CLI | `test_audit_live_vs_backtest` (mock) |
 | `ui/charts.py` / `ui/session_store.py` | Plotly fig 빌더 · 일일 세션 JSON | `test_charts_smoke` / `test_session_store` / `test_app_v6_smoke` |
-| `app.py` | 4탭 실행 콕핏 (v6.0.1) · 배치/연속성은 「배치 · 연속성」 | `test_app_v6_smoke` / `test_checklist_labels_ko` |
+| `app.py` | 4탭 실행 콕핏 (v6.0.x) · 배치/연속성은 「배치 · 연속성」 | `test_app_v6_smoke` / `test_checklist_labels_ko` |
 | `ui/hts_upload_gate.py` | 0621/0655 디스크 유무 · 복원 후 재업로드 vs 저장본 재실행 안내 | `test_hts_upload_gate` |
 | `adapters/ops_continuity.py` · `scripts/pack_ops_continuity.py` | 운용 연속성 pack/unpack (ledger·sessions·ops_performance·ops-mutated CSV; **uploads/audit/cache 제외**) · 「배치 · 연속성」 탭 스냅샷/복원 | `test_pack_ops_continuity` (manifest 계약 · pack→unpack 라운드트립) |
 | `run_daily_batch.py` | US+KR 배치 · 공백 백필(유효봉만) · LinAlg 격리 · state 스냅샷/레짐 | `test_daily_batch_offline` / `test_score_panel_resilient` |
@@ -351,7 +351,7 @@
 | `tests/unit/test_finviz_screener_pagination.py` | Finviz 페이지 재시도·partial fallback · **`fv-table` 총건수/티커** | mock Overview |
 | `tests/unit/test_hk_classify.py` | `.HK → HKG` classify | (pytest 포함) |
 | `tests/unit/test_hk_fx_conversion.py` | `HKDKRW = USDKRW / HKDUSD` | (pytest 포함) |
-| `tests/unit/test_hk_universe_loader.py` | FREE HK 병합 / IRP 제외 | (pytest 포함) |
+| `tests/unit/test_hk_universe_loader.py` | FREE HK 병합 (레거시 IRP 경로 제외 회귀) | (pytest 포함) |
 | `tests/unit/test_market_data_port.py` | `MarketDataPort` 계약: fixture 배치 = 직접 스코어링 FMS 일치, 4-tuple FX, no-network | `FixtureAdapter` 주입 |
 | `adapters/market_data.py` | `YFinanceAdapter`(운영) / `FixtureAdapter`(테스트) | `calculate_fms_for_batch(market_data=...)` |
 | `scripts/build_hk_universe_from_indices.py` | HK 유니버스 LIVE 재생성 (HSI CSV + HSCEI/HSTECH PDF) | `python scripts/build_hk_universe_from_indices.py` |
@@ -368,18 +368,18 @@
 아래 파일은 **최신 제품 상태 SSOT**이므로, 로컬에서 변경되었으면 **모든 커밋에 반드시 포함**한다. 코드 전용 커밋이라도 “무관 파일”로 제외하지 않는다.
 
 - `watchlist_free.csv`
-- `watchlist_irp.csv`
 - `screened_universe.csv`  
-운영 코드(`app.py`, `run_scan_batch.py`)는 fixture·테스트 경로를 import하지 않는다.
+운영 코드(`app.py`, `run_daily_batch.py`, `run_scan_batch.py`)는 fixture·테스트 경로를 import하지 않는다.  
+(레거시) `watchlist_irp.csv` / `korean_etf_univers.csv`는 v6에서 제품 경로 제거. 연속성 pack은 옛 ZIP 호환용 optional 경로만 남길 수 있다.
 
 ### 2026-08-02 세션 — 원점 재피팅 절차 전환 (비선형 + MC)
 
 1. **표준 변경**: 자연어 규칙 → 비중첩/고해상도 피처 → 비선형 수식 → 몬테카를로 경쟁.
 2. **정답셋**: `cal_fms_20260730_190637` (147종, 3M, inconsistencies=5). 저수익·임의 종목 포함으로 편향 완화.
 3. **피처**: `SEG_*` 비중첩 구간 + `PRIOR_SUPPORT_SIGN` (`core/fms_features.py`).
-4. **기본 적합 경로**: `fms_recalib_nonlinear_mc.py` (sparse/GAM L-BFGS는 레거시 비교용).
+4. **기본 적합 경로 (당시)**: `fms_recalib_nonlinear_mc.py` — **v6에서 calibration/·루트 스크립트 폐기**.
 5. **금지**: 자산군/티커 예외 규칙; 승인 전 production 변경.
-6. **문서 SSOT**: `docs/FMS_RECALIBRATION_WORKFLOW.md`.
+6. **문서 (역사)**: `docs/FMS_RECALIBRATION_WORKFLOW.md`.
 
 ### 2026-07-30 세션 — 현금성 ETF 과대평가 게이트 (v4.6.1)
 
@@ -426,7 +426,7 @@
 5. **사전필터**: Finviz `Quarter Up` / `Half Up` + 로컬 `Perf > 0` (구 Q+10/H+20 폐기).
 6. **사전필터 ≤ 로컬 불변식**: Finviz Perf 축 exclusive floor ≤ 로컬 floor (`test_prefilter_not_stricter_than_local`). 사전필터는 배치 시간 절약용 early cut일 뿐, 로컬보다 엄격하면 안 됨.
 7. **사전필터 실측 CSV** (`scripts/fixtures/prefilter_band_sample_fms.csv`): Q+10/H+20 시대 스냅샷 — 참고용.
-8. **운영 데이터 커밋**: `watchlist_free.csv` / `watchlist_irp.csv` / `screened_universe.csv` 변경 시 모든 커밋에 포함.
+8. **운영 데이터 커밋**: `watchlist_free.csv` / `screened_universe.csv` 변경 시 모든 커밋에 포함 (IRP CSV는 v6 제거).
 
 ### 2026-07-20 세션 — UI (v4.4.8)
 
@@ -445,7 +445,7 @@
 ### 2026-07-28 세션 — FREE 홍콩 유니버스 + Finviz 복원력 (v4.5.0)
 
 1. **유니버스**: FREE = Finviz US + `korean_universe.csv` + `hongkong_universe.csv` (108종, HSI/HSCEI/HSTECH 합집합).
-2. **classify**: `.HK` 접미사 → `HKG`; IRP는 HK 미포함.
+2. **classify**: `.HK` 접미사 → `HKG` (v6: FREE 단일; 당시 IRP 모드는 HK 미포함).
 3. **FX 경로**: `download_fx()` / `MarketDataPort.get_fx()` → `(USDKRW, USDJPY, JPYKRW, HKDKRW)`.
 4. **Finviz hang fix**: `finviz_screener_view_resilient()` — per-page timeout, 5× exponential backoff, `allow_partial` fallback.
 5. **회귀 하네스**: `test_hk_*`, `test_finviz_screener_pagination`; 계약 — `update_universe_file` must call resilient helper.
@@ -454,9 +454,10 @@
 
 ## 1. 목적
 
-KRW Momentum Radar는 FMS(모멘텀 스코어)·거래 적합성 필터·배치 스캔·리캘리브레이션을 다룬다.  
-시장 API·UI에 의존하지 않고도 **알고리즘 무결성**을 반복 검증할 수 있어야 한다.  
-이를 위해 UI / I/O / 순수 로직을 분리하고, Mock·fixture로 격리 테스트하는 **Harness Engineering**을 표준으로 한다.
+KRW Momentum Radar(v6)는 FMS(모멘텀 스코어)·거래 적합성 필터·일일 배치·HTS 실행 콕핏을 다룬다.  
+시장 API·UI에 의존하지 않고도 **알고리즘·의사결정 무결성**을 반복 검증할 수 있어야 한다.  
+이를 위해 UI / I/O / 순수 로직(`core/`·`strategy/`)을 분리하고, Mock·fixture로 격리 테스트하는 **Harness Engineering**을 표준으로 한다.  
+(`calibration/` 패키지는 Phase 3-1에서 폐기 — production FMS는 `core/fms*`만.)
 
 ---
 
@@ -467,15 +468,17 @@ KRW Momentum Radar는 FMS(모멘텀 스코어)·거래 적합성 필터·배치 
 | 계층 | 역할 | 허용 | 금지 |
 |------|------|------|------|
 | `core/` | FMS·지표·필터 등 순수 로직 | pandas/numpy/scipy | yfinance, finviz, requests, streamlit, 네트워크 |
-| `adapters/` | 시장 데이터·유니버스·파일 I/O | API 클라이언트, CSV/픽클 | FMS 공식 복제 |
-| `app.py` / `run_scan_batch.py` | orchestration만 | core + adapters 조합 | 비즈니스 수식 인라인 복제 |
-| `calibration/` | 재보정·튜닝 | production 평가는 core FMS; **0점 scratch**는 비중첩 피처 + 비선형 family + MC (레거시 sparse는 비교용) | 승인 전 production scorer에 후보 섞기; 자산군 예외 규칙 |
+| `strategy/` | 챔피언 규칙·HTS·state·의사결정·주문·감사 | pandas/numpy, 순수 DTO | 네트워크, streamlit, yfinance |
+| `adapters/` | 시장 데이터·유니버스·파일 I/O·연속성 | API 클라이언트, CSV/픽클/ZIP | FMS 공식 복제 |
+| `ui/` | 콕핏 차트·세션·HTS 게이트 | streamlit/plotly 보조 | FMS/전략 수식 복제 |
+| `app.py` / `run_daily_batch.py` / `run_scan_batch.py` | orchestration만 | core + strategy + adapters + ui | 비즈니스 수식 인라인 복제 |
+| `calibration/` | **폐기 (Phase 3-1)** | — | 신규 코드·의존 금지; 실험은 `scripts/`/`harness/`만 |
 | `harness/` | 수동 시나리오 러너 | fixture 주입 | 라이브 API 기본 경로 |
 | `tests/` | 자동 검증 | fixture + pytest | 네트워크 필수 단위 테스트 |
 
 과도기에는 `analysis_utils.py` 등이 **re-export 셔임**으로 남을 수 있다.  
 물리 이동은 파일 단위로 점진 진행한다 (big-bang 금지).  
-Streamlit Cloud 호환을 위해 **`app.py`, `run_scan_batch.py`는 루트에 유지**한다.
+**`app.py`, `run_daily_batch.py`, `run_scan_batch.py`는 루트에 유지**한다.
 
 ### 2.2 UI / 라이브 API 배제 (테스트 경로)
 
@@ -522,14 +525,10 @@ Streamlit Cloud 호환을 위해 **`app.py`, `run_scan_batch.py`는 루트에 �
 - Production 공식의 유일한 구현: `core.fms.compute_fms_snapshot` / 내부 `_mom_snapshot`  
   (`analysis_utils`는 re-export 셔임; 지표는 `core/indicators.py`, 필터는 `core/tradeability.py`)
 - Production baseline·legacy incremental tuning은 **동일 core API**만 사용한다.
-- **원점 scratch 후보**는 공유 순수 피처(비중첩 `SEG_*` 포함) 위에서
-  **비선형 family + 몬테카를로**로 0점 출발 적합한다. production은 benchmark일 뿐이다.
+- **원점 scratch 후보**(역사적): 공유 순수 피처 위에서 비선형 family + MC로 0점 출발 적합.
+  `calibration/`·루트 `fms_recalib_*`는 v6에서 삭제됨. 신규 실험은 `scripts/`/`harness/`에만 두고
   사용자 승인 전에는 `core/fms.py`에 반영하지 않는다.
-  레거시 `fms_recalib_refit.py`(sparse/GAM)는 비교·회귀용이다.
-- `fms_recalib_evaluate_formulas.f_current` / 과거 tune 스크립트 내 독립 `fms_score`처럼  
-  **production 공식 복제는 금지**한다. 발견 시 통합·삭제 대상으로 기록한다 (`TODO.md`).
-  (v4.4.6: weights tune `fms_score`는 `score_fms_from_feature_frame(..., params=...)` 위임으로 통합됨.  
-  `fms_recalib_tune_vol_penalty.fms_score_with_vol_params`는 단순화 탐색용으로 잔류 — 승자는 core `vol_*` params로 승격.)
+- **production 공식 복제는 금지**한다. 발견 시 통합·삭제 대상으로 기록한다 (`TODO.md`).
 
 ---
 
@@ -552,16 +551,16 @@ Streamlit Cloud 호환을 위해 **`app.py`, `run_scan_batch.py`는 루트에 �
 ## 4. 백테스트 / 리캘리브레이션 검증 룰
 
 1. 피처 테이블·세션 JSON·스냅샷은 **읽기 전용 입력**으로 취급한다.
-   production benchmark는 core API로, scratch 후보는
-   `fms_recalib_nonlinear_mc.py`(기본) 또는 레거시 `fms_recalib_refit.py`로 계산한다.
-2. 워크플로 문서: [`docs/FMS_RECALIBRATION_WORKFLOW.md`](docs/FMS_RECALIBRATION_WORKFLOW.md)
-   — 자연어 → 비중첩 피처 → 비선형 → MC 경쟁이 표준이다.
+   production benchmark는 **core API만** 사용한다 (`calibration/` 폐기).
+2. 역사적 워크플로 문서: [`docs/FMS_RECALIBRATION_WORKFLOW.md`](docs/FMS_RECALIBRATION_WORKFLOW.md)
+   — 자연어 → 비중첩 피처 → 비선형 → MC 경쟁(참고용).
 3. 튜닝 결과가 라이브 FMS와 어긋나면 **튜닝 쪽 복제 공식을 폐기**하고 production 경로에 맞춘다.
-4. 오프라인 실험 스크립트는 `scripts/` 또는 `harness/` / `calibration/`에 두고,
+4. 오프라인 실험 스크립트는 `scripts/` 또는 `harness/`에만 두고,
    프로덕션 엔트리포인트에 실험 코드를 남기지 않는다.
-5. 사람 랭킹과 알고리즘 점수를 비교할 때도 **동일 reference 패널**을 사용한다.
-6. 재보정 정답셋은 **최종 저장 시각이 가장 최신인 완료 세션 하나만** 사용한다.
-7. **몬테카를로는 비선형 후보의 주 optimizer**다. 자산군 예외 규칙은 금지한다.
+5. 사람 랭킹과 알고리즘 점수를 비교할 때도 **동일 reference 패널**을 사용한다 (레거시 Z 경로).
+6. 재보정 정답셋이 필요하면 **최종 저장 시각이 가장 최신인 완료 세션 하나만** 사용한다.
+7. 자산군 예외 규칙은 금지한다. BackTestMomentum 동기화는
+   `../BackTestMomentum/scripts/check_momentum_sync.py --momentum . --strict-fms` (IN SYNC).
 
 ---
 
@@ -586,13 +585,15 @@ Streamlit Cloud 호환을 위해 **`app.py`, `run_scan_batch.py`는 루트에 �
 ```
 HARNESS_RULES.md     # 본 원칙 (세션 시작 1순위)
 TODO.md              # 진행 체크리스트
-docs/                # 설계·워크플로·배포·작업 일지
+docs/                # 설계·워크플로·배포·운용 매뉴얼·작업 일지
 tests/               # pytest 자동 하네스 + fixtures
 harness/             # 수동 CLI 시나리오 러너
 scripts/             # 일회성/보조 스크립트·fixture 생성기
-core/                # 순수 로직 (목표)
-adapters/            # 외부 I/O (목표)
-calibration/         # 재보정 패키지 (목표)
+core/                # 순수 FMS·지표·정책
+strategy/            # 실행 규칙·HTS·의사결정·주문·감사
+adapters/            # 외부 I/O · 연속성 pack
+ui/                  # 콕핏 Streamlit 보조
+# calibration/       # 폐기 (Phase 3-1) — 재도입 금지
 ```
 
 상세 작업 상태는 [`TODO.md`](TODO.md), 문서 인덱스는 [`docs/README.md`](docs/README.md)를 본다.
