@@ -2,72 +2,29 @@
 
 ⚡ **KRW Momentum Radar v6.0.8**은 BackTestMomentum v2.0.0 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
 
-## 🌟 주요 기능
+## 주요 기능 (v6.0.8 현재)
 
-### 📊 가속 보드
+레거시 Radar UI(가속 보드·RV 이동맵·사이드바 탐색/스캔)는 v6에서 제거되었습니다.
+현재 제품은 **실행 콕핏**입니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md).
 
-- FMS(Fast Momentum Score) 기반 실시간 모멘텀 분석
-- **3M alive_pullback 전략**: 비중첩 구간 수익·이전 추세 지지·절대수익 바닥·정체/급등 패널티를 결합한 비선형 FMS
-- 1일/5일 가속도 변화량 추적
-- 상위 N개 종목의 모멘텀 랭킹
+### 4탭 실행 콕핏
 
-### 📈 비교 차트
+| 탭 | 역할 |
+|----|------|
+| **오늘의 실행** | HTS CSV 1차 업로드(0621·0655·0632·9453·8570·9380) → 정합·후보 심사 → 지시서 확정·체크리스트 → 2차 이행 검증 |
+| **포트폴리오 현황** | 보유 비교 차트(KRW) · 세부 종목(FMS 순위 셀렉트·▲/▼/⏬·EMA/MED3/Drawdown) |
+| **이력 · 감사 · 설정** | 세션 이력 · 이행률·패리티 감사 · 설정 |
+| **배치 · 연속성** | 배치 강제 실행 · 운용데이터 스냅샷/복원(`ops_handoff_*.zip`) · 운용 성과 분석 ZIP |
 
-- 다국가 종목들의 KRW 환산 가격 비교
-- 로그 스케일로 넓은 범위의 수익률 비교
-- 기간별 성과 비교 (1M, 3M, 6M, 1Y, 2Y)
+### 전략 · 배치 · 연속성
 
-### 🎯 수익률-변동성 이동맵
-
-- **정적 모드**: 1개월 전 → 어제 → 오늘의 이동 경로 시각화
-- **애니메이션 모드**: 최근 10일/20일의 실시간 이동 추적 (종목명 표시)
-- **로그 스케일**: 세로축(수익성) 로그 스케일로 넓은 범위의 수익률 비교 (항상 적용)
-- 꼬리 효과로 과거 경로 추적 가능 (사이드바에서 설정)
-
-### 📋 상세 분석
-
-- 개별 종목의 EMA(20, 50, 200) 분석 및 Rebased(100) 기준 MED3(3일 종가 중앙값) 추세선(보조)
-- 최대 낙폭(Drawdown) 추적
-- 모멘텀 상태 배지 시스템
-- **종목 네비게이션**: 정렬된 순서로 이전/다음 종목 이동 및 맨 끝으로 이동
-- **차트 기간 연동**: 선택된 차트 기간에 맞춰 차트 표시
-
-### 📁 관심종목 관리
-
-- **관심종목 관리**: FREE 단일 `watchlist_free.csv` (v6에서 IRP 모드 제거)
-- **파일 업로드/다운로드**: CSV 파일로 관심종목 백업 및 복원
-- **수동 관리**: 개별 종목 추가/삭제 (즉시 파일 저장)
-- 동적 관심종목 관리 (다운로드/업로드)
-- **실시간 동기화**: 파일 변경 시 자동 새로고침
-
-### 🚀 신규 종목 탐색
-
-- **유니버스 파일 관리**: 스크린된 유니버스 파일 업로드/다운로드
-- **실시간 진행률 표시**: 유니버스 업데이트 및 FMS 스캔 과정의 실시간 진행률 표시
-- **FMS 스캔**: 사전 필터링된 목록에서 모멘텀 상위 종목 탐색
-- **스캔 결과 영구 저장**: FMS ≥ 0.0(절대 점수 저장 하한) 종목을 자동으로 파일에 저장하여 세션 간 유지
-- **동적 후보 리스트**: 종목 추가 시 후순위 종목이 자동으로 후보로 올라오는 스마트 관리
-- **페이징 시스템**: 5~30개 선택 가능한 페이지당 표시 종목 수로 대량 후보 효율적 탐색
-- **FMS 임계값 필터링**: 슬라이더로 원하는 FMS 점수 이상의 종목만 표시
-- **저장된 결과 로드**: 이전 스캔 결과를 언제든지 불러와서 계속 탐색 가능
-- **원클릭 추가**: 발견된 종목을 관심종목에 즉시 추가 (UI 리로드 없이)
-- **[신규] 배치 스캔 결과 UI**: 사이드바의 "📦 배치 스캔 관리"에서 배치 결과를 FMS 순으로 확인하고 원클릭으로 관심종목 추가
-
-### 🚀 진정한 전체 시장 탐색 엔진 (NEW!)
-
-- **실시간 유니버스 스크리닝**: Finviz.com 기반으로 미국 전체 시장(8,000+ 종목)에서 유망주 발굴
-- **2단계 추진 로켓 방식**: 사전 필터링 + 온디맨드 FMS 스캔으로 성능 최적화
-- **동적 스크리닝**: 가격 $5+, 거래량 200K+, 1개월 수익률 0%+ 등 다중 필터 자동 적용
-- **레버리지/인버스 ETF 제외 (v5.2.0)**: 미국·한국·홍콩 유니버스에서 레버리지·인버스(곱버스·롱숏 포함) ETF 자동 제외
-  (KRX `추적배수` · HKEX L&I 코드대 · 미국 티커 denylist · 이름 규칙; 수동 관심종목 추가는 제한 없음)
-- **FMS 기반 랭킹**: 강력한 모멘텀을 가진 신규 종목 자동 발견
-- **원클릭 추가**: 발견된 종목을 관심종목에 즉시 추가
-
-### 📋 동적 관심종목 관리 (NEW!)
-
-- **영구 저장**: 관심종목이 세션 종료 후에도 유지
-- **실시간 관리**: 직관적인 UI로 관심종목 추가/삭제
-- **자동 편출 제안**: 저성과 종목 자동 식별 및 제거 제안
+- **챔피언 규칙**: `strategy/` 순수 엔진 (레짐 게이트 · HTS 슬롯 검증 · 예약 상계 · 주문 계획/검증)
+- **일일 배치**: `run_daily_batch.py` / `run_batch_manual.bat` — US+KR FMS 패널 · breadth · `state/` 스냅샷 (`latest_meta.json`)
+- **운용 성과 원장**: `state/ops_performance/YYYY-MM.jsonl` (확정·검증 시 append; continuity ZIP 포함)
+- **관심종목**: FREE 단일 `watchlist_free.csv` (IRP 모드 제거)
+- **유니버스**: Finviz 미국 + 한국(KOSPI200/KOSDAQ150+국내 1배 ETF). `hongkong_universe.csv`는 디스크 보존·런타임 배치/전략은 `.HK` 제외
+- **레버리지/인버스 제외**: `core/universe_policy.py` (KRX 추적배수 · HKEX L&I 코드대 · 미국 curated · 이름 규칙)
+- **FMS SSOT**: 3M `alive_pullback` (`core/fms*`). 거래적합성은 `Tradeable`/`Filter_Status` (FMS에 `-999` 덮어쓰기 없음)
 
 ## 🚀 빠른 시작
 
@@ -96,126 +53,48 @@ pip install -r requirements.txt
 streamlit run app.py --server.port 8501
 ```
 
-### Streamlit Cloud 배포
+### Streamlit Cloud
 
-1. GitHub에 저장소 푸시
-2. [Streamlit Cloud](https://share.streamlit.io)에서 새 앱 생성
-3. 저장소 연결 및 `app.py` 파일 지정
-4. 자동 배포 완료!
+공개 저장소·운용 원장 분리 원칙상 **실행 콕핏은 로컬/사설 PC 기준**입니다.
+원장(`state/`·HTS CSV·`ops_handoff*.zip`)을 Cloud에 올리지 마세요. 배포 메모는 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
-## 📦 포함된 시장
+## 포함된 시장 (배치·유니버스)
 
-### 🇺🇸 미국 (USD)
+### 미국 (USD)
 
-- 주요 ETF: SPY, QQQ, VOO, DIA
-- 섹터 ETF: XLK, XLF, XLV, SOXX
-- 테마 ETF: ICLN, BOTZ, IBB
-- 개별주: NVDA, GOOGL
+- Finviz 스크리닝 → `screened_universe.csv` (레버리지/인버스 제외)
+- 게이트/브레드스 등에 VOO 등 지수 ETF 사용
 
-### 🇰🇷 한국 (KRW)
+### 한국 (KRW)
 
-- 대형주: 삼성전자(005930.KS)
-- 국내상장 ETF: KRX `추적배수=일반`(1배) 국내 기초자산 ETF만 포함 (레버리지·인버스·롱숏 제외; FREE는 국내 기초시장, IRP는 전 종목)
+- KOSPI 200 + KOSDAQ 150 + 국내 기초시장 1배(`추적배수=일반`) ETF → `korean_universe.csv`
+- 레버리지·인버스·롱숏 ETF 제외 (IRP 전용 유니버스 CSV는 v6에서 제거)
 
-### 🇯🇵 일본 (JPY)
+### 홍콩 / 기타
 
-- 개별주: 2563.T
+- `hongkong_universe.csv`는 디스크에 보존·수동 관리 가능하나, **일일 배치·전략 런타임은 `.HK` 제외**
+- 일본 등 개별 티커는 전략 제외·현금성 노이즈 처리 대상일 수 있음 (예: 2563.T)
 
-## 🔧 설정 옵션
+## 일일 배치 · 스케줄러 (요약)
 
-### 차트 기간
+- 권장 진입점: `run_batch_manual.bat` → `run_daily_batch.py` (US+KR · 레짐 · `state/` 스냅샷)
+- 콕핏 **「배치 · 연속성」** 에서 강제 실행·운용 ZIP pack/unpack·성과 분석 ZIP
+- Windows 작업 스케줄러: [`docs/README_BATCH.md`](docs/README_BATCH.md) (`--no-pause`)
+- FMS/필터 SSOT는 앱·배치 동일 (`core/fms.py` · `core/fms_features.py`)
+- `run_scan_batch.py`는 **deprecated 래퍼**(스케줄러 호환용). 신규는 `run_daily_batch.py`만 사용
 
-- 1M, 3M, 6M, 1Y, 2Y 선택 가능
+## FMS (Fast Momentum Score)
 
-### 정렬 기준
+v5에서 승격된 **3M `alive_pullback` 절대 점수**가 production SSOT입니다.
+관심종목 상대 Z / 현금성 게이트 / UI 재보정 워크플로는 production 경로에 없습니다.
 
-- **ΔFMS(1D)**: 1일 가속도 변화
-- **ΔFMS(5D)**: 5일 가속도 변화
-- **FMS(현재)**: 현재 모멘텀 점수
-- **1M 수익률**: 1개월 수익률
+- 가산: 최근 구간 수익·`MID_DIP_RECOVERY`·이전 지지·`R_3M` softplus 바닥·상승일·grind 등
+- 감점: 최근 약세 시 `STALE_AFTER_RUN`, `RECENT_JUMP_SHARE_5D`
+- 거래적합성: `Tradeable` / `Filter_Status` (v5.1.0+, FMS에 `-999` 없음)
+- SSOT: `core/fms_features.py` (`PRODUCTION_ALIVE_PULLBACK_PARAMS`) · orchestration `core/fms.py`
+- **재보정 UI·`calibration/`·루트 `fms_recalib_*`는 v6에서 삭제.** 실험은 `scripts/`/`harness/`만, 승인 전 core에 섞지 않음
 
-### 표시 옵션
-
-- Top N: 5~60개 종목 선택
-- 꼬리 길이: 0~10일 이동 경로 (사이드바에서 설정)
-- 수익률/변동성 창: 21, 42, 63일 선택 가능 (사이드바에서 설정)
-
-## 🧰 배치 스캔 사용 (요약)
-
-- 배치 스캔은 정확도 중심의 오프라인 계산입니다. 실행/상태 확인은 앱 사이드바의 "📦 배치 스캔 관리"에서 가능합니다.
-- Windows 작업 스케줄러 설정 방법은 [`docs/README_BATCH.md`](docs/README_BATCH.md)를 참조하세요.
-- 앱/배치 모두 동일한 단일 FMS/필터 로직(`core/fms.py` · `core/fms_features.py`)을 사용합니다.
-- yfinance 레이트리밋 발생 시 지수 백오프로 최대 10회 재시도하며, 상장폐지/데이터 없음은 건너뜁니다.
-- **다국가 스캔**: USA(Finviz 스크리닝) + Korea(KOSPI 200 + KOSDAQ 150 + 국내 1배 ETF) 통합 스캔 지원
-- **유니버스 스캔 (v6)**: FREE 단일 — 미국(Finviz) + 한국(KOSPI200/KOSDAQ150/국내 1배 ETF).
-  IRP 모드·`korean_etf_univers.csv`는 v6에서 제거. 일일 배치는 `run_daily_batch.py` /
-  `run_batch_manual.bat` (HK는 디스크 CSV 보존·런타임 제외).
-
-## 📊 지표 설명
-
-### FMS (Fast Momentum Score)
-
-#### 최신 3개월 경로 기반 alive_pullback 전략
-
-v5.0.0 FMS는 정답셋 `cal_fms_20260730_190637`(n=147)에서
-NL→비중첩 피처→비선형 MC로 피팅한 **`alive_pullback`** 절대 점수입니다.
-관심종목 상대 Z-score는 사용하지 않습니다.
-
-- 가산: 최근 1주 수익·회복(alive), 중간 조정 후 회복(`MID_DIP_RECOVERY`),
-  이전 추세 지지, 절대 `R_3M` softplus 바닥, 최근 상승일 폭·grind
-- 감점: 최근이 약할 때의 `STALE_AFTER_RUN`, 단발 급등 비중(`RECENT_JUMP_SHARE_5D`)
-- 앱·배치 동일 절대 수식; 거래적합성은 `Tradeable`/`Filter_Status`로 분리 (v5.1.0, FMS에 `-999` 없음)
-- SSOT: `core/fms_features.py` (`PRODUCTION_ALIVE_PULLBACK_PARAMS`)
-
-## 🔁 FMS 재보정(원점 재피팅)
-
-재보정은 **최종 `saved_at`이 가장 최신인 완료 세션 하나**만 사용합니다.
-과거 정답셋을 합치지 않으며, production FMS는 benchmark로만 사용합니다.
-새 후보 점수는 0에서 시작합니다.
-
-### 1. UI에서 정답셋 수집
-
-1. 앱의 **FMS 재보정** 섹션에서 새 세션을 시작해 가격 snapshot을 고정합니다.
-2. Rebased 100 로그 차트와 Drawdown을 비교해 merge sort를 완료합니다.
-3. 인접 순위 약 10%를 재검토하고 세션이 `phase == "done"`이 될 때까지 저장합니다.
-
-### 2. 최신 세션 manifest와 피처 생성
-
-```bash
-python fms_recalib_build_features.py
-```
-
-- JSON `saved_at` 기준 최신 완료 세션 선택
-- ranking/snapshot hash와 development/audit split 기록
-- 사용자가 본 3M window에서 해석 가능한 피처 생성
-
-### 3. 원점 후보 피팅
-
-```bash
-python fms_recalib_refit.py
-```
-
-- sparse linear, monotone GAM, 제한 상호작용 모델 비교
-- fold 내부 정규화·L1 선택과 pairwise ordering loss
-- one-standard-error 규칙으로 단순 모델 우선
-- nested holdout, symbol bootstrap, LOO, 모든 review label 변형 검증
-
-개발 잔차 차트용 `calibration/` 패키지는 v6(Phase 3-1)에서 폐기되었습니다.
-production FMS는 `core/fms*`만 사용합니다. 역사적 절차는
-[`docs/FMS_RECALIBRATION_WORKFLOW.md`](docs/FMS_RECALIBRATION_WORKFLOW.md)를 참고하세요.
-
-### 4. 후보와 production의 분리
-
-- 후보 산출물: `fms_recalib_scratch_candidate.json`
-- 2026-07-29 승인 후보는 v4.6.0 production으로 승격되었습니다.
-- 다음 재보정에서도 `status=candidate_only_not_promoted`인 동안에는 당시 production을 계속 사용합니다.
-- inversion↓, Spearman↑, pair-delta↓와 안정성 검증을 모두 보고한 뒤
-  사용자 컨펌을 받아야만 `core/fms.py`에 승격합니다.
-
-전체 절차와 현재 후보 수식·검증 한계는
-[`docs/FMS_RECALIBRATION_WORKFLOW.md`](docs/FMS_RECALIBRATION_WORKFLOW.md)를 참고하십시오.
-
-## 🛠️ 기술 스택
+## 기술 스택
 
 - **Frontend**: Streamlit
 - **Data**: yfinance (Yahoo Finance API), finvizfinance (Finviz 스크리닝)
@@ -722,4 +601,4 @@ production FMS는 `core/fms*`만 사용합니다. 역사적 절차는
 
 ---
 
-**⚡ KRW Momentum Radar** - 모멘텀의 힘을 시각화하세요!
+**⚡ KRW Momentum Radar v6** — HTS 정합 · 지시 · 검증 실행 콕핏

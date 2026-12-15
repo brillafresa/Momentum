@@ -145,15 +145,16 @@
    KRX `추적배수`≠`일반` → HKEX L&I 코드대 → 미국 curated/스냅샷 티커(정확 일치, 과거 상장폐지 포함)
    → 한글 키워드 → 펀드 문맥 영문 규칙(`is_fund is not False`). 티커 배수 패턴·`PRO`/`INV`/`LEV` 부분문자열 금지.
 2. 정책 데이터 I/O는 `universe_utils.load_krx_tracking_labels` / `load_us_leveraged_inverse_denylist`
-   (파일 없으면 fail-open). 로더(`load_universe_file` FREE/IRP, `load_korean_universe`)와 Finviz 갱신 4단계에 적용.
+   (파일 없으면 fail-open). 로더(`load_universe_file` FREE 단일, `load_korean_universe`)와 Finviz 갱신에 적용
+   (v6: IRP 모드 제거; 당시 검증은 FREE/IRP 로더를 함께 테스트).
    관심종목 수동 추가는 미적용.
 3. KRX [13104] CSV → `scripts/build_krx_etf_tracking_multiple.py` → `policy_data/krx_etf_tracking_multiple.csv`
    (컬럼 SSOT `core.krx_universe.TRACKING_LABEL_COL = "TrackingLabel"`) → `scripts/build_korean_etf_universes_from_krx.py`
-   (IRP 1090행 / KR 933행, 주식 350행 보존 가드).
+   (당시 IRP 1090행 / KR 933행; **현재 스크립트는 `korean_universe.csv` ETF 부분만 재생성**, 주식 350행 보존 가드).
 4. 검증 하네스:
    - `tests/unit/test_leveraged_inverse_policy.py` — 근거 계층별 차단·오탐 방지(`0112X0.KS`, Short-Term Bond,
      Leveraged Loan, HK Properties, `is_fund=False` 주식), KRX 정규화/재생성 순수 함수.
-   - `tests/unit/test_universe_loader_leveraged_inverse.py` — tmp cwd에 Mock CSV·Mock 스냅샷 주입, FREE/IRP/KR 로더 제외·fail-open.
+   - `tests/unit/test_universe_loader_leveraged_inverse.py` — tmp cwd에 Mock CSV·Mock 스냅샷 주입, FREE(/레거시 IRP)·KR 로더 제외·fail-open.
    - `tests/contract/test_universe_csv_no_leveraged_inverse.py` — 체크인 4개 CSV 위반 0건, 스냅샷 스키마, 행 수·앵커·재포함 ETF.
    - `harness/report_universe_leveraged_inverse.py` — 오프라인 제외 리포트 (`--demo` 엣지 케이스).
 5. 편출 컷 `config.FMS_ACTION_CUT_EXIT` 1.5 → 0.75 (UI 라벨 전용). 경계: 0.75→적립중단, 0.749→편출,
@@ -359,7 +360,7 @@
 | `tests/contract/test_universe_csv_no_leveraged_inverse.py` | 체크인 유니버스 CSV 위반 0건 · KRX 스냅샷 스키마 | (pytest 포함) |
 | `harness/report_universe_leveraged_inverse.py` | 유니버스 CSV 제외 리포트 (오프라인) | `python -m harness.report_universe_leveraged_inverse` |
 | `harness/audit_backtest_buys_leveraged_inverse.py` | 백테스트 매수 이력 → 미국 L&I 큐레이션 누락 감사 (LIVE; 순수 헬퍼는 `test_audit_backtest_buys.py`) | `python -m harness.audit_backtest_buys_leveraged_inverse` |
-| `scripts/build_krx_etf_tracking_multiple.py` / `scripts/build_korean_etf_universes_from_krx.py` | KRX [13104] CSV → 추적배수 스냅샷 / 국내 ETF 유니버스 재생성 (운영 미import) | `--input <KRX_CSV>` |
+| `scripts/build_krx_etf_tracking_multiple.py` / `scripts/build_korean_etf_universes_from_krx.py` | KRX [13104] CSV → 추적배수 스냅샷 / `korean_universe.csv` ETF 재생성 (IRP CSV 미생성; 운영 미import) | `--input <KRX_CSV>` |
 
 검증 명령: `python -m pytest` 및 `python -m harness.run_fms_snapshot`.
 
@@ -379,7 +380,7 @@
 3. **피처**: `SEG_*` 비중첩 구간 + `PRIOR_SUPPORT_SIGN` (`core/fms_features.py`).
 4. **기본 적합 경로 (당시)**: `fms_recalib_nonlinear_mc.py` — **v6에서 calibration/·루트 스크립트 폐기**.
 5. **금지**: 자산군/티커 예외 규칙; 승인 전 production 변경.
-6. **문서 (역사)**: `docs/FMS_RECALIBRATION_WORKFLOW.md`.
+6. **문서 (역사)**: `docs/FMS_RECALIBRATION_WORKFLOW.md` (v6에서 파일 삭제 · 참고만).
 
 ### 2026-07-30 세션 — 현금성 ETF 과대평가 게이트 (v4.6.1)
 
@@ -407,7 +408,7 @@
 5. **산출물**: 승인 전 `candidate_only_not_promoted`, 승인 후 `promoted_to_production` 상태를 기록한다.
 6. **승격 당시**: 사용자 승인 후 10개 축 sparse-linear 수식과 고정 normalization을 반영했다.
    고정 normalization은 v4.7.0에서 관심종목 상대 Z로 대체되었고 가중치만 유지된다.
-7. **상세 절차**: `docs/FMS_RECALIBRATION_WORKFLOW.md`가 재보정 운영 문서 SSOT이다.
+7. **상세 절차 (당시)**: `docs/FMS_RECALIBRATION_WORKFLOW.md` (v6에서 삭제 · production은 `core/fms*`만).
 
 ### 2026-07-29 세션 — production FMS 최근 우상향 튜닝 (v4.5.1)
 
@@ -550,15 +551,14 @@ KRW Momentum Radar(v6)는 FMS(모멘텀 스코어)·거래 적합성 필터·일
 
 ## 4. 백테스트 / 리캘리브레이션 검증 룰
 
-1. 피처 테이블·세션 JSON·스냅샷은 **읽기 전용 입력**으로 취급한다.
-   production benchmark는 **core API만** 사용한다 (`calibration/` 폐기).
-2. 역사적 워크플로 문서: [`docs/FMS_RECALIBRATION_WORKFLOW.md`](docs/FMS_RECALIBRATION_WORKFLOW.md)
-   — 자연어 → 비중첩 피처 → 비선형 → MC 경쟁(참고용).
-3. 튜닝 결과가 라이브 FMS와 어긋나면 **튜닝 쪽 복제 공식을 폐기**하고 production 경로에 맞춘다.
+1. production benchmark·스코어는 **`core/fms*` API만** 사용한다 (`calibration/`·루트 `fms_recalib_*` 폐기).
+2. 재보정 UI/워크플로 문서는 v6에서 **삭제**되었다. 역사적 절차(NL → 비중첩 피처 → 비선형 → MC)는
+   CHANGELOG·work-plans·본 문서 §0 세션 메모를 참고한다.
+3. 튜닝/실험 결과가 라이브 FMS와 어긋나면 **복제 공식을 폐기**하고 production 경로에 맞춘다.
 4. 오프라인 실험 스크립트는 `scripts/` 또는 `harness/`에만 두고,
-   프로덕션 엔트리포인트에 실험 코드를 남기지 않는다.
-5. 사람 랭킹과 알고리즘 점수를 비교할 때도 **동일 reference 패널**을 사용한다 (레거시 Z 경로).
-6. 재보정 정답셋이 필요하면 **최종 저장 시각이 가장 최신인 완료 세션 하나만** 사용한다.
+   프로덕션 엔트리포인트(`app.py`, `run_daily_batch.py`)에 실험 코드를 남기지 않는다.
+5. 사람 랭킹과 알고리즘 점수를 비교할 때도 **동일 입력 패널**을 사용한다 (레거시 Z는 archived 계약만).
+6. 새 후보를 실험할 때도 **최종 저장 시각이 가장 최신인 완료 세션 하나만** 쓰고, 승인 전 core에 섞지 않는다.
 7. 자산군 예외 규칙은 금지한다. BackTestMomentum 동기화는
    `../BackTestMomentum/scripts/check_momentum_sync.py --momentum . --strict-fms` (IN SYNC).
 

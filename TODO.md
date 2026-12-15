@@ -9,6 +9,13 @@
 
 ## 완료됨
 
+### 2026-12-15 — 문서 MD→코드 전수 정합 (v6.0.8+)
+
+- [x] README: Radar/재보정/IRP 스테이르 → 4탭 콕핏·배치·continuity·ops_performance
+- [x] OPERATOR_MANUAL: HTS 1차 6슬롯 · README_BATCH 일일 배치 재작성
+- [x] docs 인덱스/CONTRIBUTING/DEPLOYMENT/scripts README · HARNESS/`.cursorrules` 잔존 링크 정리
+- [x] SemVer 미범프 · 브랜치+PR (승인 전 미머지)
+
 ### 2026-12-15 — 세션 마무리 (docs: v6 레거시 정리)
 
 - [x] `.cursorrules` / `HARNESS_RULES.md`: IRP·`calibration/`·3탭 잔존 문구 → v6.0.8 4탭·FREE·strategy/ui

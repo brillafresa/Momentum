@@ -73,7 +73,7 @@ Momentum/
 ├── README.md                 # 제품 개요
 ├── app.py                    # 메인 Streamlit 4탭 실행 콕핏 (v6.0.8)
 ├── run_daily_batch.py        # 일일 배치 CLI (US+KR · 레짐 · state 스냅샷)
-├── run_scan_batch.py         # [과도기] 유니버스 스캔 CLI (thin orchestration)
+├── run_scan_batch.py         # [deprecated] → run_daily_batch 래퍼 (스케줄러 호환)
 ├── start.bat / run_batch_manual.bat
 ├── config.py                 # FMS_FORMULA 등 설정
 ├── analysis_utils.py         # [과도기] 공통 분석 유틸 + core/adapters re-export 셔임
@@ -204,8 +204,8 @@ Momentum/
   orchestration·`Tradeable`/`Filter_Status`는 `core/fms.py`.
 - **경로 ΔFMS 하네스**: `harness/compare_batch_ui_fms.py` (운영 미import).
 - **native as-of 회귀**: `tests/unit/test_native_asof_calendar.py` (운영 미import).
-- **재보정**: `calibration/` 패키지는 v6에서 폐기. 역사적 워크플로는 `docs/FMS_RECALIBRATION_WORKFLOW.md` 참고.
-  레거시 sparse 계약은 `score_legacy_sparse_fms_features` + 단위 테스트로만 유지.
+- **재보정**: `calibration/`·루트 `fms_recalib_*`·`docs/FMS_RECALIBRATION_WORKFLOW.md`는 v6에서 삭제.
+  실험은 `scripts/`/`harness/`만. 레거시 sparse 계약은 `score_legacy_sparse_fms_features` + 단위 테스트로만 유지.
 - **거래 적합성 필터 (v5.1.0)**: True Range/MED3로 `Tradeable=False` + `Filter_Status` 설정.
   FMS는 덮어쓰지 않음. 신규 스캔 저장/로드만 `tradeable_only`로 제외.
   - 치명적 변동성: 63거래일 내 True Range 기반 일일 변동폭 30% 초과 시 실격(가격 갭 포함)

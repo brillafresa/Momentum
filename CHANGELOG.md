@@ -9,9 +9,13 @@
 
 ### 문서
 
-- `.cursorrules` · `HARNESS_RULES.md`: v6 현행화 — IRP/`watchlist_irp`/`korean_etf_univers`,
-  `calibration/`·`fms_recalib_*`, 3탭 UI 잔존 서술을 제거하고 4탭 콕핏·FREE 단일·
-  `strategy/`/`ui/`/`run_daily_batch.py` 기준으로 정리 (SemVer 미범프).
+- **MD→코드 전수 정합 (v6.0.8+)**: README에서 레거시 Radar(가속보드·RV맵·탐색 UI)·활성 FMS 재보정
+  절차·IRP 유니버스 서술을 제거하고 4탭 콕핏·HTS 6슬롯·`run_daily_batch`·ops_performance·continuity로 교체.
+- `docs/OPERATOR_MANUAL.md`: 1차 업로드 “4파일” → **6파일**(0621·0655·0632·9453·8570·9380).
+- `docs/README_BATCH.md`: 일일 배치/`state/` 출력 기준으로 재작성 (IRP·`scan_results_*` 제거).
+- `docs/README.md` · `CONTRIBUTING.md` · `DEPLOYMENT.md` · `scripts/README.md`: 삭제된
+  `FMS_RECALIBRATION_WORKFLOW` 링크·`watchlist_irp` 커밋 규칙·IRP 유니버스 재생성 문구 정리.
+- `.cursorrules` · `HARNESS_RULES.md`: `run_scan_batch` deprecated · 재보정 문서 삭제 반영 (SemVer 미범프).
 
 ## [6.0.8] - 2026-12-15
 
