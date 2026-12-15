@@ -1,13 +1,18 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-15** (KST) · 제품 버전 **v6.0.7**
+> 최종 갱신: **2026-12-15** (KST) · 제품 버전 **v6.0.8**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-15 — v6.0.8 세부 종목 selectbox 이중 초기화 경고
+
+- [x] `detail_selectbox`에서 `index=` 제거 · session_state만 사용
+- [x] `test_app_v6_smoke` · 승인 전 미머지 PR
 
 ### 2026-12-15 — v6.0.7 세부 종목 내비 Streamlit 상태 오류
 

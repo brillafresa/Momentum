@@ -1,6 +1,6 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v6.0.7**은 BackTestMomentum v2.0.0 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
+⚡ **KRW Momentum Radar v6.0.8**은 BackTestMomentum v2.0.0 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
 
 ## 🌟 주요 기능
 
@@ -225,7 +225,11 @@ production FMS는 `core/fms*`만 사용합니다. 역사적 절차는
 
 ## 📝 버전 히스토리
 
-### v6.0.7 (현재)
+### v6.0.8 (현재)
+
+- **세부 종목 selectbox**: `index=` + session_state 이중 초기화 경고 제거 (session_state만 사용)
+
+### v6.0.7
 
 - **세부 종목 내비**: ▲/▼/⏬를 `on_click`으로 전환 — selectbox 키를 위젯 생성 후에 바꾸던 Streamlit 오류 수정
 

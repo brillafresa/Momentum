@@ -5,6 +5,18 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.0.8] - 2026-12-15
+
+### 수정
+
+- **세부 종목 selectbox 이중 초기화 경고**: `detail_selectbox`에 `index=`와
+  `st.session_state[DETAIL_SELECT_KEY]`를 동시에 넣어 Streamlit이 내던
+  dual-init 경고를 제거. 선택은 session_state만 사용 (`index=` 생략).
+
+### 테스트
+
+- `test_app_v6_smoke`: `index=detail_idx` 부재 · `key=DETAIL_SELECT_KEY` · v6.0.8.
+
 ## [6.0.7] - 2026-12-15
 
 ### 수정
