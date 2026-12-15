@@ -5,6 +5,18 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.0.6] - 2026-12-15
+
+### 수정
+
+- **세부 종목 컨트롤 정렬**: `세부 종목` 제목을 행 위로 분리하고, 셀렉트와 ▲/▼/⏬를
+  한 줄에 배치 (`label_visibility="collapsed"` + `columns(..., vertical_alignment="bottom")`).
+  셀렉트 라벨이 위쪽을 차지해 버튼과 세로로 어긋나던 문제를 해소.
+
+### 테스트
+
+- `test_app_v6_smoke`: collapsed label · bottom vertical_alignment · v6.0.6 문자열.
+
 ## [6.0.5] - 2026-12-15
 
 ### 수정

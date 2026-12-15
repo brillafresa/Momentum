@@ -1,13 +1,18 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-15** (KST) · 제품 버전 **v6.0.5**
+> 최종 갱신: **2026-12-15** (KST) · 제품 버전 **v6.0.6**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-15 — v6.0.6 세부 종목 컨트롤 정렬
+
+- [x] `세부 종목` 제목 분리 · 셀렉트+▲▼⏬ 한 줄 (`label_visibility=collapsed`, `vertical_alignment=bottom`)
+- [x] `test_app_v6_smoke` · 승인 전 미머지 PR
 
 ### 2026-12-15 — v6.0.5 포트폴리오 그래프 UX (보유 비교 · 세부)
 

@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.0.5
+# KRW Momentum Radar - v6.0.6
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -93,7 +93,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.0.5", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.0.6", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -128,7 +128,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.0.5")
+st.title("⚡ KRW Momentum Radar v6.0.6")
 
 
 def _today_kst() -> str:
@@ -1257,7 +1257,25 @@ with tab2:
         st.session_state[DETAIL_INDEX_KEY] = detail_idx
         st.session_state[DETAIL_SELECT_KEY] = detail_sym
 
-        nav1, nav2, nav3, nav4 = st.columns([11, 1, 1, 1])
+        # Title above; select + ▲▼⏬ on one row (collapsed label keeps widgets aligned).
+        st.markdown("**세부 종목**")
+        nav1, nav2, nav3, nav4 = st.columns(
+            [11, 1, 1, 1],
+            vertical_alignment="bottom",
+        )
+        with nav1:
+            pick = st.selectbox(
+                "세부 종목",
+                ordered_held,
+                index=detail_idx,
+                format_func=lambda s: option_labels.get(
+                    s, display_name_for_symbol(s, ticker_names_tab2)
+                ),
+                key=DETAIL_SELECT_KEY,
+                label_visibility="collapsed",
+            )
+            if pick in ordered_held:
+                st.session_state[DETAIL_INDEX_KEY] = ordered_held.index(pick)
         with nav2:
             if st.button(
                 "▲",
@@ -1294,18 +1312,6 @@ with tab2:
                     st.session_state[DETAIL_SELECT_KEY] = ordered_held[-1]
                     st.session_state[DETAIL_INDEX_KEY] = len(ordered_held) - 1
                     st.rerun()
-        with nav1:
-            pick = st.selectbox(
-                "세부 종목",
-                ordered_held,
-                index=detail_idx,
-                format_func=lambda s: option_labels.get(
-                    s, display_name_for_symbol(s, ticker_names_tab2)
-                ),
-                key=DETAIL_SELECT_KEY,
-            )
-            if pick in ordered_held:
-                st.session_state[DETAIL_INDEX_KEY] = ordered_held.index(pick)
 
         pos = port.positions[pick]
         snap_row = (

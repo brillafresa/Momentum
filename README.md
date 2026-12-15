@@ -1,6 +1,6 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v6.0.5**은 BackTestMomentum v2.0.0 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
+⚡ **KRW Momentum Radar v6.0.6**은 BackTestMomentum v2.0.0 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
 
 ## 🌟 주요 기능
 
@@ -228,7 +228,11 @@ python -m calibration.fms_recalib_plot_residuals
 
 ## 📝 버전 히스토리
 
-### v6.0.5 (현재)
+### v6.0.6 (현재)
+
+- **세부 종목 UI**: 제목 분리 · 셀렉트와 ▲/▼/⏬를 한 줄로 정렬
+
+### v6.0.5
 
 - **보유 비교 · 세부**: v5식 레전드 여백·표시명, FMS 순위+종목명 셀렉트, 패널 캐시로 티커 전환 가속, 기본 기간 3M
 

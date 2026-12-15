@@ -23,7 +23,9 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "이력 · 감사 · 설정" in src
     assert "배치 · 연속성" in src
     assert "v6.0" in src
-    assert "v6.0.5" in src
+    assert "v6.0.6" in src
+    assert "label_visibility=\"collapsed\"" in src or "label_visibility='collapsed'" in src
+    assert "vertical_alignment=\"bottom\"" in src or "vertical_alignment='bottom'" in src
     assert "block-container" in src
     assert "padding-top: 1.0rem" in src
     assert "format_gates_us_kr" in src
