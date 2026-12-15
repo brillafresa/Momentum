@@ -5,6 +5,21 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.0.4] - 2026-12-15
+
+### 수정
+
+- **HTS 슬롯 오탐**: 실제 Kairos **0632** 수출본은 `거래소=KRX`·`주문실행기간`을 갖고
+  종목코드가 없어도 **국내 예약**이다. 기존 검증기는 bare `거래소` 컬럼을 해외(9453)
+  전용으로 취급해 오차단했다. 거래소 **셀 값**·KR/US 전용 헤더로 분리.
+- **빈 9380**: 해외 자동주문 헤더만 있는 CSV(`거래소`, `종목코드`)를 8570과 동점으로
+  오차단하지 않도록 헤더 지문 보강.
+
+### 테스트
+
+- Kairos 형태 fixture: `0632_reserve_kr_kairos` · `9453_reserve_us_kairos` ·
+  `9380_auto_us_kairos_empty` · `8570_auto_kr_kairos` + `test_hts_slot_validate` 회귀.
+
 ## [6.0.3] - 2026-12-15
 
 ### 수정

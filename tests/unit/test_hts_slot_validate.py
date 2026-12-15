@@ -60,6 +60,40 @@ def test_kairos_variants_accepted():
     assert validate_hts_slot("0655", FIXTURES / "0655_cash_wide_kairos.csv").ok
 
 
+def test_kairos_0632_with_exchange_column_not_detected_as_9453():
+    """Real Kairos 0632 exports 거래소=KRX without 종목코드 — must stay 0632."""
+    path = FIXTURES / "0632_reserve_kr_kairos.csv"
+    check = validate_hts_slot("0632", path)
+    assert check.ok, check.message
+    assert check.detected_as == "0632"
+    df = read_hts_csv(path)
+    assert classify_hts_csv(df) == "0632"
+    scores = score_hts_slots(df)
+    assert scores["0632"] > scores["9453"]
+
+
+def test_kairos_9453_still_wins_over_0632():
+    path = FIXTURES / "9453_reserve_us_kairos.csv"
+    check = validate_hts_slot("9453", path)
+    assert check.ok, check.message
+    assert classify_hts_csv(read_hts_csv(path)) == "9453"
+
+
+def test_kairos_9380_empty_header_not_detected_as_8570():
+    """Empty US auto-order CSV still has bare 거래소 (not 주문거래소)."""
+    path = FIXTURES / "9380_auto_us_kairos_empty.csv"
+    check = validate_hts_slot("9380", path)
+    assert check.ok, check.message
+    assert check.detected_as == "9380"
+
+
+def test_kairos_8570_with_order_exchange_accepted():
+    path = FIXTURES / "8570_auto_kr_kairos.csv"
+    check = validate_hts_slot("8570", path)
+    assert check.ok, check.message
+    assert classify_hts_csv(read_hts_csv(path)) == "8570"
+
+
 def test_lookalike_reserve_headers_without_market_data_fail_closed(tmp_path):
     """Shared reserve headers alone must not loosely accept KR vs US slots."""
     path = tmp_path / "ambiguous.csv"

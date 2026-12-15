@@ -1,6 +1,6 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v6.0.3**은 BackTestMomentum v2.0.0 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
+⚡ **KRW Momentum Radar v6.0.4**은 BackTestMomentum v2.0.0 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
 
 ## 🌟 주요 기능
 
@@ -228,7 +228,10 @@ python -m calibration.fms_recalib_plot_residuals
 
 ## 📝 버전 히스토리
 
-### v6.0.3 (현재)
+### v6.0.4 (현재)
+- **HTS 슬롯 오탐 수정**: Kairos 0632(`거래소=KRX`, 종목코드 없음)를 9453으로 오인하지 않음 · 빈 9380 헤더를 8570으로 오인하지 않음
+
+### v6.0.3
 - **HTS 슬롯 검증**: 1·2차 업로드에서 잘못된/유사 CSV fail-closed
 - **예약·게이트**: 예약 실행일 우선·과거일 제외 · BRAKE_ZERO 해제 후 live gate로 매수 재개
 
