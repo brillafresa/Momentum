@@ -130,6 +130,7 @@ def test_append_only_monthly_shard(tmp_path: Path):
         regime={"effective_gate": {"US": "NORMAL", "KR": "BRAKE_ZERO"}},
         batch_meta={"snapshot_date": "2026-12-12", "asof_kr": "2026-12-12"},
         rejected_tickers=["SKIP"],
+        pre_holdings={"AAPL": 10, "WEAK": 5},
     )
     path = append_ops_record(tmp_path, rec)
     assert path == ledger_path(tmp_path, "2026-12-15")
@@ -149,6 +150,7 @@ def test_append_only_monthly_shard(tmp_path: Path):
     assert "noise_key_should_drop" not in row0["diagnostics"]
     assert row0["portfolio_post"]["n_slots_in"] >= 1
     assert row0["instructions"]["plan"]["counts"]["buy"] == 1
+    assert row0["pre_holdings"]["AAPL"] == 10.0
 
 
 def test_verify_record_status_counts(tmp_path: Path):

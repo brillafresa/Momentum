@@ -56,6 +56,14 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "운용 성과 분석 다운로드" in src
     # refresh must not hide commit — rehydrate + labeled commit section
     assert "_rehydrate_preview_from_disk" in src
+    assert "preserve_committed_plan" in src
+    assert "resolve_verify_pre_parse" in src
+    assert "pre_holdings" in src
+    assert "pre = post" not in src
+    assert "아침 1차 잔고가 없어 이행 검증을 중단합니다" in src
+    assert "checked_ids" in src
+    assert "verify_execution(" in src
+    assert "checked_ids" not in src.split("verify_execution(")[1][:400]
     assert "지시서 최종 확정" in src
     assert "2-b. 지시서 최종 확정" in src
     assert "_format_checklist_label" in src

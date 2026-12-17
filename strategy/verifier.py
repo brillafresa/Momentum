@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from strategy.models import (
     AutoOrderAction,
     ExecutionPlan,
+    HtsHolding,
     HtsParseResult,
     OrderIntent,
     Side,
@@ -19,6 +20,70 @@ from strategy.reservation_net import is_open_reservation
 
 def _holdings_qty(parsed: HtsParseResult) -> Dict[str, float]:
     return {h.ticker: float(h.shares) for h in parsed.holdings}
+
+
+def holdings_qty_snapshot(parsed: Optional[HtsParseResult]) -> Dict[str, float]:
+    """Ticker → morning share count for session persistence."""
+    if parsed is None:
+        return {}
+    return _holdings_qty(parsed)
+
+
+def _market_for_ticker(ticker: str) -> str:
+    text = str(ticker or "")
+    if text.endswith(".KS") or text.endswith(".KQ"):
+        return "KR"
+    return "US"
+
+
+def parse_from_holdings_qty(shares: Mapping[str, Any]) -> HtsParseResult:
+    """Rebuild a qty-only parse so verify can run from a saved morning snapshot."""
+    holdings: List[HtsHolding] = []
+    for raw_ticker, raw_qty in dict(shares or {}).items():
+        ticker = str(raw_ticker or "").strip()
+        if not ticker:
+            continue
+        try:
+            qty = float(raw_qty)
+        except (TypeError, ValueError):
+            continue
+        if qty <= 0:
+            continue
+        market = _market_for_ticker(ticker)
+        holdings.append(
+            HtsHolding(
+                ticker=ticker,
+                name=ticker,
+                market=market,
+                shares=qty,
+                avg_price=0.0,
+                last_price=0.0,
+                cost_basis_krw=0.0,
+                eval_amount_krw=0.0,
+                pnl_krw=0.0,
+                return_pct=0.0,
+                row_type="stock_kr" if market == "KR" else "stock_us",
+            )
+        )
+    return HtsParseResult(holdings=holdings)
+
+
+def resolve_verify_pre_parse(
+    preview_parse: Optional[HtsParseResult],
+    saved_holdings: Optional[Mapping[str, Any]],
+) -> Optional[HtsParseResult]:
+    """Morning baseline for 2nd-upload verify.
+
+    Prefer live/rehydrated ``preview_parse``. If that is gone, use committed
+    ``pre_holdings``. Never substitute the 2nd-upload parse as the morning book.
+    """
+    if preview_parse is not None:
+        return preview_parse
+    if saved_holdings is None:
+        return None
+    if not isinstance(saved_holdings, Mapping):
+        return None
+    return parse_from_holdings_qty(saved_holdings)
 
 
 def _reservations_by_ticker(parsed: HtsParseResult) -> Dict[str, List]:
@@ -42,10 +107,21 @@ def _check_sell(
 ) -> VerifyItem:
     ticker = intent.ticker
     if post_qty is None:
-        # fully gone
-        if intent.qty >= pre_qty:
+        # Remaining qty 0 is a completed liquidation, even when the instruction
+        # was only a daily slice. Missing morning qty is not a fill.
+        if pre_qty <= 0:
+            return VerifyItem(
+                ticker, "sell", VerifyStatus.MISSING.value, "position gone unexpected"
+            )
+        dropped = pre_qty
+        if abs(dropped - float(intent.qty or 0)) < 1e-6:
             return VerifyItem(ticker, "sell", VerifyStatus.EXECUTED.value, "fully sold")
-        return VerifyItem(ticker, "sell", VerifyStatus.MISSING.value, "position gone unexpected")
+        return VerifyItem(
+            ticker,
+            "sell",
+            VerifyStatus.EXECUTED.value,
+            f"fully sold (slice {intent.qty}, dropped {dropped})",
+        )
 
     dropped = pre_qty - post_qty
     # Require an actual share decrease. (qty==0 and dropped==0 used to false-pass as

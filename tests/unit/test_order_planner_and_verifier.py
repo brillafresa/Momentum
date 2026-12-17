@@ -15,7 +15,10 @@ from strategy.models import (
 )
 from strategy.order_planner import build_execution_plan, round_krx_tick, round_us_tick
 from strategy.rules import ChampionRules
-from strategy.verifier import verify_execution
+from strategy.verifier import (
+    resolve_verify_pre_parse,
+    verify_execution,
+)
 
 
 def test_krx_tick_bands():
@@ -300,3 +303,164 @@ def test_verify_sell_qty_zero_unchanged_is_missing_not_executed():
     assert len(vr.items) == 1
     assert vr.items[0].status == VerifyStatus.MISSING.value
     assert "sold 0" not in (vr.items[0].detail or "")
+
+
+def _kr_holding(ticker: str, shares: float) -> HtsHolding:
+    return HtsHolding(
+        ticker=ticker,
+        name=ticker,
+        market="KR",
+        shares=shares,
+        avg_price=1.0,
+        last_price=1.0,
+        cost_basis_krw=shares,
+        eval_amount_krw=shares,
+        pnl_krw=0.0,
+        return_pct=0.0,
+        row_type="stock_kr",
+    )
+
+
+def test_verify_intraday_partial_sell_without_reservation():
+    """Slice fill is EXECUTED from share drop even if 0632 has no open sell."""
+    from strategy.models import ExecutionPlan
+
+    pre = HtsParseResult(holdings=[_kr_holding("035900.KQ", 25), _kr_holding("251970.KQ", 11)])
+    post = HtsParseResult(
+        holdings=[_kr_holding("035900.KQ", 23), _kr_holding("251970.KQ", 10)],
+        reservations=[],
+    )
+    plan = ExecutionPlan(
+        scheduled_sells=[
+            OrderIntent("035900.KQ", "SELL", 2, "SCHEDULED", "SCHEDULED_LIQ", market="KR"),
+            OrderIntent("251970.KQ", "SELL", 1, "SCHEDULED", "SCHEDULED_LIQ", market="KR"),
+        ]
+    )
+    vr = verify_execution(plan, pre_parse=pre, post_parse=post)
+    statuses = {i.ticker: (i.status, i.detail) for i in vr.items}
+    assert statuses["035900.KQ"][0] == VerifyStatus.EXECUTED.value
+    assert statuses["035900.KQ"][1] == "sold 2.0"
+    assert statuses["251970.KQ"][0] == VerifyStatus.EXECUTED.value
+    assert statuses["251970.KQ"][1] == "sold 1.0"
+
+
+def test_verify_value_slice_and_full_exit_and_reservation():
+    from strategy.models import ExecutionPlan, ReservationOrder
+
+    pre = HtsParseResult(
+        holdings=[
+            _kr_holding("012750.KS", 6),
+            _kr_holding("122870.KQ", 2),
+            HtsHolding(
+                ticker="RRC",
+                name="RRC",
+                market="US",
+                shares=15,
+                avg_price=1.0,
+                last_price=1.0,
+                cost_basis_krw=15,
+                eval_amount_krw=15,
+                pnl_krw=0,
+                return_pct=0,
+                row_type="stock_us",
+            ),
+        ]
+    )
+    post = HtsParseResult(
+        holdings=[
+            _kr_holding("012750.KS", 4),
+            HtsHolding(
+                ticker="RRC",
+                name="RRC",
+                market="US",
+                shares=15,
+                avg_price=1.0,
+                last_price=1.0,
+                cost_basis_krw=15,
+                eval_amount_krw=15,
+                pnl_krw=0,
+                return_pct=0,
+                row_type="stock_us",
+            ),
+        ],
+        reservations=[
+            ReservationOrder(
+                ticker="RRC",
+                name="RRC",
+                market="US",
+                side="SELL",
+                qty=15,
+                filled_qty=0,
+                status="접수완료",
+                reservation_id="U1",
+                target_date="2026-12-18",
+                is_error=False,
+            )
+        ],
+    )
+    plan = ExecutionPlan(
+        emergency_sells=[
+            OrderIntent("RRC", "SELL", 15, "EMERGENCY", "EXIT_HARD_STOP", market="US"),
+        ],
+        scheduled_sells=[
+            OrderIntent(
+                "012750.KS",
+                "SELL",
+                0,
+                "SCHEDULED",
+                "SCHEDULED_LIQ",
+                target_value_krw=200_000.0,
+                market="KR",
+            ),
+            OrderIntent("122870.KQ", "SELL", 2, "SCHEDULED", "SCHEDULED_LIQ", market="KR"),
+        ],
+    )
+    vr = verify_execution(plan, pre_parse=pre, post_parse=post, asof="2026-12-17")
+    by = {(i.ticker, i.category): i for i in vr.items}
+    assert by[("RRC", "sell")].status == VerifyStatus.RESERVED_OK.value
+    assert by[("012750.KS", "sell")].status == VerifyStatus.EXECUTED.value
+    assert by[("012750.KS", "sell")].detail == "value sell progress"
+    assert by[("122870.KQ", "sell")].status == VerifyStatus.EXECUTED.value
+    assert by[("122870.KQ", "sell")].detail == "fully sold"
+
+
+def test_verify_partial_drop_mismatch_and_slice_full_exit():
+    from strategy.models import ExecutionPlan
+
+    pre = HtsParseResult(holdings=[_kr_holding("035900.KQ", 25)])
+    post_mismatch = HtsParseResult(holdings=[_kr_holding("035900.KQ", 24)])
+    post_gone = HtsParseResult(holdings=[])
+    plan = ExecutionPlan(
+        scheduled_sells=[
+            OrderIntent("035900.KQ", "SELL", 2, "SCHEDULED", "SCHEDULED_LIQ", market="KR"),
+        ]
+    )
+    mismatch = verify_execution(plan, pre_parse=pre, post_parse=post_mismatch)
+    assert mismatch.items[0].status == VerifyStatus.QTY_MISMATCH.value
+    gone = verify_execution(plan, pre_parse=pre, post_parse=post_gone)
+    assert gone.items[0].status == VerifyStatus.EXECUTED.value
+    assert "fully sold" in (gone.items[0].detail or "")
+
+
+def test_verify_same_book_without_fill_is_missing():
+    from strategy.models import ExecutionPlan
+
+    book = HtsParseResult(holdings=[_kr_holding("035900.KQ", 25)])
+    plan = ExecutionPlan(
+        scheduled_sells=[
+            OrderIntent("035900.KQ", "SELL", 2, "SCHEDULED", "SCHEDULED_LIQ", market="KR"),
+        ]
+    )
+    vr = verify_execution(plan, pre_parse=book, post_parse=book)
+    assert vr.items[0].status == VerifyStatus.MISSING.value
+
+
+def test_resolve_verify_pre_parse_never_uses_missing_as_empty_fill():
+    preview = HtsParseResult(holdings=[_kr_holding("035900.KQ", 25)])
+    assert resolve_verify_pre_parse(preview, {"035900.KQ": 1}) is preview
+    restored = resolve_verify_pre_parse(None, {"035900.KQ": 25, "122870.KQ": 2})
+    assert restored is not None
+    qty = {h.ticker: h.shares for h in restored.holdings}
+    assert qty["035900.KQ"] == 25
+    assert qty["122870.KQ"] == 2
+    assert resolve_verify_pre_parse(None, None) is None

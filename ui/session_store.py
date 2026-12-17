@@ -51,6 +51,7 @@ def empty_session(date: str) -> Dict[str, Any]:
         "reason_by_ticker": {},
         "checked_ids": [],
         "verify_result": None,
+        "pre_holdings": None,
         "settings_overrides": {"ignored_tickers": list(DEFAULT_IGNORED)},
     }
 
