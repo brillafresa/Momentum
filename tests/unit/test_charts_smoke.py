@@ -16,6 +16,7 @@ from ui.charts import (
     make_drawdown_fig,
     rebase_100,
     shared_rebased_log_range,
+    slice_prices_for_period,
     sort_symbols_by_fms,
 )
 
@@ -36,6 +37,15 @@ def test_rebase_100_first_point():
 
 def test_default_chart_period_is_3m():
     assert DEFAULT_CHART_PERIOD == "3M"
+
+
+def test_slice_prices_for_period_3m_keeps_last_63_rows():
+    prices = _panel(80)
+    sliced = slice_prices_for_period(prices, "3M")
+    assert len(sliced) == 63
+    assert list(sliced.index) == list(prices.index[-63:])
+    short = slice_prices_for_period(_panel(40), DEFAULT_CHART_PERIOD)
+    assert len(short) == 40
 
 
 def test_comparison_and_detail_figs():

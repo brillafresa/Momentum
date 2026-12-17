@@ -7,6 +7,18 @@
 
 ## [Unreleased]
 
+### 문서
+
+- **MD→코드 전수 정합 (v6.0.8+)**: README에서 레거시 Radar(가속보드·RV맵·탐색 UI)·활성 FMS 재보정
+  절차·IRP 유니버스 서술을 제거하고 4탭 콕핏·HTS 6슬롯·`run_daily_batch`·ops_performance·continuity로 교체.
+- `docs/OPERATOR_MANUAL.md`: 1차 업로드 “4파일” → **6파일**(0621·0655·0632·9453·8570·9380).
+- `docs/README_BATCH.md`: 일일 배치/`state/` 출력 기준으로 재작성 (IRP·`scan_results_*` 제거).
+- `docs/README.md` · `CONTRIBUTING.md` · `DEPLOYMENT.md` · `scripts/README.md`: 삭제된
+  `FMS_RECALIBRATION_WORKFLOW` 링크·`watchlist_irp` 커밋 규칙·IRP 유니버스 재생성 문구 정리.
+- `.cursorrules` · `HARNESS_RULES.md`: `run_scan_batch` deprecated · 재보정 문서 삭제 반영 (SemVer 미범프).
+
+## [6.0.9] - 2026-12-17
+
 ### 수정
 
 - **2차 이행 검증 1차 잔고**: 지시 확정 뒤에도 아침 0621·0655를 `preview_parse`로 복원한다.
@@ -17,15 +29,14 @@
   `이름 (티커)`, 캡션은 `티커 · 이름`, 호버는 포트폴리오 세부와 같은
   `display_name_for_symbol`을 쓴다. 후보 패널에 기간 셀렉트는 추가하지 않는다.
 
-### 문서
+### 테스트
 
-- **MD→코드 전수 정합 (v6.0.8+)**: README에서 레거시 Radar(가속보드·RV맵·탐색 UI)·활성 FMS 재보정
-  절차·IRP 유니버스 서술을 제거하고 4탭 콕핏·HTS 6슬롯·`run_daily_batch`·ops_performance·continuity로 교체.
-- `docs/OPERATOR_MANUAL.md`: 1차 업로드 “4파일” → **6파일**(0621·0655·0632·9453·8570·9380).
-- `docs/README_BATCH.md`: 일일 배치/`state/` 출력 기준으로 재작성 (IRP·`scan_results_*` 제거).
-- `docs/README.md` · `CONTRIBUTING.md` · `DEPLOYMENT.md` · `scripts/README.md`: 삭제된
-  `FMS_RECALIBRATION_WORKFLOW` 링크·`watchlist_irp` 커밋 규칙·IRP 유니버스 재생성 문구 정리.
-- `.cursorrules` · `HARNESS_RULES.md`: `run_scan_batch` deprecated · 재보정 문서 삭제 반영 (SemVer 미범프).
+- `test_order_planner_and_verifier`: 장중 일부 매도 · 금액 슬라이스 · 전량 매도 ·
+  1차 부재 시 `resolve_verify_pre_parse`.
+- `test_session_store` / `test_ops_performance`: `pre_holdings` 라운드트립.
+- `test_charts_smoke`: `slice_prices_for_period(..., "3M")` 63봉.
+- `test_pack_ops_continuity`: 세션·성과 원장 JSON의 `pre_holdings`가 ZIP에 포함.
+- `test_app_v6_smoke`: 후보 3M·종목명 · 2차 검증 1차 잔고 중단 문구 · v6.0.9.
 
 ## [6.0.8] - 2026-12-15
 
