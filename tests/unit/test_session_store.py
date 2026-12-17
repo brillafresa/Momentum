@@ -24,6 +24,11 @@ def test_session_roundtrip_and_checkbox(tmp_path: Path):
     assert loaded["date"] == "2026-12-13"
     assert loaded["rejected_tickers"] == ["AAA"]
     assert loaded["committed"] is False
+    assert loaded["pre_holdings"] is None
+    sess["pre_holdings"] = {"035900.KQ": 25.0, "122870.KQ": 2.0}
+    save_session(tmp_path, sess)
+    again_pre = load_session(tmp_path, "2026-12-13")
+    assert again_pre["pre_holdings"]["035900.KQ"] == 25.0
 
     item_id = checklist_item_id(
         "emergency",

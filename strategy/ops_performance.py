@@ -369,6 +369,7 @@ def build_commit_record(
     snapshot: Any = None,
     fms_by_ticker: Optional[Mapping[str, Mapping[str, Any]]] = None,
     extras: Optional[Mapping[str, Any]] = None,
+    pre_holdings: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Build a commit-cycle ledger row (instruction finalization)."""
     post = post_state if post_state is not None else decision.next_state
@@ -411,6 +412,12 @@ def build_commit_record(
         "fms_panel": [features[t] for t in tickers if t in features],
         "dry_run": bool(decision.dry_run),
     }
+    if pre_holdings:
+        record["pre_holdings"] = {
+            str(k): float(v)
+            for k, v in dict(pre_holdings).items()
+            if str(k).strip()
+        }
     if extras:
         record["extras"] = _jsonable(dict(extras))
     return record

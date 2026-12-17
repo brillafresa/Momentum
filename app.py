@@ -45,7 +45,11 @@ from strategy.state_reconciler import (
     reconcile_state,
     save_portfolio_state,
 )
-from strategy.verifier import verify_execution
+from strategy.verifier import (
+    holdings_qty_snapshot,
+    resolve_verify_pre_parse,
+    verify_execution,
+)
 from ui.charts import (
     DEFAULT_CHART_PERIOD,
     detail_option_labels,
@@ -299,11 +303,13 @@ def _rehydrate_preview_from_disk(
     snap: pd.DataFrame,
     gates: Dict[str, Any],
     settings: Dict[str, Any],
+    preserve_committed_plan: bool = False,
 ) -> bool:
     """Restore preview_parse / decision after browser refresh (session_state wipe).
 
     Uses last saved uploads under ``state/uploads/<day>/``. Returns True when
-    ``preview_parse`` is available afterwards.
+    ``preview_parse`` is available afterwards. After commit, keep the committed
+    execution plan so a later dry-run rebuild cannot rewrite the instruction sheet.
     """
     if st.session_state.get("preview_parse") is not None:
         return True
@@ -347,8 +353,13 @@ def _rehydrate_preview_from_disk(
     plan = _build_plan(decision, parsed, asof=day)
     st.session_state["preview_parse"] = parsed
     st.session_state["preview_decision"] = decision
-    st.session_state["preview_plan"] = plan
     st.session_state["reconciled_state"] = recon
+    if preserve_committed_plan:
+        committed_plan = st.session_state.get("preview_plan")
+        if committed_plan is None:
+            st.session_state["preview_plan"] = plan
+        return True
+    st.session_state["preview_plan"] = plan
     session["gates"] = live_gates
     # Keep disk session summary in sync if it was wiped / stale
     session["hts_summary"] = {
@@ -734,16 +745,20 @@ tab1, tab2, tab3, tab4 = st.tabs(
 # ===================== Tab 1 =====================
 with tab1:
     # Browser refresh clears st.session_state; rebuild preview from saved uploads.
-    if (session.get("hts_summary") or {}).get("n_holdings") and not session.get("committed"):
+    # After commit, still restore morning 0621/0655 so 2nd-upload verify has a 1차 baseline.
+    if (session.get("hts_summary") or {}).get("n_holdings") or session.get("committed"):
         try:
+            committed = bool(session.get("committed"))
             if _rehydrate_preview_from_disk(
                 day=today,
                 session=session,
                 snap=ctx["snapshot"],
                 gates=gates,
                 settings=settings,
+                preserve_committed_plan=committed,
             ):
-                save_session(STATE_DIR, session)
+                if not committed:
+                    save_session(STATE_DIR, session)
         except Exception as exc:
             st.caption(f"미리보기 복원 생략: {exc}")
 
@@ -1046,12 +1061,14 @@ with tab1:
                 },
                 rejected_tickers=session.get("rejected_tickers") or [],
                 snapshot=ctx.get("snapshot"),
+                pre_holdings=holdings_qty_snapshot(parsed),
             ),
         )
         session["committed"] = True
         session["run_id"] = run_id
         session["execution_plan"] = plan.to_dict()
         session["reason_by_ticker"] = decision.reason_by_ticker
+        session["pre_holdings"] = holdings_qty_snapshot(parsed)
         save_session(STATE_DIR, session)
         st.session_state["preview_plan"] = plan
         st.success(f"확정 · run{run_id}")
@@ -1128,8 +1145,28 @@ with tab1:
                 auto_us_9380=_save_upload(v9380, stage, "9380.csv"),
             )
             pre = st.session_state.get("preview_parse")
+            if pre is None:
+                try:
+                    _rehydrate_preview_from_disk(
+                        day=today,
+                        session=session,
+                        snap=ctx["snapshot"],
+                        gates=gates,
+                        settings=settings,
+                        preserve_committed_plan=bool(session.get("committed")),
+                    )
+                except Exception as exc:
+                    st.caption(f"1차 잔고 복원 생략: {exc}")
+                pre = st.session_state.get("preview_parse")
+            pre = resolve_verify_pre_parse(pre, session.get("pre_holdings"))
             if paths.balance_0621 is None:
                 st.error("0621 필요")
+            elif pre is None:
+                st.error(
+                    "아침 1차 잔고가 없어 이행 검증을 중단합니다. "
+                    "오늘 저장된 0621·0655가 있으면 페이지를 새로고침하세요. "
+                    "연속성 복원 뒤라면 확정 때 저장된 보유 주수가 세션에 있어야 합니다."
+                )
             else:
                 slot_err = first_hts_upload_error(
                     {
@@ -1148,9 +1185,6 @@ with tab1:
                     name_map,
                     ignored_tickers=tuple(settings.get("ignored_tickers") or ["2563"]),
                 )
-                # minimal pre if missing
-                if pre is None:
-                    pre = post
                 vr = verify_execution(
                     plan, pre_parse=pre, post_parse=post, asof=today
                 )
