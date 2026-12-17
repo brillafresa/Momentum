@@ -78,6 +78,16 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "DETAIL_ATOM_CACHE_KEY" in src
     assert "symbols_for_detail_chart_scale" in src
     assert "보유 비교 · 세부" in src
+    # candidate charts: same default 3M window/load as portfolio detail; names like detail
+    assert 'build_prices_krw_from_symbols("6M"' not in src
+    assert 'period_key="6M"' not in src
+    assert "cand_period = DEFAULT_CHART_PERIOD" in src
+    assert "display_name_for_symbol(cand, cand_names)" in src
+    assert 'st.caption(f"**{cand}** · {raw_name}")' in src
+    assert "hover_label=pretty" in src
+    # portfolio tab keeps the only period select; candidate panel does not add one
+    assert src.count('key="tab2_period"') == 1
+    assert 'key="cand_period"' not in src
 
 
 def test_ui_charts_fig_smoke():
