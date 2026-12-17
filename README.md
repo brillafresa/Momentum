@@ -1,8 +1,8 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v6.0.8**은 BackTestMomentum v2.0.0 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
+⚡ **KRW Momentum Radar v6.0.9**은 BackTestMomentum v2.0.0 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
 
-## 주요 기능 (v6.0.8 현재)
+## 주요 기능 (v6.0.9 현재)
 
 레거시 Radar UI(가속 보드·RV 이동맵·사이드바 탐색/스캔)는 v6에서 제거되었습니다.
 현재 제품은 **실행 콕핏**입니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md).
@@ -11,7 +11,7 @@
 
 | 탭 | 역할 |
 |----|------|
-| **오늘의 실행** | HTS CSV 1차 업로드(0621·0655·0632·9453·8570·9380) → 정합·후보 심사 → 지시서 확정·체크리스트 → 2차 이행 검증 |
+| **오늘의 실행** | HTS CSV 1차 업로드(0621·0655·0632·9453·8570·9380) → 정합·후보 심사(3개월 차트 · 종목명+종목코드) → 지시서 확정·체크리스트 → 2차 이행 검증(아침 1차 잔고·`pre_holdings`) |
 | **포트폴리오 현황** | 보유 비교 차트(KRW) · 세부 종목(FMS 순위 셀렉트·▲/▼/⏬·EMA/MED3/Drawdown) |
 | **이력 · 감사 · 설정** | 세션 이력 · 이행률·패리티 감사 · 설정 |
 | **배치 · 연속성** | 배치 강제 실행 · 운용데이터 스냅샷/복원(`ops_handoff_*.zip`) · 운용 성과 분석 ZIP |
@@ -104,7 +104,12 @@ v5에서 승격된 **3M `alive_pullback` 절대 점수**가 production SSOT입�
 
 ## 📝 버전 히스토리
 
-### v6.0.8 (현재)
+### v6.0.9 (현재)
+
+- **2차 이행 검증**: 아침 1차 잔고와 `pre_holdings`를 쓰고, 없으면 2차 잔고로 대체하지 않고 중단
+- **후보 심사 차트**: 3개월 창 · 종목명과 종목코드를 함께 표시
+
+### v6.0.8
 
 - **세부 종목 selectbox**: `index=` + session_state 이중 초기화 경고 제거 (session_state만 사용)
 

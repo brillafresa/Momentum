@@ -16,6 +16,7 @@
 
 ### work-plans 최근 포인터 (참고)
 
+- [2026-12-17-session-wrapup-verify-candidate](work-plans/2026-12-17-session-wrapup-verify-candidate.md) — v6.0.9 이행 검증·후보 3M
 - [2026-12-15-session-wrapup-docs](work-plans/2026-12-15-session-wrapup-docs.md) — `.cursorrules`/`HARNESS_RULES` v6 정리
 - [2026-12-15-detail-selectbox-dual-init](work-plans/2026-12-15-detail-selectbox-dual-init.md) — v6.0.8
 - [2026-12-13-phase3-4-rehearsal-release](work-plans/2026-12-13-phase3-4-rehearsal-release.md) — v6.0.0 콕핏

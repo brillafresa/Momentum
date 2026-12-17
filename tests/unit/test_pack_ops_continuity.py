@@ -25,10 +25,13 @@ def _seed_ops_tree(root: Path) -> None:
     (state / "breadth_history.csv").write_text("a,b\n1,2\n", encoding="utf-8")
     (state / "latest_meta.json").write_text("{}", encoding="utf-8")
     (state / "settings.json").write_text('{"theme":"dark"}', encoding="utf-8")
-    (state / "sessions" / "2026-12-15.json").write_text('{"date":"2026-12-15"}', encoding="utf-8")
+    (state / "sessions" / "2026-12-15.json").write_text(
+        '{"date":"2026-12-15","pre_holdings":{"AAPL":10}}',
+        encoding="utf-8",
+    )
     (state / "ops_performance").mkdir(parents=True)
     (state / "ops_performance" / "2026-12.jsonl").write_text(
-        '{"event":"commit","date":"2026-12-15"}\n',
+        '{"event":"commit","date":"2026-12-15","pre_holdings":{"AAPL":10}}\n',
         encoding="utf-8",
     )
     (state / "daily_snapshots" / "d.parquet").write_bytes(b"pq")
@@ -99,10 +102,15 @@ def test_pack_and_unpack_roundtrip_restores_key_state(tmp_path):
     )
     assert (root2 / "watchlist_free.csv").read_text(encoding="utf-8") == "Symbol\nAAPL\n"
     assert (root2 / "screened_universe.csv").read_text(encoding="utf-8") == "Symbol\nMSFT\n"
-    assert (root2 / "state" / "sessions" / "2026-12-15.json").is_file()
-    assert (root2 / "state" / "ops_performance" / "2026-12.jsonl").read_text(
+    restored_session = (root2 / "state" / "sessions" / "2026-12-15.json").read_text(
         encoding="utf-8"
-    ).startswith('{"event":"commit"')
+    )
+    assert '"pre_holdings"' in restored_session
+    restored_ledger = (root2 / "state" / "ops_performance" / "2026-12.jsonl").read_text(
+        encoding="utf-8"
+    )
+    assert restored_ledger.startswith('{"event":"commit"')
+    assert '"pre_holdings"' in restored_ledger
     assert not (root2 / "state" / "uploads").exists() or not any(
         (root2 / "state" / "uploads").iterdir()
     )
