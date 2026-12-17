@@ -909,31 +909,46 @@ with tab1:
     if candidates:
         st.subheader("2. 신규 · 재편입 후보 심사")
         rejected = list(session.get("rejected_tickers") or [])
+        cand_names = _build_ticker_name_lookup(
+            snap=ctx["snapshot"],
+            portfolio=port,
+            parsed=st.session_state.get("preview_parse"),
+        )
+        cand_period = DEFAULT_CHART_PERIOD
         for cand in candidates:
             row = None
             snap = ctx["snapshot"]
             if not snap.empty and cand in snap.index:
                 row = snap.loc[cand]
             fms = float(row["FMS"]) if row is not None and "FMS" in row.index else float("nan")
+            pretty = display_name_for_symbol(cand, cand_names)
+            raw_name = str(cand_names.get(cand) or "").strip() or cand
             cols = st.columns([3, 1])
             with cols[0]:
-                st.markdown(f"**{cand}** · FMS {fms:.2f}" if fms == fms else f"**{cand}**")
+                st.markdown(
+                    f"**{pretty}** · FMS {fms:.2f}" if fms == fms else f"**{pretty}**"
+                )
+                st.caption(f"**{cand}** · {raw_name}")
             skip = cols[1].checkbox("거부(Skip)", value=cand in rejected, key=f"rej_{cand}")
             if skip and cand not in rejected:
                 rejected.append(cand)
             if (not skip) and cand in rejected:
                 rejected.remove(cand)
-            # charts if prices available
+            # charts if prices available — 3M window matches portfolio detail default
             try:
-                prices = build_prices_krw_from_symbols("6M", [cand])
+                prices = build_prices_krw_from_symbols(cand_period, [cand])
                 if not prices.empty and cand in prices.columns:
                     st.plotly_chart(
-                        make_detail_price_fig(prices[cand], hover_label=cand, period_key="6M"),
+                        make_detail_price_fig(
+                            prices[cand], hover_label=pretty, period_key=cand_period
+                        ),
                         use_container_width=True,
                         config={"displayModeBar": False},
                     )
                     st.plotly_chart(
-                        make_drawdown_fig(prices[cand], hover_label=cand, period_key="6M"),
+                        make_drawdown_fig(
+                            prices[cand], hover_label=pretty, period_key=cand_period
+                        ),
                         use_container_width=True,
                         config={"displayModeBar": False},
                     )
