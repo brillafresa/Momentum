@@ -9,6 +9,13 @@
 
 ## 완료됨
 
+### 2026-12-21 — 세션 마무리 (v6.0.10–v6.1.1)
+
+- [x] `run_daily_batch.py` 미사용 `returns_pct` import 제거 (v6.0.11 native `R_1M` 이후 잔여)
+- [x] pytest 528 passed / 1 skipped · sync IN SYNC · 잠금 파일 미수정
+- [x] SemVer 미범프 · 로컬 정리 커밋 · **푸시 없음**
+- [x] `screened_universe.csv`는 세션 이전 dirt로 미커밋 유지
+
 ### 2026-12-21 — v6.1.1 결정 스냅샷 raw Close (P1-2)
 
 - [x] 배치 스냅샷 `MED3`/`EMA20`/`EMA50`을 OHLC raw Close로 계산 · FMS Adj Close 유지 · `Close`/`Low` raw

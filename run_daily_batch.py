@@ -27,7 +27,7 @@ import pandas as pd
 import pytz
 
 from core.fms import compute_fms_snapshot, momentum_now_and_delta
-from core.indicators import ema, returns_pct, rolling_close_median
+from core.indicators import ema, rolling_close_median
 from core.universe_policy import filter_leveraged_or_inverse
 from strategy.completed_bars import (
     classify_market,

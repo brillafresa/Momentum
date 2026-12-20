@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+### 정리
+
+- `run_daily_batch.py`: v6.0.11에서 스냅샷 `R_1M`이 native Close 21행 비율로 바뀐 뒤 남은 미사용 `returns_pct` import 제거. 동작·SemVer 불변.
+
 ### 문서
 
 - **MD→코드 전수 정합 (v6.0.8+)**: README에서 레거시 Radar(가속보드·RV맵·탐색 UI)·활성 FMS 재보정
