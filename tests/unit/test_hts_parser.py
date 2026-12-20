@@ -46,6 +46,10 @@ def parsed(name_map):
 def test_normalize_helpers():
     assert normalize_number("198 600") == 198600.0
     assert normalize_number("₩1,000") == 1000.0
+    assert normalize_number("KRW 198 600") == 198600.0
+    assert normalize_number("USD 17.8500") == pytest.approx(17.85)
+    assert normalize_number("usd 614.6800") == pytest.approx(614.68)
+    assert normalize_number("$17.85") == pytest.approx(17.85)
     assert normalize_number("2.22%") == pytest.approx(2.22)
     qty, is_pct = normalize_qty("20%")
     assert qty == 20.0 and is_pct
@@ -172,6 +176,27 @@ def test_auto_orders_accept_kairos_처리상태_column(tmp_path, name_map):
     assert autos[0].qty == 2.0
     assert autos[0].qty_is_pct is False
     assert autos[0].trigger_price == 198500.0
+
+
+def test_auto_orders_parse_kairos_usd_이하조건(tmp_path, name_map):
+    """Live Kairos 9380 writes 이하조건 as ``USD 17.8500``; qty already parsed."""
+    path = tmp_path / "9380_usd_trigger.csv"
+    path.write_text(
+        "실행,삭제,거래소,종목코드,종목명,매매구분,주문구분,처리상태,주문수량,주문단가,"
+        "주문유형,이하조건,등록번호\n"
+        "1,,나스닥,AMPL,앰플리튜드,매도,현금,감시중,20 주,시장가,시장가,USD 17.8500,2220627\n"
+        "1,,아멕스,VOO,VANGUARD S&P 500,매도,현금,감시중,2 주,시장가,시장가,USD 614.6800,2220622\n"
+        "1,,나스닥,MSFT,MSFT,매도,현금,중지,3 주,시장가,시장가,USD 400.0000,1\n",
+        encoding="utf-8-sig",
+    )
+    autos = parse_auto_orders(path, market="US", name_map=name_map)
+    by_ticker = {a.ticker: a for a in autos}
+    assert set(by_ticker) == {"AMPL", "VOO"}
+    assert by_ticker["AMPL"].qty == 20.0
+    assert by_ticker["AMPL"].qty_is_pct is False
+    assert by_ticker["AMPL"].trigger_price == pytest.approx(17.85)
+    assert by_ticker["VOO"].qty == 2.0
+    assert by_ticker["VOO"].trigger_price == pytest.approx(614.68)
 
 
 def test_reservations_exclude_errors(parsed):

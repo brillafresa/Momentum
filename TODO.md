@@ -1,13 +1,19 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-20** (KST) · 제품 버전 **v6.0.11**
+> 최종 갱신: **2026-12-20** (KST) · 제품 버전 **v6.0.12**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-20 — v6.0.12 9380 USD 감시가 파싱
+
+- [x] `normalize_number`가 `USD 17.8500` 이하조건을 숫자로 읽음
+- [x] 이행 검증 `AUTO_ORDER_OK` · 다음 정합에서 맞는 주문은 `MODIFY` 없음
+- [x] 회귀 테스트 · SemVer patch v6.0.12
 
 ### 2026-12-20 — v6.0.11 VOO FX·OHLC 결측·R_1M·breadth·0621 원가
 

@@ -24,6 +24,10 @@ from strategy.models import (
 PathLike = Union[str, Path]
 _ENCODINGS: Tuple[str, ...] = ("cp949", "utf-8-sig", "utf-8")
 _EXCEL_EPOCH = datetime(1899, 12, 30)
+_CURRENCY_CODE_RE = re.compile(
+    r"^(?:USD|KRW|HKD|JPY|EUR|GBP|CNY|CNH)\s*",
+    re.IGNORECASE,
+)
 _CURRENCY_PREFIX_RE = re.compile(r"^[₩$€¥£]\s*")
 _THOUSAND_SPACE_RE = re.compile(r"(?<=\d)\s+(?=\d)")
 _PCT_RE = re.compile(r"%")
@@ -45,7 +49,11 @@ def read_hts_csv(path: PathLike) -> pd.DataFrame:
 
 
 def normalize_number(raw: Any) -> Optional[float]:
-    """Strip currency prefixes, thousand spaces, %, 주; return float or None."""
+    """Strip ISO currency codes, currency symbols, thousand spaces, %, 주; return float or None.
+
+    Kairos 9380 ``이하조건`` cells look like ``USD 17.8500``. KR rows keep
+    ``₩`` / thousand-space forms such as ``₩1,000`` and ``198 600``.
+    """
     if raw is None:
         return None
     try:
@@ -58,6 +66,7 @@ def normalize_number(raw: Any) -> Optional[float]:
     text = str(raw).strip()
     if not text or text.lower() in {"nan", "none", "-", "—"}:
         return None
+    text = _CURRENCY_CODE_RE.sub("", text)
     text = _CURRENCY_PREFIX_RE.sub("", text)
     text = _THOUSAND_SPACE_RE.sub("", text)
     text = text.replace(",", "")

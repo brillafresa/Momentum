@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.0.11
+# KRW Momentum Radar - v6.0.12
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -98,7 +98,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.0.11", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.0.12", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -133,7 +133,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.0.11")
+st.title("⚡ KRW Momentum Radar v6.0.12")
 
 
 def _on_detail_nav(sym: str, idx: int) -> None:

@@ -1,8 +1,8 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v6.0.11**은 BackTestMomentum v2.0.0 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
+⚡ **KRW Momentum Radar v6.0.12**은 BackTestMomentum v2.0.0 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
 
-## 주요 기능 (v6.0.11 현재)
+## 주요 기능 (v6.0.12 현재)
 
 레거시 Radar UI(가속 보드·RV 이동맵·사이드바 탐색/스캔)는 v6에서 제거되었습니다.
 현재 제품은 **실행 콕핏**입니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md).
@@ -104,7 +104,11 @@ v5에서 승격된 **3M `alive_pullback` 절대 점수**가 production SSOT입�
 
 ## 📝 버전 히스토리
 
-### v6.0.11 (현재)
+### v6.0.12 (현재)
+
+- **9380 USD 감시가**: 카이로스 `이하조건`의 `USD 17.8500` 형식을 숫자로 읽어 이행 검증과 다음 정합이 맞는 감시주문을 불일치·정정으로 보지 않음
+
+### v6.0.11
 
 - **VOO 게이트 FX 1회**: KRW 패널 VOO에 환율을 다시 곱하지 않음
 - **OHLC 결측 Close**: US `Close`를 KRW 종가로 대체하지 않고 NaN으로 두어 하드스톱·Group 1이 통화를 섞지 않음

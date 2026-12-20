@@ -464,3 +464,57 @@ def test_resolve_verify_pre_parse_never_uses_missing_as_empty_fill():
     assert qty["035900.KQ"] == 25
     assert qty["122870.KQ"] == 2
     assert resolve_verify_pre_parse(None, None) is None
+
+
+def test_usd_이하조건_verify_ok_and_no_false_modify(tmp_path):
+    """USD 9380 triggers must match plan targets; next reconcile must not MODIFY."""
+    from strategy.hts_parser import parse_auto_orders
+    from strategy.models import ExecutionPlan, TrailingAutoDiff
+    from strategy.order_planner import round_tick
+
+    path = tmp_path / "9380_usd.csv"
+    path.write_text(
+        "실행,삭제,거래소,종목코드,종목명,매매구분,주문구분,처리상태,주문수량,"
+        "주문단가,주문유형,이하조건,등록번호\n"
+        "1,,나스닥,AMPL,앰플리튜드,매도,현금,감시중,20 주,시장가,시장가,USD 17.8500,2220627\n",
+        encoding="utf-8-sig",
+    )
+    autos = parse_auto_orders(path, market="US", name_map={})
+    assert len(autos) == 1
+    assert autos[0].trigger_price == 17.85
+    assert autos[0].qty == 20.0
+
+    plan = ExecutionPlan(
+        trailing_auto_orders=[
+            TrailingAutoDiff(
+                ticker="AMPL",
+                action="REGISTER",
+                market="US",
+                target_trigger=17.85,
+                target_qty=20,
+            )
+        ]
+    )
+    post = HtsParseResult(holdings=[], auto_orders=autos)
+    vr = verify_execution(plan, pre_parse=HtsParseResult(), post_parse=post)
+    assert vr.items[0].status == VerifyStatus.AUTO_ORDER_OK.value
+
+    rules = ChampionRules()
+    # Pick a median whose US trail tick equals the parsed USD trigger.
+    median = 17.85 / (1.0 - float(rules.trail_drop_pct))
+    assert round_tick(median * (1.0 - float(rules.trail_drop_pct)), "US") == 17.85
+    shares = 50  # ceil(50 * 0.4) == 20
+    state = PortfolioState(
+        positions={
+            "AMPL": PositionState(
+                ticker="AMPL",
+                market="US",
+                shares=shares,
+                trailing_armed=True,
+                trailing_sold=False,
+                highest_3d_median=median,
+            )
+        }
+    )
+    next_plan = build_execution_plan([], state, autos, rules=rules)
+    assert next_plan.trailing_auto_orders == []

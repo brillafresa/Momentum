@@ -156,7 +156,9 @@ venv\Scripts\python.exe scripts\pack_ops_continuity.py unpack 경로\ops_handoff
    (업로드 칸 라벨도 위와 같은 `화면번호 + 화면이름`입니다.)
 3. 표의 `status`를 봅니다.  
    - `EXECUTED` / `RESERVED_OK` / `AUTO_ORDER_OK` → 해당 항목 완료  
-   - `MISSING` / `QTY_MISMATCH` → HTS에서 빠진 주문·수량 확인 후 수정하고, 필요하면 파일을 다시 올려 검증
+   - `MISSING` / `QTY_MISMATCH` → HTS에서 빠진 주문·수량 확인 후 수정하고, 필요하면 파일을 다시 올려 검증  
+
+9380 CSV의 감시가는 `USD 17.8500`처럼 통화가 붙어 있어도 숫자로 읽습니다. 지시서의 감시가·주수와 같으면 `AUTO_ORDER_OK`(감시OK)입니다.
 
 실수로 주문을 안 넣은 날에는 `MISSING`이 많이 뜨는 것이 정상입니다.
 

@@ -17,6 +17,20 @@
   `FMS_RECALIBRATION_WORKFLOW` 링크·`watchlist_irp` 커밋 규칙·IRP 유니버스 재생성 문구 정리.
 - `.cursorrules` · `HARNESS_RULES.md`: `run_scan_batch` deprecated · 재보정 문서 삭제 반영 (SemVer 미범프).
 
+## [6.0.12] - 2026-12-20
+
+### 수정
+
+- **9380 USD 감시가**: `hts_parser.normalize_number`가 카이로스 `이하조건`의 `USD 17.8500` 형식을
+  숫자로 읽는다. `₩`·`$`·천 단위 공백 등 기존 KRW/기호 형식은 그대로다. 같은 파서를 쓰는
+  2차 이행 검증과 다음 정합에서, 감시가·주수가 맞는 주문은 `MISMATCH`/`MODIFY`가 되지 않는다.
+
+### 테스트
+
+- `test_hts_parser`: `USD 17.8500` · `KRW` 접두 · 9380 USD `이하조건` 파싱.
+- `test_order_planner_and_verifier`: USD 감시가 파싱 뒤 `AUTO_ORDER_OK`, 다음 정합에서 `MODIFY` 없음.
+- `test_app_v6_smoke`: v6.0.12.
+
 ## [6.0.11] - 2026-12-20
 
 ### 수정
