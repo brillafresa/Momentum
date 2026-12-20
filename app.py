@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.1.0
+# KRW Momentum Radar - v6.1.1
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -98,7 +98,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.1.0", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.1.1", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -133,7 +133,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.1.0")
+st.title("⚡ KRW Momentum Radar v6.1.1")
 
 
 def _on_detail_nav(sym: str, idx: int) -> None:
@@ -203,6 +203,10 @@ def _load_batch_context() -> Dict[str, Any]:
         snap = pd.read_parquet(pq)
         if "Symbol" in snap.columns:
             snap = snap.set_index("Symbol")
+    # P1-1: snapshot MED3 includes today's completed close because the watch
+    # order registered from this snapshot is for the next session.
+    # Ledger entry_date is the cockpit init date, not the real buy date, so
+    # do not apply an entry_date filter to MED3/arming.
     return {"meta": meta, "regime": regime, "snapshot": snap, "day": day}
 
 
@@ -330,6 +334,9 @@ def _rehydrate_preview_from_disk(
     ignored = tuple(settings.get("ignored_tickers") or ["2563"])
     parsed = parse_hts_bundle(paths, name_map, ignored_tickers=ignored)
     prior = load_portfolio_state(STATE_DIR / "portfolio_state.json")
+    # P1-4: prior_snapshot stays None. Connecting yesterday's snapshot can
+    # misread a partial sell as a trailing fill; overnight fills are handled
+    # by 0621 reconcile.
     recon = reconcile_state(
         on_share_holdings=holdings_from_parse(parsed.holdings),
         prior_state=prior,
@@ -829,6 +836,9 @@ with tab1:
             )
             prior = load_portfolio_state(STATE_DIR / "portfolio_state.json")
             snap = ctx["snapshot"]
+            # P1-4: prior_snapshot stays None. Connecting yesterday's snapshot
+            # can misread a partial sell as a trailing fill; overnight fills
+            # are handled by 0621 reconcile.
             prior_snap = None
             recon = reconcile_state(
                 on_share_holdings=holdings_from_parse(parsed.holdings),

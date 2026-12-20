@@ -1,4 +1,5 @@
-"""Offline live-path contracts for v6.0.11 parity fixes and v6.1.0 T2 rearm.
+"""Offline live-path contracts for v6.0.11 parity fixes, v6.1.0 T2 rearm,
+and v6.1.1 raw-Close decision MED3/EMA.
 
 These checks do not call the network or ``run_daily_batch``.
 """
@@ -12,6 +13,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from core.indicators import ema, rolling_close_median
 from run_daily_batch import _voo_krw_series, build_snapshot_frame, upsert_breadth_history
 from strategy.decision_engine import run_daily_decision
 from strategy.hts_parser import parse_0621
@@ -139,6 +141,42 @@ def test_us_r1m_uses_native_close_21_row_ratio_not_fx_path():
     assert native_r != pytest_approx(krw_r)
     assert float(snap.loc["AAA", "R_1M"]) == pytest_approx(native_r)
     assert float(snap.loc["AAA", "R_1M"]) != pytest_approx(krw_r)
+
+
+def test_snapshot_med3_ema_use_raw_close_when_adj_diverges():
+    """Parity: decision MED3/EMA follow OHLC raw Close, not Adj Close."""
+    idx = pd.bdate_range("2026-08-03", periods=80)
+    raw = pd.Series(np.linspace(96.0, 102.0, 80), index=idx)
+    adj = raw * 0.90
+    prices_native = adj.to_frame("AAA")
+    prices_krw = (adj * 1350.0).to_frame("AAA")
+    ohlc = pd.DataFrame(
+        {
+            ("AAA", "High"): raw * 1.01,
+            ("AAA", "Low"): raw * 0.99,
+            ("AAA", "Close"): raw,
+        },
+        index=idx,
+    )
+    ohlc.loc[idx[-1], ("AAA", "Low")] = 99.0
+    snap = build_snapshot_frame(
+        mom=_mom(["AAA"]),
+        prices_krw=prices_krw,
+        ohlc=ohlc,
+        fx_to_krw={"AAA": 1350.0},
+        asof_by_symbol={"AAA": date(2026, 12, 18)},
+        prices_native=prices_native,
+    )
+    row = snap.loc["AAA"]
+    assert float(row["Close"]) == pytest_approx(102.0)
+    assert float(row["Low"]) == pytest_approx(99.0)
+    assert float(row["Close_KRW"]) == pytest_approx(102.0 * 0.90 * 1350.0)
+    assert float(row["MED3"]) == pytest_approx(float(rolling_close_median(raw, 3).iloc[-1]))
+    assert float(row["EMA20"]) == pytest_approx(float(ema(raw, 20).iloc[-1]))
+    assert float(row["EMA50"]) == pytest_approx(float(ema(raw, 50).iloc[-1]))
+    assert float(row["MED3"]) != pytest_approx(float(rolling_close_median(adj, 3).iloc[-1]))
+    assert float(row["EMA20"]) != pytest_approx(float(ema(adj, 20).iloc[-1]))
+    assert float(row["EMA50"]) != pytest_approx(float(ema(adj, 50).iloc[-1]))
 
 
 def test_empty_today_breadth_is_brake_zero_even_if_history_exists():

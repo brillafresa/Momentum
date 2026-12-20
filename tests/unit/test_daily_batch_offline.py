@@ -11,12 +11,14 @@ import pandas as pd
 import pytest
 
 from adapters.market_data import FixtureAdapter
+from core.indicators import ema, rolling_close_median
 from run_daily_batch import (
     exclude_hk_symbols,
     panel_valid_trade_dates,
     run_daily_batch,
     upsert_breadth_history,
 )
+from strategy.completed_bars import truncate_incomplete_bars
 from strategy.rules import ChampionRules
 
 KST = ZoneInfo("Asia/Seoul")
@@ -174,3 +176,55 @@ def test_run_daily_batch_offline(tmp_path: Path, fixture_md) -> None:
     assert meta2["breadth_rows_upserted"] >= 1
     breadth2 = pd.read_csv(tmp_path / "breadth_history.csv", parse_dates=["date"])
     assert len(breadth2) >= len(hist)
+
+
+def test_offline_batch_med3_ema_follow_raw_close_when_adj_diverges(tmp_path: Path) -> None:
+    """A dividend-style Adj vs raw Close gap must not change decision MED3/EMA."""
+    prices, ohlc = _synth_panel()
+    adj = prices.copy()
+    adj["AAA"] = adj["AAA"] * 0.90
+    usdkrw = pd.Series(1300.0, index=prices.index, name="USDKRW")
+    empty = pd.Series(dtype=float)
+    md = FixtureAdapter(
+        prices=adj,
+        ohlc=ohlc,
+        usdkrw=usdkrw,
+        usdjpy=empty,
+        jpykrw=empty,
+        hkdkrw=empty,
+    )
+    now = datetime(2024, 5, 8, 6, 30, tzinfo=KST)
+    symbols = ["AAA", "BBB", "005930.KS", "0700.HK", "VOO", "102110.KS"]
+    meta = run_daily_batch(
+        skip_universe_update=True,
+        state_dir=tmp_path,
+        market_data=md,
+        now_kst=now,
+        symbols_override=symbols,
+    )
+    snap_ix = pd.read_parquet(meta["parquet"]).set_index("Symbol", drop=False)
+    raw_ohlc = ohlc.copy()
+    raw_ohlc.index = pd.DatetimeIndex(pd.to_datetime(raw_ohlc.index)).normalize()
+    raw_ohlc = truncate_incomplete_bars(raw_ohlc, now_kst=now).frame
+    raw_close = raw_ohlc[("AAA", "Close")].dropna().astype(float)
+    adj_close = truncate_incomplete_bars(
+        adj[["AAA"]].copy(), now_kst=now
+    ).frame["AAA"].dropna().astype(float)
+
+    expected_med3 = float(rolling_close_median(raw_close, 3).iloc[-1])
+    expected_ema20 = float(ema(raw_close, 20).iloc[-1])
+    expected_ema50 = float(ema(raw_close, 50).iloc[-1])
+    adj_med3 = float(rolling_close_median(adj_close, 3).iloc[-1])
+    adj_ema20 = float(ema(adj_close, 20).iloc[-1])
+    adj_ema50 = float(ema(adj_close, 50).iloc[-1])
+
+    assert float(snap_ix.loc["AAA", "Close"]) == pytest.approx(float(raw_close.iloc[-1]))
+    assert float(snap_ix.loc["AAA", "Close_KRW"]) == pytest.approx(
+        float(adj_close.iloc[-1]) * 1300.0, rel=1e-4
+    )
+    assert float(snap_ix.loc["AAA", "MED3"]) == pytest.approx(expected_med3)
+    assert float(snap_ix.loc["AAA", "EMA20"]) == pytest.approx(expected_ema20)
+    assert float(snap_ix.loc["AAA", "EMA50"]) == pytest.approx(expected_ema50)
+    assert float(snap_ix.loc["AAA", "MED3"]) != pytest.approx(adj_med3)
+    assert float(snap_ix.loc["AAA", "EMA20"]) != pytest.approx(adj_ema20)
+    assert float(snap_ix.loc["AAA", "EMA50"]) != pytest.approx(adj_ema50)

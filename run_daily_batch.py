@@ -177,6 +177,26 @@ def _ohlc_field(ohlc: Optional[pd.DataFrame], symbol: str, field: str) -> pd.Ser
     return pd.Series(dtype=float)
 
 
+def _decision_close_series(
+    ohlc: Optional[pd.DataFrame],
+    native_panel: Optional[pd.DataFrame],
+    symbol: str,
+) -> pd.Series:
+    """Raw OHLC Close for decision MED3/EMA; native Adj only if Close is missing.
+
+    FMS keeps the Adj Close panel. Snapshot ``Close``/``Low`` stay raw. When a
+    day's Adj Close and raw Close diverge (dividends), trail and Group 1 must
+    still share units and the same raw Close path as ``Low``.
+    """
+    close_s = _ohlc_field(ohlc, symbol, "Close")
+    raw = close_s.dropna().astype(float) if not close_s.dropna().empty else pd.Series(dtype=float)
+    if not raw.empty:
+        return raw
+    if native_panel is not None and symbol in native_panel.columns:
+        return native_panel[symbol].dropna()
+    return pd.Series(dtype=float)
+
+
 def build_snapshot_frame(
     *,
     mom: pd.DataFrame,
@@ -188,11 +208,14 @@ def build_snapshot_frame(
 ) -> pd.DataFrame:
     """Assemble per-symbol daily snapshot columns (all names kept).
 
-    ``Close_KRW`` stays on the KRW panel used by FMS. Decision columns
-    ``MED3`` / ``EMA20`` / ``EMA50`` / ``EMA200`` and ``R_1M`` use native prices
-    so they share the same currency as OHLC ``Close`` and ``Low``. ``R_1M`` is
-    the native Close 21-row ratio and does not follow the KRW/FX path. When
-    ``prices_native`` is omitted, the KRW panel is reused (KR-only callers).
+    ``Close_KRW`` stays on the KRW panel used by FMS (Adj Close). Decision
+    columns ``MED3`` / ``EMA20`` / ``EMA50`` / ``EMA200`` use OHLC raw Close
+    so they share the same series and currency as snapshot ``Close`` and
+    ``Low``. ``R_1M`` is the native Close 21-row ratio and does not follow
+    the KRW/FX path. When OHLC Close is missing, decision MED3/EMA fall back
+    to ``prices_native`` (Adj Close) for scale only; snapshot ``Close`` stays
+    NaN. When ``prices_native`` is omitted, the KRW panel is reused
+    (KR-only callers).
     """
     rows = []
     native_panel = prices_native if prices_native is not None else prices_krw
@@ -207,17 +230,19 @@ def build_snapshot_frame(
             close_krw = np.nan
         else:
             close_krw = float(px.iloc[-1])
-        if px_native.empty:
-            ema20 = ema50 = ema200 = med3 = np.nan
-        else:
-            ema20 = float(ema(px_native, 20).iloc[-1]) if len(px_native) else np.nan
-            ema50 = float(ema(px_native, 50).iloc[-1]) if len(px_native) else np.nan
-            ema200 = float(ema(px_native, 200).iloc[-1]) if len(px_native) else np.nan
-            med3_s = rolling_close_median(px_native, 3)
-            med3 = float(med3_s.iloc[-1]) if len(med3_s) and pd.notna(med3_s.iloc[-1]) else np.nan
 
         low_s = _ohlc_field(ohlc, sym, "Low")
         close_s = _ohlc_field(ohlc, sym, "Close")
+        px_decision = _decision_close_series(ohlc, native_panel, sym)
+        if px_decision.empty:
+            ema20 = ema50 = ema200 = med3 = np.nan
+        else:
+            ema20 = float(ema(px_decision, 20).iloc[-1]) if len(px_decision) else np.nan
+            ema50 = float(ema(px_decision, 50).iloc[-1]) if len(px_decision) else np.nan
+            ema200 = float(ema(px_decision, 200).iloc[-1]) if len(px_decision) else np.nan
+            med3_s = rolling_close_median(px_decision, 3)
+            med3 = float(med3_s.iloc[-1]) if len(med3_s) and pd.notna(med3_s.iloc[-1]) else np.nan
+
         fx = float(fx_to_krw.get(sym, 1.0))
         low = float(low_s.dropna().iloc[-1]) if not low_s.dropna().empty else np.nan
         close_native = (
@@ -546,8 +571,9 @@ def run_daily_batch(
         usdkrw = pd.Series(dtype=float)
 
     # Convert US prices to KRW when FX available (simple last-rate path for gates;
-    # full multi-day FX align uses ffill). Keep a native panel for decision
-    # MED3/EMA so those columns match OHLC Close/Low currency.
+    # full multi-day FX align uses ffill). prices_raw / prices_native are Adj
+    # Close (FMS). Decision MED3/EMA20/EMA50 come from OHLC raw Close inside
+    # build_snapshot_frame so they stay on the same series as snapshot Close/Low.
     prices_native = prices_raw.copy() if prices_raw is not None else pd.DataFrame()
     prices = prices_native.copy()
     if not prices.empty:

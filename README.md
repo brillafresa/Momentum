@@ -1,8 +1,8 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v6.1.0**은 BackTestMomentum v2.1.0 T2 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
+⚡ **KRW Momentum Radar v6.1.1**은 BackTestMomentum v2.1.0 T2 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
 
-## 주요 기능 (v6.1.0 현재)
+## 주요 기능 (v6.1.1 현재)
 
 레거시 Radar UI(가속 보드·RV 이동맵·사이드바 탐색/스캔)는 v6에서 제거되었습니다.
 현재 제품은 **실행 콕핏**입니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md).
@@ -104,7 +104,11 @@ v5에서 승격된 **3M `alive_pullback` 절대 점수**가 production SSOT입�
 
 ## 📝 버전 히스토리
 
-### v6.1.0 (현재)
+### v6.1.1 (현재)
+
+- **결정 스냅샷 raw Close**: 배치 스냅샷 `MED3`/`EMA20`/`EMA50`은 OHLC raw Close로 계산. FMS·`Close_KRW`는 Adj Close. `Close`/`Low`는 raw. MED3는 당일 완료 종가를 포함(감시주문은 다음 세션용). 원장 `entry_date`는 콕핏 초기화일이라 매수일 필터를 쓰지 않음. 정합 `prior_snapshot`은 None(부분 매도를 트레일 체결로 오인하지 않음; 야간 체결은 0621)
+
+### v6.1.0
 
 - **T2 트레일 재무장**: 첫 발화는 기존과 같고, 확인된 부분 체결 뒤 그날 HWM을 `prev_hwm`에 저장한 다음 HWM을 MED3로 리셋. 비무장 동안에도 HWM은 MED3를 따라감. 재무장 조건은 `MED3 > prev_hwm` **그리고** `MED3 >= 평단×1.10`(같으면 재무장 없음). 재무장 뒤에는 감시주문을 다시 등록할 수 있으나 추가매수는 전량 청산 전까지 잠금. `prev_hwm` 없는 옛 `trailing_sold` 원장(예: 현재 안랩)은 전량 청산 전까지 잠금 유지. 옛 JSON은 `prev_hwm` 없이 로드됨
 

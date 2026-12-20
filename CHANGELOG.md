@@ -17,6 +17,22 @@
   `FMS_RECALIBRATION_WORKFLOW` 링크·`watchlist_irp` 커밋 규칙·IRP 유니버스 재생성 문구 정리.
 - `.cursorrules` · `HARNESS_RULES.md`: `run_scan_batch` deprecated · 재보정 문서 삭제 반영 (SemVer 미범프).
 
+## [6.1.1] - 2026-12-21
+
+### 수정
+
+- **P1-2 결정 스냅샷 raw Close**: `run_daily_batch.build_snapshot_frame`의 `MED3`/`EMA20`/`EMA50`(및 같은 시계열의 `EMA200`)을 OHLC raw Close로 계산한다. FMS 스코어링은 Adj Close를 유지한다. 스냅샷 `Close`/`Low`는 raw다. Adj Close와 raw Close가 갈라지는 날에도 트레일·Group 1은 raw Close 단위를 쓴다. OHLC Close가 없을 때만 기존 native Adj 패널로 MED3/EMA 스케일을 유지하고, 스냅샷 `Close`는 NaN이다.
+- **P1-1 / P1-4 동작 유지**: MED3는 당일 완료 종가를 포함한다(감시주문은 다음 세션용). 원장 `entry_date`는 콕핏 초기화일이라 매수일 필터를 적용하지 않는다. 콕핏 정합 `prior_snapshot`은 None이다. 연결하면 부분 매도를 트레일 체결로 오인할 수 있고, 야간 체결은 0621 정합이 처리한다.
+
+### 테스트
+
+- `test_snapshot_native_currency` · `test_daily_batch_offline` · `test_live_btm_parity`: Adj Close와 raw Close가 갈라져도 MED3/EMA20/EMA50이 raw Close인지.
+- `test_app_v6_smoke`: v6.1.1.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.1에 맞춤. P1-1/P1-4 운용 주석을 `app.py`와 운용 매뉴얼에 기록.
+
 ## [6.1.0] - 2026-12-21
 
 ### 변경

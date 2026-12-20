@@ -1,13 +1,19 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-21** (KST) · 제품 버전 **v6.1.0**
+> 최종 갱신: **2026-12-21** (KST) · 제품 버전 **v6.1.1**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-21 — v6.1.1 결정 스냅샷 raw Close (P1-2)
+
+- [x] 배치 스냅샷 `MED3`/`EMA20`/`EMA50`을 OHLC raw Close로 계산 · FMS Adj Close 유지 · `Close`/`Low` raw
+- [x] P1-1 MED3 당일 종가 포함 · `entry_date` 매수일 필터 없음 · P1-4 `prior_snapshot=None` 문서화(동작 불변)
+- [x] Adj vs raw 갈림 회귀 · SemVer patch v6.1.1
 
 ### 2026-12-21 — v6.1.0 T2 트레일 재무장
 

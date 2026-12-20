@@ -110,6 +110,43 @@ def test_us_snapshot_med3_ema_native_usd_not_krw():
     assert float(row["MED3"]) != pytest.approx(krw_med3)
 
 
+def test_us_snapshot_med3_ema_use_raw_close_when_adj_diverges():
+    """Adj Close vs raw Close divergence must not pull MED3/EMA onto Adj Close."""
+    raw = _uptrend_native()
+    raw.name = "AAA"
+    adj = raw * 0.90
+    adj.name = "AAA"
+    prices_native = adj.to_frame("AAA")
+    prices_krw = (adj * FX).to_frame("AAA")
+    ohlc = _ohlc_from_close(raw, LOW)
+    snap = build_snapshot_frame(
+        mom=_mom(["AAA"]),
+        prices_krw=prices_krw,
+        ohlc=ohlc,
+        fx_to_krw={"AAA": FX},
+        asof_by_symbol={"AAA": date(2026, 12, 18)},
+        prices_native=prices_native,
+    )
+    row = snap.loc["AAA"]
+    expected_med3 = float(rolling_close_median(raw, 3).iloc[-1])
+    expected_ema20 = float(ema(raw, 20).iloc[-1])
+    expected_ema50 = float(ema(raw, 50).iloc[-1])
+    adj_med3 = float(rolling_close_median(adj, 3).iloc[-1])
+    adj_ema20 = float(ema(adj, 20).iloc[-1])
+    adj_ema50 = float(ema(adj, 50).iloc[-1])
+
+    assert float(row["Close"]) == pytest.approx(CLOSE)
+    assert float(row["Low"]) == pytest.approx(LOW)
+    assert float(row["Close_KRW"]) == pytest.approx(CLOSE * 0.90 * FX)
+    assert float(row["FMS"]) == 8.0
+    assert float(row["MED3"]) == pytest.approx(expected_med3)
+    assert float(row["EMA20"]) == pytest.approx(expected_ema20)
+    assert float(row["EMA50"]) == pytest.approx(expected_ema50)
+    assert float(row["MED3"]) != pytest.approx(adj_med3)
+    assert float(row["EMA20"]) != pytest.approx(adj_ema20)
+    assert float(row["EMA50"]) != pytest.approx(adj_ema50)
+
+
 def test_us_uptrend_not_falsely_armed_or_trail_fired():
     snap = _build_us_snap()
     med3 = float(snap.loc["AAA", "MED3"])

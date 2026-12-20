@@ -4,7 +4,7 @@
 > 이 프로젝트의 모든 코드 수정·기능 추가·버그 수정은 본 문서의 원칙을 따른다.  
 > 문서와 코드가 상충하면 우선순위는 **1) 실제 동작 소스코드 → 2) `.cursorrules` → 3) 본 문서 및 `docs/*.md`**.
 
-최종 갱신: 2026-12-21 (KST) · 제품 버전 v6.1.0
+최종 갱신: 2026-12-21 (KST) · 제품 버전 v6.1.1
 
 ---
 
@@ -31,11 +31,11 @@
 | `strategy/audit_report.py` | Layer-4 이행률·슬리피지 bp·무결성 · 패리티 분류 | `test_audit_report` / `test_audit_live_vs_backtest` |
 | `scripts/audit_live_vs_backtest.py` | Layer-3 live vs BTM Champion 교차 감사 CLI | `test_audit_live_vs_backtest` (mock) |
 | `ui/charts.py` / `ui/session_store.py` | Plotly fig 빌더 · 일일 세션 JSON (`pre_holdings` 포함) · 기본 차트 창 `DEFAULT_CHART_PERIOD`=3M | `test_charts_smoke` / `test_session_store` / `test_app_v6_smoke` |
-| `app.py` | 4탭 실행 콕핏 (v6.1.0) · 후보 심사 차트 3M·종목명+코드 · 배치/연속성은 「배치 · 연속성」 | `test_app_v6_smoke` / `test_checklist_labels_ko` |
-| `tests/contract/test_live_btm_parity.py` | v6.0.11 라이브 패리티 + v6.1.0 T2 계약 | (pytest 포함) |
+| `app.py` | 4탭 실행 콕핏 (v6.1.1) · 후보 심사 차트 3M·종목명+코드 · 배치/연속성은 「배치 · 연속성」 · P1-1 MED3 당일 종가 · P1-4 `prior_snapshot=None` | `test_app_v6_smoke` / `test_checklist_labels_ko` |
+| `tests/contract/test_live_btm_parity.py` | v6.0.11 라이브 패리티 + v6.1.0 T2 계약 + v6.1.1 raw Close MED3/EMA | (pytest 포함) |
 | `ui/hts_upload_gate.py` | 0621/0655 디스크 유무 · 복원 후 재업로드 vs 저장본 재실행 안내 | `test_hts_upload_gate` |
 | `adapters/ops_continuity.py` · `scripts/pack_ops_continuity.py` | 운용 연속성 pack/unpack (ledger·sessions·ops_performance·ops-mutated CSV; **uploads/audit/cache 제외**) · 「배치 · 연속성」 탭 스냅샷/복원 | `test_pack_ops_continuity` (manifest 계약 · pack→unpack 라운드트립) |
-| `run_daily_batch.py` | US+KR 배치 · 공백 백필(유효봉만) · LinAlg 격리 · state 스냅샷/레짐 | `test_daily_batch_offline` / `test_score_panel_resilient` |
+| `run_daily_batch.py` | US+KR 배치 · 공백 백필(유효봉만) · LinAlg 격리 · state 스냅샷/레짐 · 결정 `MED3`/`EMA20`/`EMA50`은 OHLC raw Close (FMS는 Adj Close) | `test_daily_batch_offline` / `test_score_panel_resilient` / `test_snapshot_native_currency` |
 | `tests/contract/test_no_network_in_strategy.py` | `strategy/` 네트워크/UI import 금지 | (pytest 포함) |
 | `docs/OPERATOR_MANUAL.md` | 기계적 일일 운용 절차서(한글) | (문서 SSOT · 운영) |
 
@@ -441,6 +441,9 @@
 
 - **수익·FMS:** `auto_adjust=False` + **Adj Close** (배당 조정 총수익)
 - **거래적합성 OHLC:** raw High/Low/Close (실제 거래 변동성)
+- **결정 스냅샷 (v6.1.1):** `MED3`/`EMA20`/`EMA50`은 OHLC **raw Close**. FMS 패널은 Adj Close. 스냅샷 `Close`/`Low`는 raw.
+- **P1-1:** MED3는 당일 완료 종가 포함(감시주문은 다음 세션용). 원장 `entry_date`는 콕핏 초기화일이라 매수일 필터 없음.
+- **P1-4:** 콕핏 정합 `prior_snapshot=None`. 연결 시 부분 매도를 트레일 체결로 오인할 수 있음. 야간 체결은 0621 정합.
 - **비양수 Adj Close:** 스코어링 전 `mask_non_positive_prices`로 NaN 처리 (음수 히스토리→EMA/FMS 폭증 방지; v4.4.9)
 - **홍콩 FX (v4.5.0):** `HKG` 종목은 `HKDKRW = USDKRW / HKDUSD`; 수익/FMS·거래적합성 경로는 미국/한국과 동일 정책
 - UI 배당 분해 표시는 중기 선택 과제 (`TODO.md`)

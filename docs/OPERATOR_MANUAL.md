@@ -1,4 +1,4 @@
-# KRW Momentum Radar v6.1 — 일일 운용 매뉴얼
+# KRW Momentum Radar v6.1.1 — 일일 운용 매뉴얼
 
 운용자가 **매일 아침·장중·저녁에 기계적으로 따라 하기만** 하면 되도록 적은 절차서입니다.  
 알고리즘 수식·코드 설명은 넣지 않습니다.
@@ -66,6 +66,10 @@ venv\Scripts\python.exe scripts\pack_ops_continuity.py unpack 경로\ops_handoff
 2. 콕핏을 켜고 상단 **KR/US 기준일**이 **직전 영업일**인지 봅니다.
 3. `state/latest_meta.json`이 같은 날짜로 갱신되어 있으면 배치 성공입니다.
 
+스냅샷의 트레일·Group 1 입력(`MED3`·`EMA20`·`EMA50`)은 OHLC **raw Close**로 계산합니다. 수익·FMS는 계속 **Adj Close**입니다. `Close`·`Low`도 raw입니다. 배당 등으로 Adj Close와 raw Close가 갈라져도 감시가 기준은 raw Close입니다.
+
+**MED3는 당일 완료 종가를 포함합니다.** 이 스냅샷으로 내는 감시주문은 **다음 세션**용이기 때문입니다. 원장 `entry_date`는 콕핏 초기화일이며 실제 매수일이 아니므로, MED3·무장에 매수일 필터를 적용하지 마세요.
+
 ### 배치가 안 돌았거나 실패한 경우
 
 1. 콕핏 탭 **「배치 · 연속성」** 의 **`[배치 강제 실행]`** 을 누릅니다.  
@@ -103,6 +107,7 @@ venv\Scripts\python.exe scripts\pack_ops_continuity.py unpack 경로\ops_handoff
 2. **1. HTS 1차 업로드**에 위 6개 파일을 각각 올립니다. (0621·0655는 필수, 나머지 슬롯도 올리는 것이 권장)
 3. **`[정합 및 지시 분석 실행]`** 을 누릅니다.
 4. 상단에 보유 수·Equity·현금이 맞는지 확인합니다.  
+   정합은 어제 스냅샷(`prior_snapshot`)을 붙이지 않습니다. 부분 매도를 트레일 체결로 잘못 읽을 수 있기 때문입니다. 야간 체결은 당일 **0621** 잔고 정합이 반영합니다.
    - 노란색: 소수점 보유(참고용, 지시 대상에서 제외된 잔량)  
    - 파란 안내: 현금·RP·채권·2563 등 전략 제외 종목
 
