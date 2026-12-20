@@ -108,6 +108,7 @@ def test_missed_trailing_fill_when_shares_down():
     assert pos.trailing_sold is True
     assert pos.shares == 6
     assert pos.highest_3d_median == 115.0
+    assert pos.prev_hwm == 120.0
 
 
 def test_missed_trailing_flag_when_shares_unchanged():

@@ -22,8 +22,7 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "포트폴리오 현황" in src
     assert "이력 · 감사 · 설정" in src
     assert "배치 · 연속성" in src
-    assert "v6.0" in src
-    assert "v6.0.12" in src
+    assert "v6.1.0" in src
     assert "label_visibility=\"collapsed\"" in src or "label_visibility='collapsed'" in src
     assert "vertical_alignment=\"bottom\"" in src or "vertical_alignment='bottom'" in src
     # Detail nav must mutate selectbox key via on_click (before widgets), not after.

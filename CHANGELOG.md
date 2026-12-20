@@ -17,6 +17,34 @@
   `FMS_RECALIBRATION_WORKFLOW` 링크·`watchlist_irp` 커밋 규칙·IRP 유니버스 재생성 문구 정리.
 - `.cursorrules` · `HARNESS_RULES.md`: `run_scan_batch` deprecated · 재보정 문서 삭제 반영 (SemVer 미범프).
 
+## [6.1.0] - 2026-12-21
+
+### 변경
+
+- **T2 트레일 재무장 (BackTestMomentum v2.1.0)**: 첫 트레일 발화는 v6.0.12와 동일하다.
+  확인된 부분 체결에서 그날 쓴 HWM을 `PositionState.prev_hwm`에 저장하고 HWM을 그날 MED3로
+  리셋한다. 비무장 동안 HWM은 MED3를 계속 추적한다. 재무장은 `MED3 > prev_hwm`
+  (같으면 안 됨) **그리고** `MED3 >= avg_price * 1.10`. 재발화 시 `prev_hwm`은 그날
+  발화 HWM으로 바뀐다. `trailing_sold`는 트레일 이후에도 True라서 추가매수는 전량 청산
+  전까지 막힌다. 감시주문 등록은 `trailing_armed and shares > 0`이며 `trailing_sold`가
+  아니어도 재무장 포지션은 REGISTER 할 수 있다. 전량 청산은 `prev_hwm`과 트레일 상태를
+  지운다. `prev_hwm`이 없는 옛 `trailing_sold` 원장은 현재 HWM으로 채우지 않고 전량
+  청산 전까지 잠근다. 옛 JSON은 `prev_hwm` 누락 시 None으로 로드한다.
+- P1-1 MED3 시점, P1-2 Adj vs raw, P1-3 당일 하드스톱 슬롯 반환, P1-4 `prior_snapshot`은
+  유지한다. 연속성 ZIP 형식·포함 파일은 그대로다.
+
+### 테스트
+
+- `tests/unit/test_t2_trailing_rearm.py`: 첫 발화·`prev_hwm`·동일 MED3 비재무장·돌파 재무장·
+  비무장 HWM 추적·추가매수 잠금·재무장 감시주문·`prev_hwm` 없는 잠금·옛 JSON 로드·전량 청산.
+- `tests/contract/test_live_btm_parity.py`: T2 계약(첫 발화, 재무장 감시, 잠금, 하드스톱 슬롯).
+- `test_state_reconciler`: 확인 체결 시 `prev_hwm` 저장.
+- `test_app_v6_smoke`: v6.1.0.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO를 v6.1.0 T2 재무장에 맞춤.
+
 ## [6.0.12] - 2026-12-20
 
 ### 수정

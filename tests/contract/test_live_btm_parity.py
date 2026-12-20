@@ -1,10 +1,11 @@
-"""Offline live-path contracts for the v6.0.11 parity fixes.
+"""Offline live-path contracts for v6.0.11 parity fixes and v6.1.0 T2 rearm.
 
 These checks do not call the network or ``run_daily_batch``.
 """
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from pathlib import Path
 
@@ -15,8 +16,10 @@ from run_daily_batch import _voo_krw_series, build_snapshot_frame, upsert_breadt
 from strategy.decision_engine import run_daily_decision
 from strategy.hts_parser import parse_0621
 from strategy.models import PortfolioState, PositionState, ReasonCode, SlotStatus
+from strategy.order_planner import build_execution_plan
 from strategy.regime import RegimeState, evaluate_breadth_from_universe
 from strategy.rules import ChampionRules
+from strategy.state_reconciler import load_portfolio_state
 
 
 def _mom(symbols: list[str]) -> pd.DataFrame:
@@ -187,3 +190,158 @@ def pytest_approx(value: float):
     import pytest
 
     return pytest.approx(value, rel=1e-6)
+
+
+def _t2_snap(**kw) -> pd.DataFrame:
+    row = {
+        "FMS": 8.0,
+        "Tradeable": True,
+        "Close": 118.0,
+        "Low": 117.0,
+        "MED3": 118.0,
+        "Close_KRW": 118.0,
+        "EMA20": 110.0,
+        "EMA50": 105.0,
+        "R_1M": 0.05,
+    }
+    row.update(kw)
+    return pd.DataFrame.from_dict({"AAA": row}, orient="index")
+
+
+def test_t2_first_fire_matches_prior_lock_and_stores_prev_hwm():
+    state = PortfolioState(
+        positions={
+            "AAA": PositionState(
+                ticker="AAA",
+                market="US",
+                slot_status=SlotStatus.IN.value,
+                shares=10,
+                avg_price=100.0,
+                cost_basis_krw=1000.0,
+                highest_3d_median=120.0,
+                trailing_armed=True,
+            )
+        }
+    )
+    res = run_daily_decision(
+        state,
+        100_000_000,
+        50_000_000,
+        _t2_snap(Close=112.0, Low=110.0, MED3=115.0, Close_KRW=112.0),
+        {"US": "NORMAL"},
+        [],
+        asof="2026-12-12",
+    )
+    pos = res.next_state.positions["AAA"]
+    assert pos.prev_hwm == 120.0
+    assert pos.highest_3d_median == 115.0
+    assert pos.trailing_sold is True
+    assert pos.trailing_armed is False
+    nxt = run_daily_decision(
+        res.next_state,
+        100_000_000,
+        50_000_000,
+        _t2_snap(Close=120.0, Low=119.0, MED3=120.0, Close_KRW=120.0),
+        {"US": "NORMAL"},
+        [],
+        asof="2026-12-13",
+    )
+    held = nxt.next_state.positions["AAA"]
+    assert held.trailing_armed is False  # MED3 == prev_hwm does not rearm
+    assert [i for i in nxt.intents if i.side == "BUY"] == []
+    assert nxt.reason_by_ticker.get("AAA") == ReasonCode.BLOCK_TRAILING_LOCK.value
+
+
+def test_t2_rearm_emits_watch_and_keeps_add_block():
+    state = PortfolioState(
+        positions={
+            "AAA": PositionState(
+                ticker="AAA",
+                market="US",
+                shares=6,
+                avg_price=100.0,
+                cost_basis_krw=600.0,
+                highest_3d_median=115.0,
+                trailing_armed=False,
+                trailing_sold=True,
+                prev_hwm=120.0,
+            )
+        }
+    )
+    res = run_daily_decision(
+        state,
+        100_000_000,
+        50_000_000,
+        _t2_snap(Close=126.0, Low=125.0, MED3=125.0, Close_KRW=126.0),
+        {"US": "NORMAL"},
+        [],
+        asof="2026-12-13",
+    )
+    pos = res.next_state.positions["AAA"]
+    assert pos.trailing_armed is True
+    assert pos.trailing_sold is True
+    assert [i for i in res.intents if i.side == "BUY"] == []
+    plan = build_execution_plan([], res.next_state, [])
+    regs = [d for d in plan.trailing_auto_orders if d.ticker == "AAA"]
+    assert regs and regs[0].action == "REGISTER"
+
+
+def test_t2_sold_without_prev_hwm_stays_locked(tmp_path: Path):
+    raw = {
+        "asof": "2026-12-20",
+        "positions": {
+            "AAA": {
+                "ticker": "AAA",
+                "shares": 2,
+                "avg_price": 100.0,
+                "cost_basis_krw": 200.0,
+                "highest_3d_median": 266500.0,
+                "trailing_armed": False,
+                "trailing_sold": True,
+            }
+        },
+    }
+    path = tmp_path / "old_state.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    loaded = load_portfolio_state(path)
+    assert loaded.positions["AAA"].prev_hwm is None
+    res = run_daily_decision(
+        loaded,
+        100_000_000,
+        50_000_000,
+        _t2_snap(Close=280000.0, Low=279000.0, MED3=280000.0, Close_KRW=280000.0),
+        {"US": "NORMAL"},
+        [],
+        asof="2026-12-21",
+    )
+    pos = res.next_state.positions["AAA"]
+    assert pos.prev_hwm is None
+    assert pos.trailing_armed is False
+    assert pos.trailing_sold is True
+    assert build_execution_plan([], res.next_state, []).trailing_auto_orders == []
+
+
+def test_t2_hard_stop_still_frees_slot_same_day():
+    state = PortfolioState(
+        positions={
+            "AAA": PositionState(
+                ticker="AAA",
+                shares=10,
+                avg_price=100.0,
+                highest_3d_median=120.0,
+                trailing_sold=True,
+                prev_hwm=130.0,
+            )
+        }
+    )
+    res = run_daily_decision(
+        state,
+        100_000_000,
+        50_000_000,
+        _t2_snap(Close=87.0, Low=86.0, MED3=90.0, Close_KRW=87.0),
+        {"US": "NORMAL"},
+        [],
+        asof="2026-12-12",
+    )
+    assert "AAA" not in res.next_state.positions
+    assert res.reason_by_ticker["AAA"] == ReasonCode.EXIT_HARD_STOP.value

@@ -1,8 +1,8 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v6.0.12**은 BackTestMomentum v2.0.0 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
+⚡ **KRW Momentum Radar v6.1.0**은 BackTestMomentum v2.1.0 T2 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
 
-## 주요 기능 (v6.0.12 현재)
+## 주요 기능 (v6.1.0 현재)
 
 레거시 Radar UI(가속 보드·RV 이동맵·사이드바 탐색/스캔)는 v6에서 제거되었습니다.
 현재 제품은 **실행 콕핏**입니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md).
@@ -18,7 +18,7 @@
 
 ### 전략 · 배치 · 연속성
 
-- **챔피언 규칙**: `strategy/` 순수 엔진 (레짐 게이트 · HTS 슬롯 검증 · 예약 상계 · 주문 계획/검증)
+- **챔피언 규칙**: `strategy/` 순수 엔진 (레짐 게이트 · HTS 슬롯 검증 · 예약 상계 · 주문 계획/검증). v6.1.0부터 T2 재무장: 부분 트레일 체결 뒤 `prev_hwm`을 저장하고, MED3가 그 값을 **넘고** 평단 대비 +10%일 때만 다시 무장. `trailing_sold`는 전량 청산 전까지 추가매수를 막음
 - **일일 배치**: `run_daily_batch.py` / `run_batch_manual.bat` — US+KR FMS 패널 · breadth · `state/` 스냅샷 (`latest_meta.json`)
 - **운용 성과 원장**: `state/ops_performance/YYYY-MM.jsonl` (확정·검증 시 append; continuity ZIP 포함)
 - **관심종목**: FREE 단일 `watchlist_free.csv` (IRP 모드 제거)
@@ -104,7 +104,11 @@ v5에서 승격된 **3M `alive_pullback` 절대 점수**가 production SSOT입�
 
 ## 📝 버전 히스토리
 
-### v6.0.12 (현재)
+### v6.1.0 (현재)
+
+- **T2 트레일 재무장**: 첫 발화는 기존과 같고, 확인된 부분 체결 뒤 그날 HWM을 `prev_hwm`에 저장한 다음 HWM을 MED3로 리셋. 비무장 동안에도 HWM은 MED3를 따라감. 재무장 조건은 `MED3 > prev_hwm` **그리고** `MED3 >= 평단×1.10`(같으면 재무장 없음). 재무장 뒤에는 감시주문을 다시 등록할 수 있으나 추가매수는 전량 청산 전까지 잠금. `prev_hwm` 없는 옛 `trailing_sold` 원장(예: 현재 안랩)은 전량 청산 전까지 잠금 유지. 옛 JSON은 `prev_hwm` 없이 로드됨
+
+### v6.0.12
 
 - **9380 USD 감시가**: 카이로스 `이하조건`의 `USD 17.8500` 형식을 숫자로 읽어 이행 검증과 다음 정합이 맞는 감시주문을 불일치·정정으로 보지 않음
 

@@ -10,6 +10,19 @@ BUY_PRICE_CAP_SLACK_KRW = 90_000.0
 MAX_FORCE_LIQ_PER_DAY = 10
 
 
+def _coerce_optional_float(value: Any) -> Optional[float]:
+    """Parse an optional ledger float; missing or non-finite values stay None."""
+    if value is None:
+        return None
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    if parsed != parsed:  # NaN
+        return None
+    return parsed
+
+
 class SlotStatus(str, Enum):
     IN = "IN"
     OUT = "OUT"
@@ -85,6 +98,7 @@ class PositionState:
     liquidation_start_shares: int = 0
     liquidation_start_val_krw: float = 0.0
     liquidation_days_passed: int = 0
+    prev_hwm: Optional[float] = None
 
     @property
     def is_in(self) -> bool:
@@ -103,7 +117,10 @@ class PositionState:
     @classmethod
     def from_dict(cls, raw: Dict[str, Any]) -> "PositionState":
         known = {f.name for f in cls.__dataclass_fields__.values()}  # type: ignore[attr-defined]
-        return cls(**{k: v for k, v in raw.items() if k in known})
+        data = {k: v for k, v in raw.items() if k in known}
+        if "prev_hwm" in data:
+            data["prev_hwm"] = _coerce_optional_float(data.get("prev_hwm"))
+        return cls(**data)
 
 
 @dataclass

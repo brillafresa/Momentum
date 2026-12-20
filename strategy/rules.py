@@ -1,4 +1,4 @@
-"""v2.0.0 champion rule constants (BackTestMomentum W45D_P4_TrailMid parity).
+"""Champion rule constants (v2.0.0 geometry; v6.1.0 T2 uses the same numbers).
 
 Pure configuration only — no I/O, no network, no UI.
 """

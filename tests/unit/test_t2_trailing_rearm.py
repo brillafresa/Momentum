@@ -1,0 +1,350 @@
+"""v6.1.0 T2 trailing rearm harness. Synthetic snapshots only."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pandas as pd
+
+from strategy.decision_engine import run_daily_decision
+from strategy.models import PortfolioState, PositionState, ReasonCode, SlotStatus
+from strategy.order_planner import build_execution_plan
+from strategy.state_reconciler import load_portfolio_state, reconcile_state
+from strategy.trailing import t2_rearm_ready
+
+
+def _snap(rows: dict) -> pd.DataFrame:
+    return pd.DataFrame.from_dict(rows, orient="index")
+
+
+def _pos(ticker: str = "AAA", **kw) -> PositionState:
+    defaults = dict(
+        ticker=ticker,
+        market="US",
+        slot_status=SlotStatus.IN.value,
+        shares=10,
+        avg_price=100.0,
+        cost_basis_krw=1000.0,
+        highest_3d_median=120.0,
+        trailing_armed=True,
+        trailing_sold=False,
+    )
+    defaults.update(kw)
+    return PositionState(**defaults)
+
+
+def _row(**kw) -> dict:
+    base = {
+        "FMS": 8.0,
+        "Tradeable": True,
+        "Close": 118.0,
+        "Low": 117.0,
+        "MED3": 118.0,
+        "Close_KRW": 118.0,
+        "EMA20": 110.0,
+        "EMA50": 105.0,
+        "R_1M": 0.05,
+    }
+    base.update(kw)
+    return base
+
+
+def test_first_fire_stores_prev_hwm_and_resets_to_med3():
+    state = PortfolioState(positions={"AAA": _pos()})
+    snap = _snap({"AAA": _row(Close=112.0, Low=110.0, MED3=115.0, Close_KRW=112.0)})
+    res = run_daily_decision(
+        state, 100_000_000, 50_000_000, snap, {"US": "NORMAL"}, [], asof="2026-12-12"
+    )
+    pos = res.next_state.positions["AAA"]
+    sells = [i for i in res.intents if i.ticker == "AAA" and i.side == "SELL"]
+    assert sells and sells[0].qty == 4
+    assert pos.trailing_sold is True
+    assert pos.trailing_armed is False
+    assert pos.prev_hwm == 120.0
+    assert pos.highest_3d_median == 115.0
+    assert pos.shares == 6
+
+
+def test_equal_med3_does_not_rearm():
+    assert t2_rearm_ready(120.0, 120.0, 100.0, 0.10) is False
+    state = PortfolioState(
+        positions={
+            "AAA": _pos(
+                shares=6,
+                highest_3d_median=115.0,
+                trailing_armed=False,
+                trailing_sold=True,
+                prev_hwm=120.0,
+            )
+        }
+    )
+    snap = _snap({"AAA": _row(Close=120.0, Low=119.0, MED3=120.0, Close_KRW=120.0)})
+    res = run_daily_decision(
+        state, 100_000_000, 50_000_000, snap, {"US": "NORMAL"}, [], asof="2026-12-13"
+    )
+    pos = res.next_state.positions["AAA"]
+    assert pos.trailing_armed is False
+    assert pos.trailing_sold is True
+    assert pos.prev_hwm == 120.0
+    assert [i for i in res.intents if i.side == "SELL" and i.note == "trailing_stop"] == []
+
+
+def test_breakout_without_plus10_does_not_rearm():
+    state = PortfolioState(
+        positions={
+            "AAA": _pos(
+                shares=6,
+                avg_price=130.0,
+                highest_3d_median=115.0,
+                trailing_armed=False,
+                trailing_sold=True,
+                prev_hwm=120.0,
+            )
+        }
+    )
+    snap = _snap({"AAA": _row(Close=122.0, Low=121.0, MED3=121.0, Close_KRW=122.0)})
+    res = run_daily_decision(
+        state, 100_000_000, 50_000_000, snap, {"US": "NORMAL"}, [], asof="2026-12-13"
+    )
+    pos = res.next_state.positions["AAA"]
+    assert pos.highest_3d_median == 121.0
+    assert pos.trailing_armed is False
+    assert pos.prev_hwm == 120.0
+
+
+def test_breakout_and_plus10_rearms_and_can_refire():
+    state = PortfolioState(
+        positions={
+            "AAA": _pos(
+                shares=6,
+                highest_3d_median=115.0,
+                trailing_armed=False,
+                trailing_sold=True,
+                prev_hwm=120.0,
+            )
+        }
+    )
+    snap = _snap({"AAA": _row(Close=126.0, Low=125.0, MED3=125.0, Close_KRW=126.0)})
+    res = run_daily_decision(
+        state, 100_000_000, 50_000_000, snap, {"US": "NORMAL"}, [], asof="2026-12-13"
+    )
+    pos = res.next_state.positions["AAA"]
+    assert pos.trailing_armed is True
+    assert pos.trailing_sold is True
+    assert pos.highest_3d_median == 125.0
+    assert [i for i in res.intents if i.ticker == "AAA" and i.side == "BUY"] == []
+    assert res.reason_by_ticker.get("AAA") == ReasonCode.BLOCK_TRAILING_LOCK.value
+
+    fire = _snap({"AAA": _row(Close=116.0, Low=110.0, MED3=120.0, Close_KRW=116.0)})
+    res2 = run_daily_decision(
+        res.next_state, 100_000_000, 50_000_000, fire, {"US": "NORMAL"}, [], asof="2026-12-14"
+    )
+    held = res2.next_state.positions["AAA"]
+    sells = [i for i in res2.intents if i.ticker == "AAA" and i.note == "trailing_stop"]
+    assert sells and sells[0].qty == 3  # ceil(6*0.40)=3
+    assert held.prev_hwm == 125.0
+    assert held.highest_3d_median == 120.0
+    assert held.trailing_sold is True
+    assert held.trailing_armed is False
+
+
+def test_hwm_tracks_med3_while_disarmed():
+    state = PortfolioState(
+        positions={
+            "AAA": _pos(
+                shares=6,
+                highest_3d_median=115.0,
+                trailing_armed=False,
+                trailing_sold=True,
+                prev_hwm=120.0,
+            )
+        }
+    )
+    snap = _snap({"AAA": _row(Close=118.0, Low=117.0, MED3=118.0, Close_KRW=118.0)})
+    res = run_daily_decision(
+        state, 100_000_000, 50_000_000, snap, {"US": "NORMAL"}, [], asof="2026-12-13"
+    )
+    pos = res.next_state.positions["AAA"]
+    assert pos.highest_3d_median == 118.0
+    assert pos.trailing_armed is False
+    assert pos.prev_hwm == 120.0
+
+
+def test_adds_stay_blocked_after_rearm():
+    state = PortfolioState(
+        positions={
+            "AAA": _pos(
+                shares=6,
+                highest_3d_median=125.0,
+                trailing_armed=True,
+                trailing_sold=True,
+                prev_hwm=120.0,
+            )
+        }
+    )
+    snap = _snap({"AAA": _row(Close=126.0, Low=125.0, MED3=126.0, Close_KRW=126.0)})
+    res = run_daily_decision(
+        state, 100_000_000, 50_000_000, snap, {"US": "NORMAL"}, [], asof="2026-12-13"
+    )
+    assert [i for i in res.intents if i.side == "BUY"] == []
+    assert res.reason_by_ticker.get("AAA") == ReasonCode.BLOCK_TRAILING_LOCK.value
+    assert res.next_state.positions["AAA"].trailing_sold is True
+
+
+def test_rearmed_watch_order_registers_despite_trailing_sold():
+    state = PortfolioState(
+        positions={
+            "AAA": _pos(
+                shares=6,
+                highest_3d_median=125.0,
+                trailing_armed=True,
+                trailing_sold=True,
+                prev_hwm=120.0,
+            )
+        }
+    )
+    plan = build_execution_plan([], state, [])
+    diffs = [d for d in plan.trailing_auto_orders if d.ticker == "AAA"]
+    assert len(diffs) == 1
+    assert diffs[0].action == "REGISTER"
+    assert diffs[0].target_qty == 3
+
+
+def test_sold_without_prev_hwm_stays_locked():
+    state = PortfolioState(
+        positions={
+            "AAA": _pos(
+                shares=2,
+                avg_price=148621.0,
+                highest_3d_median=266500.0,
+                trailing_armed=False,
+                trailing_sold=True,
+                prev_hwm=None,
+            )
+        }
+    )
+    snap = _snap(
+        {
+            "AAA": _row(
+                Close=280000.0,
+                Low=279000.0,
+                MED3=280000.0,
+                Close_KRW=280000.0,
+            )
+        }
+    )
+    res = run_daily_decision(
+        state, 100_000_000, 50_000_000, snap, {"US": "NORMAL"}, [], asof="2026-12-21"
+    )
+    pos = res.next_state.positions["AAA"]
+    assert pos.prev_hwm is None
+    assert pos.trailing_sold is True
+    assert pos.trailing_armed is False
+    assert pos.highest_3d_median == 266500.0
+    assert [i for i in res.intents if i.note == "trailing_stop"] == []
+    plan = build_execution_plan([], res.next_state, [])
+    assert plan.trailing_auto_orders == []
+
+
+def test_full_exit_clears_trailing_state():
+    state = PortfolioState(positions={"AAA": _pos(shares=1, highest_3d_median=120.0)})
+    snap = _snap({"AAA": _row(Close=112.0, Low=110.0, MED3=115.0, Close_KRW=112.0)})
+    res = run_daily_decision(
+        state, 100_000_000, 50_000_000, snap, {"US": "NORMAL"}, [], asof="2026-12-12"
+    )
+    assert "AAA" not in res.next_state.positions
+
+
+def test_old_json_without_prev_hwm_loads_as_none(tmp_path: Path):
+    raw = {
+        "asof": "2026-12-20",
+        "positions": {
+            "053800.KQ": {
+                "ticker": "053800.KQ",
+                "name": "안랩",
+                "market": "KR",
+                "slot_status": "IN",
+                "shares": 2,
+                "avg_price": 148621.0,
+                "cost_basis_krw": 297242.0,
+                "highest_3d_median": 266500.0,
+                "trailing_armed": False,
+                "trailing_sold": True,
+                "missed_trailing": False,
+                "entry_date": "2026-12-13",
+            }
+        },
+        "meta": {},
+    }
+    path = tmp_path / "portfolio_state.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    loaded = load_portfolio_state(path)
+    pos = loaded.positions["053800.KQ"]
+    assert pos.prev_hwm is None
+    assert pos.trailing_sold is True
+    assert pos.highest_3d_median == 266500.0
+
+
+def test_reconciler_confirmed_fill_stores_prev_hwm_not_current():
+    prior = PortfolioState(
+        positions={
+            "AAA": _pos(
+                shares=10,
+                highest_3d_median=120.0,
+                trailing_sold=False,
+                trailing_armed=True,
+            )
+        }
+    )
+    holdings = {"AAA": {"shares": 6, "avg_price": 100.0, "cost_basis_krw": 600.0}}
+    prior_snap = _snap({"AAA": {"Low": 110.0, "MED3": 118.0}})
+    snap = _snap({"AAA": {"MED3": 115.0, "Close": 114.0, "Low": 112.0}})
+    state = reconcile_state(
+        on_share_holdings=holdings,
+        prior_state=prior,
+        snapshot=snap,
+        prior_snapshot=prior_snap,
+    )
+    pos = state.positions["AAA"]
+    assert pos.trailing_sold is True
+    assert pos.prev_hwm == 120.0
+    assert pos.highest_3d_median == 115.0
+    assert pos.trailing_armed is False
+
+
+def test_reconciler_does_not_backfill_legacy_sold_hwm():
+    prior = PortfolioState(
+        positions={
+            "053800.KQ": PositionState(
+                ticker="053800.KQ",
+                market="KR",
+                shares=2,
+                avg_price=148621.0,
+                cost_basis_krw=297242.0,
+                highest_3d_median=266500.0,
+                trailing_armed=False,
+                trailing_sold=True,
+            )
+        }
+    )
+    holdings = {
+        "053800.KQ": {
+            "shares": 2,
+            "avg_price": 148621.0,
+            "cost_basis_krw": 297242.0,
+            "market": "KR",
+        }
+    }
+    snap = _snap({"053800.KQ": {"MED3": 280000.0, "Close": 279000.0, "Low": 278000.0}})
+    state = reconcile_state(
+        on_share_holdings=holdings,
+        prior_state=prior,
+        snapshot=snap,
+        prior_snapshot=None,
+    )
+    pos = state.positions["053800.KQ"]
+    assert pos.prev_hwm is None
+    assert pos.trailing_sold is True
+    assert pos.trailing_armed is False
+    assert pos.highest_3d_median == 266500.0

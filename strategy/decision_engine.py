@@ -1,6 +1,8 @@
-"""v2.0.0 pure daily decision engine (BTM Steps 1–5, no rescue).
+"""v6.1.0 T2 daily decision engine (BTM Steps 1–5, no rescue).
 
 Operates on ``PortfolioState`` + batch snapshot DataFrame. Never writes files.
+First trailing fire matches the frozen v2.0.0 path. After a confirmed trail,
+``prev_hwm`` stores that day's fire HWM and rearm requires a strict MED3 breakout.
 """
 
 from __future__ import annotations
@@ -26,6 +28,12 @@ from strategy.models import (
 )
 from strategy.regime import RegimeState, effective_market_gate
 from strategy.rules import ChampionRules
+from strategy.trailing import (
+    apply_confirmed_trail_fill,
+    refresh_trail_after_hold,
+    t2_legacy_locked,
+    trail_can_fire,
+)
 
 
 def _finite(val: Any) -> Optional[float]:
@@ -183,12 +191,6 @@ def _trailing_sell_qty(shares: int, frac: float) -> int:
     return min(shares, qty)
 
 
-def _is_trail_armed(hwm: float, avg: float, act_pct: float) -> bool:
-    if avg <= 0 or hwm <= 0:
-        return False
-    return (hwm / avg) >= (1.0 + float(act_pct) - 1e-12)
-
-
 def _liq_daily_qty(pos: PositionState, rules: ChampionRules) -> int:
     start_val = float(pos.liquidation_start_val_krw or 0.0)
     start_shares = int(pos.liquidation_start_shares or pos.shares)
@@ -310,12 +312,11 @@ def run_daily_decision(
             del next_state.positions[ticker]
             continue
 
-        # Trailing: armed if HWM >= avg*1.10 (state), fire on Low
+        # Trailing: first fire uses HWM >= avg*1.10; T2 rearm uses MED3 vs prev_hwm.
+        act_pct = float(rules.trail_activation_pct)
+        armed = trail_can_fire(pos, med3=med3, avg=avg, act_pct=act_pct)
         hwm = float(pos.highest_3d_median or 0.0)
-        armed = (not pos.trailing_sold) and _is_trail_armed(
-            hwm, avg, float(rules.trail_activation_pct)
-        )
-        pos.trailing_armed = armed
+        fired_today = False
         if armed and low is not None and hwm > 0:
             fire_level = hwm * (1.0 - float(rules.trail_drop_pct))
             if low <= fire_level + 1e-12:
@@ -332,23 +333,21 @@ def run_daily_decision(
                     )
                 )
                 reason_by[ticker] = ReasonCode.EXIT_MISSED_TRAILING.value
-                pos.trailing_sold = True
                 blocked_from_buy.add(ticker)
                 trailing_fired.add(ticker)
-                if med3 is not None:
-                    pos.highest_3d_median = med3
+                fired_today = True
                 if qty >= pos.shares:
                     hard_stopped.add(ticker)
                     del next_state.positions[ticker]
                     continue
+                apply_confirmed_trail_fill(pos, hwm, med3)
                 pos.shares = int(pos.shares) - qty
-        # raise HWM if not fired
-        if ticker in next_state.positions and not pos.trailing_sold and med3 is not None:
-            if med3 > float(pos.highest_3d_median or 0.0):
-                pos.highest_3d_median = med3
-            pos.trailing_armed = _is_trail_armed(
-                float(pos.highest_3d_median or 0.0), avg, float(rules.trail_activation_pct)
-            )
+        # Raise HWM after the fire check. Same-day refill is not allowed.
+        if ticker in next_state.positions and not fired_today:
+            if t2_legacy_locked(pos):
+                pos.trailing_armed = False
+            else:
+                refresh_trail_after_hold(pos, med3=med3, avg=avg, act_pct=act_pct)
 
     # ----- Step 2: trend exit + IN buy sizing -----
     buy_capital_needed = 0.0

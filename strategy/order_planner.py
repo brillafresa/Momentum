@@ -99,7 +99,7 @@ def build_execution_plan(
     armed_tickers = {
         t
         for t, p in state.positions.items()
-        if p.trailing_armed and not p.trailing_sold and p.shares > 0
+        if p.trailing_armed and p.shares > 0
     }
 
     # DELETE: existing auto but no longer armed

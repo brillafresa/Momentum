@@ -4,7 +4,7 @@
 > 이 프로젝트의 모든 코드 수정·기능 추가·버그 수정은 본 문서의 원칙을 따른다.  
 > 문서와 코드가 상충하면 우선순위는 **1) 실제 동작 소스코드 → 2) `.cursorrules` → 3) 본 문서 및 `docs/*.md`**.
 
-최종 갱신: 2026-12-20 (KST) · 제품 버전 v6.0.12
+최종 갱신: 2026-12-21 (KST) · 제품 버전 v6.1.0
 
 ---
 
@@ -14,7 +14,8 @@
 
 | 자산 | 역할 | 검증 방법 |
 |------|------|-----------|
-| `strategy/rules.py` (`ChampionRules`) | v2.0.0 상수 SSOT (순수) | `test_v2_regime` |
+| `strategy/rules.py` (`ChampionRules`) | 트레일 기하 상수 SSOT (순수; +10% / −7% / 40%) | `test_v2_regime` |
+| `strategy/trailing.py` | v6.1.0 T2 재무장 헬퍼 (`prev_hwm` · MED3 돌파 · 레거시 잠금) | `test_t2_trailing_rearm` |
 | `strategy/completed_bars.py` | KST 기준 미완성 장중봉 절단 | `test_completed_bars` |
 | `strategy/regime.py` | breadth_trend + 지수 SMA 게이트 · effective max | `test_v2_regime` |
 | `strategy/models.py` | Position/Portfolio/OrderIntent/ExecutionPlan DTOs | (unit imports) |
@@ -22,15 +23,16 @@
 | `strategy/hts_slot_validate.py` | 업로드 슬롯/형식 fail-closed (유사 파일 거부) | `test_hts_slot_validate` |
 | `strategy/reservation_net.py` | 0632/9453 open 판정 (취소·접수완료·과거 실행일/asof) | `test_reservation_net` |
 | `hts_parser.reservation_target_date` | Kairos `주문실행기간`·`최종주문일`/`주문일자` 우선 (등록/접수 후순위) | `test_hts_parser` (kairos 0632/9453) |
-| `strategy/state_reconciler.py` | 0621 ↔ ledger (init/HWM/missed trail) | `test_state_reconciler` |
-| `strategy/decision_engine.py` | BTM Steps 1–5 순수 일일 의사결정 | `test_v2_decision_engine` |
-| `strategy/order_planner.py` / `verifier.py` | 실행 계획 · KRX tick · 8570/9380 diff · 2nd-upload verify (아침 1차 잔고/`pre_holdings`; 없으면 2차 잔고로 대체하지 않고 중단) | `test_order_planner_and_verifier` |
+| `strategy/state_reconciler.py` | 0621 ↔ ledger (init/HWM/missed trail · T2 `prev_hwm`) | `test_state_reconciler` / `test_t2_trailing_rearm` |
+| `strategy/decision_engine.py` | BTM Steps 1–5 순수 일일 의사결정 · T2 재무장 | `test_v2_decision_engine` / `test_t2_trailing_rearm` |
+| `strategy/order_planner.py` / `verifier.py` | 실행 계획 · KRX tick · 8570/9380 diff (`trailing_armed`·주수; 재무장 시 `trailing_sold`여도 등록) · 2nd-upload verify (아침 1차 잔고/`pre_holdings`; 없으면 2차 잔고로 대체하지 않고 중단) | `test_order_planner_and_verifier` / `test_t2_trailing_rearm` |
 | `strategy/audit_logger.py` | Layer-1 입력 아카이브 · Layer-2 JSONL | `test_audit_logger` |
 | `strategy/ops_performance.py` | 운용 성과 원장(append-only JSONL · 기간 ZIP export · continuity 포함) | `test_ops_performance` |
 | `strategy/audit_report.py` | Layer-4 이행률·슬리피지 bp·무결성 · 패리티 분류 | `test_audit_report` / `test_audit_live_vs_backtest` |
 | `scripts/audit_live_vs_backtest.py` | Layer-3 live vs BTM Champion 교차 감사 CLI | `test_audit_live_vs_backtest` (mock) |
 | `ui/charts.py` / `ui/session_store.py` | Plotly fig 빌더 · 일일 세션 JSON (`pre_holdings` 포함) · 기본 차트 창 `DEFAULT_CHART_PERIOD`=3M | `test_charts_smoke` / `test_session_store` / `test_app_v6_smoke` |
-| `app.py` | 4탭 실행 콕핏 (v6.0.12) · 후보 심사 차트 3M·종목명+코드 · 배치/연속성은 「배치 · 연속성」 | `test_app_v6_smoke` / `test_checklist_labels_ko` |
+| `app.py` | 4탭 실행 콕핏 (v6.1.0) · 후보 심사 차트 3M·종목명+코드 · 배치/연속성은 「배치 · 연속성」 | `test_app_v6_smoke` / `test_checklist_labels_ko` |
+| `tests/contract/test_live_btm_parity.py` | v6.0.11 라이브 패리티 + v6.1.0 T2 계약 | (pytest 포함) |
 | `ui/hts_upload_gate.py` | 0621/0655 디스크 유무 · 복원 후 재업로드 vs 저장본 재실행 안내 | `test_hts_upload_gate` |
 | `adapters/ops_continuity.py` · `scripts/pack_ops_continuity.py` | 운용 연속성 pack/unpack (ledger·sessions·ops_performance·ops-mutated CSV; **uploads/audit/cache 제외**) · 「배치 · 연속성」 탭 스냅샷/복원 | `test_pack_ops_continuity` (manifest 계약 · pack→unpack 라운드트립) |
 | `run_daily_batch.py` | US+KR 배치 · 공백 백필(유효봉만) · LinAlg 격리 · state 스냅샷/레짐 | `test_daily_batch_offline` / `test_score_panel_resilient` |

@@ -1,13 +1,21 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-20** (KST) · 제품 버전 **v6.0.12**
+> 최종 갱신: **2026-12-21** (KST) · 제품 버전 **v6.1.0**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-21 — v6.1.0 T2 트레일 재무장
+
+- [x] `PositionState.prev_hwm` · 옛 JSON은 None · 확인 체결 시 발화 HWM 저장 후 MED3 리셋
+- [x] 재무장: `MED3 > prev_hwm` 그리고 `MED3 >= 평단×1.10` · `trailing_sold` 유지로 추가매수 잠금
+- [x] 감시주문은 `trailing_armed and shares > 0` · `prev_hwm` 없는 sold는 전량 청산까지 잠금
+- [x] P1-1/P1-2/P1-3/P1-4 유지 · 연속성 ZIP 형식 불변 · 라이브 원장 미기록
+- [x] T2 단위·패리티 계약 · SemVer minor v6.1.0
 
 ### 2026-12-20 — v6.0.12 9380 USD 감시가 파싱
 

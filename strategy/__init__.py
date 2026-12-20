@@ -1,4 +1,4 @@
-"""Pure v2.0.0 champion strategy helpers (no network / UI imports)."""
+"""Pure v6.1.0 T2 champion strategy helpers (no network / UI imports)."""
 
 from strategy.audit_logger import append_trace, archive_inputs, write_decision_trace
 from strategy.audit_report import build_ops_dashboard, classify_parity_rows
