@@ -38,6 +38,7 @@ from strategy.regime import (
     RegimeState,
     compute_breadth_snapshot,
     effective_market_gate,
+    empty_today_breadth_brake,
     evaluate_breadth_trend,
     evaluate_index_gate,
 )
@@ -183,23 +184,37 @@ def build_snapshot_frame(
     ohlc: Optional[pd.DataFrame],
     fx_to_krw: Dict[str, float],
     asof_by_symbol: Dict[str, date],
+    prices_native: Optional[pd.DataFrame] = None,
 ) -> pd.DataFrame:
-    """Assemble per-symbol daily snapshot columns (all names kept)."""
+    """Assemble per-symbol daily snapshot columns (all names kept).
+
+    ``Close_KRW`` stays on the KRW panel used by FMS. Decision columns
+    ``MED3`` / ``EMA20`` / ``EMA50`` / ``EMA200`` and ``R_1M`` use native prices
+    so they share the same currency as OHLC ``Close`` and ``Low``. ``R_1M`` is
+    the native Close 21-row ratio and does not follow the KRW/FX path. When
+    ``prices_native`` is omitted, the KRW panel is reused (KR-only callers).
+    """
     rows = []
+    native_panel = prices_native if prices_native is not None else prices_krw
     for sym in mom.index.astype(str):
         px = prices_krw[sym].dropna() if sym in prices_krw.columns else pd.Series(dtype=float)
+        px_native = (
+            native_panel[sym].dropna()
+            if native_panel is not None and sym in native_panel.columns
+            else pd.Series(dtype=float)
+        )
         if px.empty:
             close_krw = np.nan
-            ema20 = ema50 = ema200 = med3 = r1m = np.nan
         else:
             close_krw = float(px.iloc[-1])
-            ema20 = float(ema(px, 20).iloc[-1]) if len(px) else np.nan
-            ema50 = float(ema(px, 50).iloc[-1]) if len(px) else np.nan
-            ema200 = float(ema(px, 200).iloc[-1]) if len(px) else np.nan
-            med3_s = rolling_close_median(px, 3)
+        if px_native.empty:
+            ema20 = ema50 = ema200 = med3 = np.nan
+        else:
+            ema20 = float(ema(px_native, 20).iloc[-1]) if len(px_native) else np.nan
+            ema50 = float(ema(px_native, 50).iloc[-1]) if len(px_native) else np.nan
+            ema200 = float(ema(px_native, 200).iloc[-1]) if len(px_native) else np.nan
+            med3_s = rolling_close_median(px_native, 3)
             med3 = float(med3_s.iloc[-1]) if len(med3_s) and pd.notna(med3_s.iloc[-1]) else np.nan
-            r1 = returns_pct(prices_krw[[sym]], 21)
-            r1m = float(r1.iloc[0]) if len(r1) and pd.notna(r1.iloc[0]) else np.nan
 
         low_s = _ohlc_field(ohlc, sym, "Low")
         close_s = _ohlc_field(ohlc, sym, "Close")
@@ -208,10 +223,13 @@ def build_snapshot_frame(
         close_native = (
             float(close_s.dropna().iloc[-1]) if not close_s.dropna().empty else np.nan
         )
-        # If OHLC missing, fall back to KRW close as Close
-        if not np.isfinite(close_native):
-            close_native = close_krw
-            fx = 1.0 if np.isfinite(close_krw) else fx
+        # Missing OHLC Close stays NaN. Do not substitute KRW Close: hard stop
+        # and Group 1 must skip rather than mix native avg/EMA with KRW Close.
+        r1_src = close_s.dropna().astype(float) if not close_s.dropna().empty else px_native
+        if len(r1_src) > 21:
+            r1m = float(r1_src.iloc[-1] / r1_src.iloc[-22] - 1.0)
+        else:
+            r1m = np.nan
 
         mkt = classify_market(sym)
         rows.append(
@@ -409,7 +427,8 @@ def upsert_breadth_history(
         )
         snap = _score_asof(prices_krw, ohlc, symbols, d)
         if snap.empty or "FMS" not in snap.columns:
-            # No scorable names — skip (do not write empty holiday/zero row)
+            # No scorable names — skip writing a holiday/zero row. Today's
+            # empty score is fail-closed after the loop (BRAKE_ZERO).
             continue
         b = compute_breadth_snapshot(snap, rules)
         row = {
@@ -443,6 +462,14 @@ def upsert_breadth_history(
         else:
             hist = hist.reset_index(drop=True)
 
+    if prices_krw is None or prices_krw.empty or not list(symbols):
+        result = empty_today_breadth_brake(len(hist))
+        return hist, filled, result
+    today_snap = _score_asof(prices_krw, ohlc, symbols, asof)
+    if today_snap.empty or "FMS" not in today_snap.columns:
+        result = empty_today_breadth_brake(len(hist))
+        return hist, filled, result
+
     result = evaluate_breadth_trend(hist, rules)
     return hist, filled, result
 
@@ -463,15 +490,18 @@ def _fx_map_for_symbols(
 
 def _voo_krw_series(
     prices: pd.DataFrame,
-    usdkrw: Optional[pd.Series],
+    usdkrw: Optional[pd.Series] = None,
 ) -> Optional[pd.Series]:
+    """Return the US index series from the KRW panel (FX already applied once).
+
+    ``prices`` is the batch KRW panel: US columns were multiplied by USD/KRW
+    once. Multiplying by FX again would square the rate. ``usdkrw`` is ignored
+    and kept only for call-site compatibility.
+    """
+    del usdkrw
     if GATE_US not in prices.columns:
         return None
-    voo = prices[GATE_US].astype(float)
-    if usdkrw is None or usdkrw.dropna().empty:
-        return voo
-    fx = usdkrw.reindex(voo.index).ffill()
-    return voo * fx
+    return prices[GATE_US].astype(float)
 
 
 def run_daily_batch(
@@ -516,11 +546,14 @@ def run_daily_batch(
         usdkrw = pd.Series(dtype=float)
 
     # Convert US prices to KRW when FX available (simple last-rate path for gates;
-    # full multi-day FX align uses ffill).
-    prices = prices_raw.copy() if prices_raw is not None else pd.DataFrame()
+    # full multi-day FX align uses ffill). Keep a native panel for decision
+    # MED3/EMA so those columns match OHLC Close/Low currency.
+    prices_native = prices_raw.copy() if prices_raw is not None else pd.DataFrame()
+    prices = prices_native.copy()
     if not prices.empty:
         prices.index = pd.DatetimeIndex(pd.to_datetime(prices.index)).normalize()
         prices = prices.sort_index()
+        prices_native = prices.copy()
         if usdkrw is not None and not usdkrw.dropna().empty:
             fx = usdkrw.copy()
             fx.index = pd.DatetimeIndex(pd.to_datetime(fx.index)).normalize()
@@ -537,6 +570,10 @@ def run_daily_batch(
 
     bar_meta = truncate_incomplete_bars(prices, now_kst=now_kst)
     prices = bar_meta.frame
+    if not prices_native.empty:
+        native_meta = truncate_incomplete_bars(prices_native, now_kst=now_kst)
+        prices_native = native_meta.frame
+        prices_native = prices_native.reindex(prices.index)
     if ohlc is not None and not ohlc.empty:
         oh_meta = truncate_incomplete_bars(ohlc, now_kst=now_kst)
         ohlc = oh_meta.frame
@@ -591,6 +628,7 @@ def run_daily_batch(
         ohlc=ohlc,
         fx_to_krw=fx_map,
         asof_by_symbol=asof_by_symbol,
+        prices_native=prices_native,
     )
 
     # Breadth uses non-HK scored names

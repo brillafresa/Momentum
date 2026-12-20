@@ -141,6 +141,19 @@ def test_run_daily_batch_offline(tmp_path: Path, fixture_md) -> None:
     snap = pd.read_parquet(meta["parquet"])
     assert "Tradeable" in snap.columns
     assert len(snap) == meta["n_symbols"]
+    snap_ix = snap.set_index("Symbol", drop=False)
+    # US decision MED3 stays native USD; Close_KRW remains FX-scaled.
+    aaa_close = float(snap_ix.loc["AAA", "Close"])
+    aaa_med3 = float(snap_ix.loc["AAA", "MED3"])
+    aaa_ema20 = float(snap_ix.loc["AAA", "EMA20"])
+    aaa_krw = float(snap_ix.loc["AAA", "Close_KRW"])
+    assert aaa_med3 == pytest.approx(aaa_close, rel=0.15)
+    assert aaa_ema20 == pytest.approx(aaa_close, rel=0.25)
+    assert aaa_krw == pytest.approx(aaa_close * 1300.0, rel=1e-4)
+    kr_close = float(snap_ix.loc["005930.KS", "Close"])
+    kr_krw = float(snap_ix.loc["005930.KS", "Close_KRW"])
+    assert kr_krw == pytest.approx(kr_close, rel=1e-6)
+    assert float(snap_ix.loc["005930.KS", "FX_to_KRW"]) == pytest.approx(1.0)
 
     assert (tmp_path / "latest_meta.json").exists()
     regime = Path(meta["regime_json"])

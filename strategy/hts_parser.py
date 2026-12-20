@@ -238,6 +238,7 @@ def parse_0621(
     holdings: List[HtsHolding] = []
     ignored: List[Dict[str, Any]] = []
     fractional: List[Dict[str, Any]] = []
+    fx_warnings: List[Dict[str, Any]] = []
     ignored_set = {str(x).strip() for x in ignored_tickers}
 
     for _, row in df.iterrows():
@@ -302,12 +303,24 @@ def parse_0621(
 
         cost = shares * avg
         implied_fx = None
-        if market == "US" and avg > 0 and eval_krw > 0 and last > 0:
-            # eval ≈ shares * last * fx
+        if market == "US":
+            # eval ≈ shares * last * fx. Never store the USD notional as KRW.
             denom = shares * last
-            if denom > 0:
+            if avg > 0 and eval_krw > 0 and last > 0 and denom > 0:
                 implied_fx = eval_krw / denom
-            cost = shares * avg * (implied_fx or 1.0)
+            if implied_fx is None or not (implied_fx > 0):
+                fx_warnings.append(
+                    {
+                        "ticker": ticker,
+                        "reason": "missing_or_nonpositive_fx",
+                        "avg_price_usd": float(avg),
+                        "eval_amount_krw": float(eval_krw),
+                    }
+                )
+                implied_fx = None
+                cost = float(eval_krw) if eval_krw > 0 else 0.0
+            else:
+                cost = shares * avg * float(implied_fx)
 
         holdings.append(
             HtsHolding(
@@ -330,6 +343,8 @@ def parse_0621(
     warnings: Dict[str, Any] = {}
     if fractional:
         warnings["fractional_holdings"] = fractional
+    if fx_warnings:
+        warnings["us_missing_fx"] = fx_warnings
     return holdings, ignored, warnings
 
 

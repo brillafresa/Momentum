@@ -121,6 +121,23 @@ def compute_breadth_snapshot(
     )
 
 
+def empty_today_breadth_brake(history_len: int = 0) -> BreadthTrendResult:
+    """Fail closed when today's universe or breadth score is empty.
+
+    Callers must not reuse the last history row for today's gate.
+    """
+    return BreadthTrendResult(
+        state=RegimeState.BRAKE_ZERO,
+        cooling=False,
+        below_floor=True,
+        breadth_ratio=0.0,
+        breadth_count=0,
+        ma_short=0.0,
+        ma_long=0.0,
+        history_len=int(history_len or 0),
+    )
+
+
 def evaluate_breadth_trend(
     breadth_history_df: pd.DataFrame,
     rules: Optional[ChampionRules] = None,

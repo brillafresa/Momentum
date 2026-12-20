@@ -4,7 +4,7 @@
 > 이 프로젝트의 모든 코드 수정·기능 추가·버그 수정은 본 문서의 원칙을 따른다.  
 > 문서와 코드가 상충하면 우선순위는 **1) 실제 동작 소스코드 → 2) `.cursorrules` → 3) 본 문서 및 `docs/*.md`**.
 
-최종 갱신: 2026-12-17 (KST) · 제품 버전 v6.0.9
+최종 갱신: 2026-12-20 (KST) · 제품 버전 v6.0.11
 
 ---
 
@@ -30,7 +30,7 @@
 | `strategy/audit_report.py` | Layer-4 이행률·슬리피지 bp·무결성 · 패리티 분류 | `test_audit_report` / `test_audit_live_vs_backtest` |
 | `scripts/audit_live_vs_backtest.py` | Layer-3 live vs BTM Champion 교차 감사 CLI | `test_audit_live_vs_backtest` (mock) |
 | `ui/charts.py` / `ui/session_store.py` | Plotly fig 빌더 · 일일 세션 JSON (`pre_holdings` 포함) · 기본 차트 창 `DEFAULT_CHART_PERIOD`=3M | `test_charts_smoke` / `test_session_store` / `test_app_v6_smoke` |
-| `app.py` | 4탭 실행 콕핏 (v6.0.9) · 후보 심사 차트 3M·종목명+코드 · 배치/연속성은 「배치 · 연속성」 | `test_app_v6_smoke` / `test_checklist_labels_ko` |
+| `app.py` | 4탭 실행 콕핏 (v6.0.11) · 후보 심사 차트 3M·종목명+코드 · 배치/연속성은 「배치 · 연속성」 | `test_app_v6_smoke` / `test_checklist_labels_ko` |
 | `ui/hts_upload_gate.py` | 0621/0655 디스크 유무 · 복원 후 재업로드 vs 저장본 재실행 안내 | `test_hts_upload_gate` |
 | `adapters/ops_continuity.py` · `scripts/pack_ops_continuity.py` | 운용 연속성 pack/unpack (ledger·sessions·ops_performance·ops-mutated CSV; **uploads/audit/cache 제외**) · 「배치 · 연속성」 탭 스냅샷/복원 | `test_pack_ops_continuity` (manifest 계약 · pack→unpack 라운드트립) |
 | `run_daily_batch.py` | US+KR 배치 · 공백 백필(유효봉만) · LinAlg 격리 · state 스냅샷/레짐 | `test_daily_batch_offline` / `test_score_panel_resilient` |

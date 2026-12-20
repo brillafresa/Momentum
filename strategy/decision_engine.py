@@ -549,7 +549,9 @@ def run_daily_decision(
             row = _row(snap, ticker)
             if row is None:
                 continue
-            close = _finite(row.get("Close")) or 0.0
+            close = _finite(row.get("Close"))
+            if close is None:
+                continue
             ema50 = _finite(row.get("EMA50"))
             ema20 = _finite(row.get("EMA20"))
             r1m = _finite(row.get("R_1M"))

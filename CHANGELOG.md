@@ -17,6 +17,38 @@
   `FMS_RECALIBRATION_WORKFLOW` 링크·`watchlist_irp` 커밋 규칙·IRP 유니버스 재생성 문구 정리.
 - `.cursorrules` · `HARNESS_RULES.md`: `run_scan_batch` deprecated · 재보정 문서 삭제 반영 (SemVer 미범프).
 
+## [6.0.11] - 2026-12-20
+
+### 수정
+
+- **VOO 지수 게이트 FX 1회**: KRW 패널의 VOO에 USD/KRW를 다시 곱하지 않는다. `102110.KS`는 기존 KRW 시계열을 유지한다.
+- **OHLC 결측 Close**: US OHLC Close가 없으면 `Close`를 KRW 종가로 바꾸지 않고 NaN으로 둔다. 하드스톱과 Group 1은 해당 종목을 건너뛴다.
+- **R_1M**: native Close 21행 비율. KRW 패널·FX 경로 수익을 쓰지 않는다.
+- **빈 당일 breadth**: 오늘 유니버스·breadth 점수가 비면 이력 마지막 행을 재사용하지 않고 `BRAKE_ZERO`.
+- **US 0621 FX 결측**: implied FX가 없거나 0 이하이면 USD 명목을 `cost_basis_krw`에 넣지 않고 `us_missing_fx` 경고를 남긴다.
+
+### 테스트
+
+- `tests/contract/test_live_btm_parity.py`: VOO FX 1회, OHLC 결측 Close·하드스톱·G1, native R_1M, 빈 당일 breadth, US 0621 FX 결측.
+- `test_app_v6_smoke`: v6.0.11.
+
+## [6.0.10] - 2026-12-20
+
+### 수정
+
+- **미국 스냅샷 통화 정합**: `run_daily_batch.build_snapshot_frame`의 `MED3`/`EMA20`/`EMA50`/`EMA200`을
+  OHLC `Close`/`Low`와 같은 native 가격 패널에서 계산한다. FMS·Tradeable 입력과 `Close_KRW`/`FX_to_KRW`는
+  기존 KRW 패널을 유지한다. OHLC가 없으면 `Close`를 KRW 종가로 대체하는 기존 폴백은 그대로다.
+  트레일 무장·발동·Group 1 비교는 스냅샷 통화가 맞춰진 뒤 native 단위로 동작한다.
+  `trailing_sold` 재무장 정책은 변경하지 않는다.
+
+### 테스트
+
+- `test_snapshot_native_currency`: 미국 픽스처 `avg_price=100`, `Close=102`, `Low=99`, `FX=1350`,
+  `Close_KRW=137700`에서 MED3/EMA가 USD 스케일인지, 정상 상승이 오무장·오발동·Group 1이 아닌지, KR 동작이 유지되는지.
+- `test_daily_batch_offline`: 오프라인 배치 US `MED3` native · `Close_KRW` 유지.
+- `test_app_v6_smoke`: v6.0.10.
+
 ## [6.0.9] - 2026-12-17
 
 ### 수정

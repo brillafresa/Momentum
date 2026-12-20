@@ -1,13 +1,29 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-17** (KST) · 제품 버전 **v6.0.9**
+> 최종 갱신: **2026-12-20** (KST) · 제품 버전 **v6.0.11**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-20 — v6.0.11 VOO FX·OHLC 결측·R_1M·breadth·0621 원가
+
+- [x] VOO 게이트는 KRW 패널 값을 쓰고 FX를 한 번만 반영
+- [x] US OHLC 결측 시 `Close` NaN · 하드스톱·Group 1 통화 혼합 방지
+- [x] `R_1M` native Close 21행 비율
+- [x] 당일 breadth 점수 공백 시 `BRAKE_ZERO`
+- [x] US 0621 FX 결측 시 USD 원가를 KRW로 저장하지 않음
+- [x] `tests/contract/test_live_btm_parity.py` · SemVer patch v6.0.11
+
+### 2026-12-20 — v6.0.10 미국 스냅샷 통화 정합
+
+- [x] 배치 스냅샷 `MED3`/`EMA20`/`EMA50`을 native 통화로 계산 (`Close`/`Low`와 동일 단위)
+- [x] FMS·Tradeable·`Close_KRW`/`FX_to_KRW` 유지 · `trailing_sold` 재무장 정책 유지
+- [x] 단위 테스트 `test_snapshot_native_currency` · 오프라인 배치 US MED3 스케일
+- [x] SemVer patch v6.0.10
 
 ### 2026-12-17 — v6.0.9 이행 검증 1차 잔고 · 후보 차트 3M·종목명
 
