@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.1.2
+# KRW Momentum Radar - v6.1.3
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -81,10 +81,14 @@ from ui.ticker_names import (
     names_from_universe_csv,
 )
 from ui.session_store import (
+    bump_plan_generation,
+    checklist_ids_for_plan,
     checklist_item_id,
+    checklist_widget_key,
     entry_candidates_from_decision,
     load_session,
     load_settings,
+    retain_checked_ids_for_plan,
     save_session,
     save_settings,
     toggle_checked,
@@ -98,7 +102,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.1.2", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.1.3", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -133,7 +137,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.1.2")
+st.title("⚡ KRW Momentum Radar v6.1.3")
 
 
 def _on_detail_nav(sym: str, idx: int) -> None:
@@ -702,12 +706,30 @@ def _render_checklist_block(
         raw_label = _format_checklist_label(block, data, names=names)
         is_on = iid in checked
         display = f"~~{raw_label}~~ ✅" if is_on else raw_label
-        new_val = st.checkbox(display, value=is_on, key=f"chk_{iid}")
+        widget_key = checklist_widget_key(session.get("plan_seq", 0), iid)
+        new_val = st.checkbox(display, value=is_on, key=widget_key)
         if new_val != is_on:
             session = toggle_checked(session, iid, new_val)
             save_session(STATE_DIR, session)
             st.rerun()
     return session
+
+
+def _clear_checklist_widget_keys() -> None:
+    """Drop leftover ``chk_*`` Streamlit keys so a new plan cannot inherit checks."""
+    for key in list(st.session_state.keys()):
+        if str(key).startswith("chk_"):
+            del st.session_state[key]
+
+
+def _clear_stale_checklist_widget_keys(session: Dict[str, Any], plan: Any) -> None:
+    """Keep current-round widget keys that are still on ``plan``; drop the rest."""
+    seq = session.get("plan_seq", 0)
+    valid = {checklist_widget_key(seq, iid) for iid in checklist_ids_for_plan(plan)}
+    for key in list(st.session_state.keys()):
+        ks = str(key)
+        if ks.startswith("chk_") and ks not in valid:
+            del st.session_state[key]
 
 
 @st.cache_data(ttl=60 * 60 * 6, show_spinner=False)
@@ -879,6 +901,9 @@ with tab1:
             session["execution_plan"] = plan.to_dict()
             session["reason_by_ticker"] = decision.reason_by_ticker
             session["committed"] = False
+            # New reconcile is a new checklist round, even if ticker/qty repeat.
+            bump_plan_generation(session)
+            _clear_checklist_widget_keys()
             st.session_state["preview_decision"] = decision
             st.session_state["preview_plan"] = plan
             st.session_state["preview_parse"] = parsed
@@ -992,6 +1017,11 @@ with tab1:
                 session["gates"] = live_gates
                 session["execution_plan"] = plan.to_dict()
                 session["reason_by_ticker"] = decision.reason_by_ticker
+                # Skip rebuilds the same-round plan. Keep remaining checks; drop
+                # only ids/widget keys that left the plan so leftover True keys
+                # cannot restore a vanished row if the same id returns later.
+                retain_checked_ids_for_plan(session, plan)
+                _clear_stale_checklist_widget_keys(session, plan)
                 st.session_state["preview_decision"] = decision
                 st.session_state["preview_plan"] = plan
             save_session(STATE_DIR, session)

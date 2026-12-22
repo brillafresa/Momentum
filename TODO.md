@@ -1,13 +1,21 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-22** (KST) · 제품 버전 **v6.1.2**
+> 최종 갱신: **2026-12-23** (KST) · 제품 버전 **v6.1.3**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-23 — v6.1.3 같은 날 재정합 체크리스트
+
+- [x] 새 정합은 `plan_seq`를 올리고 `checked_ids`·`chk_*` 키를 비움 · 같은 종목·주수가 오후에 다시 나와도 아침 체크가 남지 않음
+- [x] F5 복원·지시서 최종 확정 재렌더는 현재 라운드 체크 유지 · 옛 세션 JSON `plan_seq` 없으면 0
+- [x] 후보 Skip은 계획에서 빠진 항목만 체크 해제 · 세대 전체 bump 없음
+- [x] pytest 538 passed / 1 skipped · `check_momentum_sync --strict-fms` IN SYNC
+- [x] SemVer patch v6.1.3 · 운용 CSV/원장 미수정 · 커밋·푸시 없음
 
 ### 2026-12-22 — v6.1.2 외화 자동 RP 가용현금
 

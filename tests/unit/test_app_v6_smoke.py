@@ -22,7 +22,8 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "포트폴리오 현황" in src
     assert "이력 · 감사 · 설정" in src
     assert "배치 · 연속성" in src
-    assert "v6.1.2" in src
+    assert "v6.1.3" in src
+    assert "v6.1.2" not in src
     assert "외화자동RP" in src
     assert "auto_rp_cash_krw" in src
     assert "prior_snapshot" in src
@@ -66,6 +67,10 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "pre = post" not in src
     assert "아침 1차 잔고가 없어 이행 검증을 중단합니다" in src
     assert "checked_ids" in src
+    assert "plan_seq" in src
+    assert "bump_plan_generation" in src
+    assert "checklist_widget_key" in src
+    assert 'key=f"chk_{iid}"' not in src
     assert "verify_execution(" in src
     assert "checked_ids" not in src.split("verify_execution(")[1][:400]
     assert "지시서 최종 확정" in src
@@ -100,6 +105,37 @@ def test_app_py_parses_and_no_legacy_sections():
     # portfolio tab keeps the only period select; candidate panel does not add one
     assert src.count('key="tab2_period"') == 1
     assert 'key="cand_period"' not in src
+
+
+def test_reconcile_bumps_plan_but_rehydrate_and_commit_do_not():
+    src = (ROOT / "app.py").read_text(encoding="utf-8")
+    rehydrate = src.split("def _rehydrate_preview_from_disk")[1].split("def ")[0]
+    assert "bump_plan_generation" not in rehydrate
+    assert "checked_ids" not in rehydrate
+    assert "plan_seq" not in rehydrate
+
+    reconcile = src.split('st.subheader("1. HTS 1차 업로드 & 정합")')[1].split(
+        'st.subheader("2. 신규 · 재편입 후보 심사")'
+    )[0]
+    assert "bump_plan_generation(session)" in reconcile
+    assert "_clear_checklist_widget_keys()" in reconcile
+
+    skip = src.split('st.subheader("2. 신규 · 재편입 후보 심사")')[1].split(
+        'st.subheader("2-b. 지시서 최종 확정")'
+    )[0]
+    assert "bump_plan_generation" not in skip
+    assert "retain_checked_ids_for_plan" in skip
+    assert "_clear_stale_checklist_widget_keys" in skip
+
+    commit = src.split('st.subheader("2-b. 지시서 최종 확정")')[1].split(
+        'st.subheader("3. 오늘의 실행 지시서")'
+    )[0]
+    assert "bump_plan_generation" not in commit
+    assert "checked_ids" not in commit
+
+    checklist = src.split("def _render_checklist_block")[1].split("def ")[0]
+    assert "checklist_widget_key(session.get(\"plan_seq\", 0), iid)" in checklist
+    assert "bump_plan_generation" not in checklist
 
 
 def test_ui_charts_fig_smoke():

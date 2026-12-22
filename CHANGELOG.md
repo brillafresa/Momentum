@@ -21,6 +21,23 @@
   `FMS_RECALIBRATION_WORKFLOW` 링크·`watchlist_irp` 커밋 규칙·IRP 유니버스 재생성 문구 정리.
 - `.cursorrules` · `HARNESS_RULES.md`: `run_scan_batch` deprecated · 재보정 문서 삭제 반영 (SemVer 미범프).
 
+## [6.1.3] - 2026-12-23
+
+### 수정
+
+- **같은 날 오후 재정합 체크리스트**: 아침 정합 뒤 지시서에서 체크한 예약 매도(예: `293490.KQ` 8주)가, 오후 새 HTS CSV로 다시 정합해도 같은 종목·같은 주수가 나오면 체크된 채로 남던 문제를 고친다. 세션에 `plan_seq`를 두고, `[정합 및 지시 분석 실행]`이 새 `execution_plan`을 만들 때마다 세대를 올리며 `checked_ids`를 비운다. 체크박스 키는 `chk_{plan_seq}_{item_id}`라 이전 라운드의 Streamlit 위젯 상태가 새 라운드로 넘어가지 않는다. `checklist_item_id` 형식은 그대로다.
+- **F5·확정 재렌더 유지**: 브라우저 새로고침(`_rehydrate_preview_from_disk`)과 「2-b. 지시서 최종 확정」 뒤 재렌더는 `plan_seq`를 올리지 않고, 진행 중인 라운드의 체크를 유지한다. 옛 세션 JSON에 `plan_seq`가 없으면 0으로 읽는다.
+- **후보 Skip**: 「2. 신규·재편입 후보 심사」 Skip은 세대를 올리지 않는다. 새 계획에 남은 항목의 체크는 유지하고, 계획에서 빠진 항목의 `checked_ids`와 남은 `chk_*` 키만 지운다.
+
+### 테스트
+
+- `test_session_store`: 같은 종목·8주 `SCHEDULED_LIQ` 체크 후 bump → `checked_ids` 비움 · `chk_1_...` vs `chk_2_...` · 같은 `plan_seq` 저장/로드 유지 · 옛 JSON `plan_seq`=0.
+- `test_app_v6_smoke`: v6.1.3 · 재정합만 bump · F5/확정은 bump 없음 · Skip은 영향 항목만 무효화.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.3에 맞춤. 새 정합은 이전 체크를 지우고, F5는 현재 라운드 체크를 유지한다고 운용 매뉴얼에 적음.
+
 ## [6.1.2] - 2026-12-22
 
 ### 수정

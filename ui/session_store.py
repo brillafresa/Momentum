@@ -50,6 +50,7 @@ def empty_session(date: str) -> Dict[str, Any]:
         "execution_plan": None,
         "reason_by_ticker": {},
         "checked_ids": [],
+        "plan_seq": 0,
         "verify_result": None,
         "pre_holdings": None,
         "settings_overrides": {"ignored_tickers": list(DEFAULT_IGNORED)},
@@ -66,6 +67,14 @@ def load_session(state_dir: PathLike, date: str) -> Dict[str, Any]:
     if isinstance(raw, dict):
         base.update(raw)
         base["date"] = date
+        # Old session JSON without plan_seq is generation 0.
+        if "plan_seq" not in raw or raw.get("plan_seq") is None:
+            base["plan_seq"] = 0
+        else:
+            try:
+                base["plan_seq"] = int(raw.get("plan_seq") or 0)
+            except (TypeError, ValueError):
+                base["plan_seq"] = 0
     return base
 
 
@@ -120,6 +129,77 @@ def checklist_item_id(block: str, item: Mapping[str, Any]) -> str:
     if trigger is None:
         trigger = item.get("target_trigger")
     return f"{block}:{side}:{ticker}:{qty}:{reason}:{trigger}"
+
+
+def checklist_widget_key(plan_seq: Any, item_id: str) -> str:
+    """Streamlit checkbox key scoped to the current plan generation."""
+    try:
+        seq = int(plan_seq or 0)
+    except (TypeError, ValueError):
+        seq = 0
+    return f"chk_{seq}_{item_id}"
+
+
+def bump_plan_generation(session: MutableMapping[str, Any]) -> MutableMapping[str, Any]:
+    """Start a new checklist round: increment ``plan_seq`` and clear ``checked_ids``.
+
+    Does not change ``checklist_item_id``. Callers must also drop leftover
+    ``chk_*`` widget keys from Streamlit session state.
+    """
+    try:
+        seq = int(session.get("plan_seq") or 0)
+    except (TypeError, ValueError):
+        seq = 0
+    session["plan_seq"] = seq + 1
+    session["checked_ids"] = []
+    return session
+
+
+_PLAN_CHECKLIST_BLOCKS: Sequence[tuple[str, str]] = (
+    ("emergency", "emergency_sells"),
+    ("sched_sell", "scheduled_sells"),
+    ("sched_buy", "scheduled_buys"),
+    ("trail", "trailing_auto_orders"),
+)
+
+
+def _plan_as_mapping(plan: Any) -> Dict[str, Any]:
+    if plan is None:
+        return {}
+    if isinstance(plan, Mapping):
+        return dict(plan)
+    to_dict = getattr(plan, "to_dict", None)
+    if callable(to_dict):
+        raw = to_dict()
+        if isinstance(raw, Mapping):
+            return dict(raw)
+    return {}
+
+
+def checklist_ids_for_plan(plan: Any) -> List[str]:
+    """Item ids present on an execution plan (object or ``to_dict`` mapping)."""
+    data = _plan_as_mapping(plan)
+    ids: List[str] = []
+    for block, key in _PLAN_CHECKLIST_BLOCKS:
+        for item in data.get(key) or []:
+            if isinstance(item, Mapping):
+                mapping = item
+            else:
+                mapping = getattr(item, "__dict__", {}) or {}
+            ids.append(checklist_item_id(block, mapping))
+    return ids
+
+
+def retain_checked_ids_for_plan(
+    session: MutableMapping[str, Any],
+    plan: Any,
+) -> MutableMapping[str, Any]:
+    """Drop checklist ids that are no longer on ``plan``. Does not bump ``plan_seq``."""
+    valid = set(checklist_ids_for_plan(plan))
+    session["checked_ids"] = [
+        str(x) for x in (session.get("checked_ids") or []) if str(x) in valid
+    ]
+    return session
 
 
 def toggle_checked(session: MutableMapping[str, Any], item_id: str, checked: bool) -> Dict[str, Any]:
