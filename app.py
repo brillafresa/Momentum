@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.1.1
+# KRW Momentum Radar - v6.1.2
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -98,7 +98,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.1.1", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.1.2", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -133,7 +133,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.1.1")
+st.title("⚡ KRW Momentum Radar v6.1.2")
 
 
 def _on_detail_nav(sym: str, idx: int) -> None:
@@ -372,6 +372,7 @@ def _rehydrate_preview_from_disk(
     session["hts_summary"] = {
         "equity_krw": parsed.equity_krw,
         "cash_krw": parsed.available_cash_krw,
+        "auto_rp_cash_krw": float(getattr(parsed, "auto_rp_cash_krw", 0.0) or 0.0),
         "n_holdings": len(parsed.holdings),
         "warnings": parsed.warnings,
         "ignored": parsed.ignored_holdings,
@@ -867,6 +868,7 @@ with tab1:
             session["hts_summary"] = {
                 "equity_krw": parsed.equity_krw,
                 "cash_krw": parsed.available_cash_krw,
+                "auto_rp_cash_krw": float(getattr(parsed, "auto_rp_cash_krw", 0.0) or 0.0),
                 "n_holdings": len(parsed.holdings),
                 "warnings": parsed.warnings,
                 "ignored": parsed.ignored_holdings,
@@ -897,10 +899,14 @@ with tab1:
 
     hs = session.get("hts_summary") or {}
     if hs.get("n_holdings"):
-        st.write(
+        cash_line = (
             f"보유 {hs.get('n_holdings')} · 평가자산 {hs.get('equity_krw', 0):,.0f} · "
             f"현금 {hs.get('cash_krw', 0):,.0f}"
         )
+        auto_rp = float(hs.get("auto_rp_cash_krw") or 0.0)
+        if auto_rp > 0:
+            cash_line += f" (외화자동RP +{auto_rp:,.0f}원 포함)"
+        st.write(cash_line)
         warns = hs.get("warnings") or {}
         if warns.get("fractional_holdings"):
             st.warning(f"소수점 보유: {warns['fractional_holdings']}")

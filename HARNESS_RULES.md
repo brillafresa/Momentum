@@ -4,7 +4,7 @@
 > 이 프로젝트의 모든 코드 수정·기능 추가·버그 수정은 본 문서의 원칙을 따른다.  
 > 문서와 코드가 상충하면 우선순위는 **1) 실제 동작 소스코드 → 2) `.cursorrules` → 3) 본 문서 및 `docs/*.md`**.
 
-최종 갱신: 2026-12-21 (KST) · 제품 버전 v6.1.1
+최종 갱신: 2026-12-22 (KST) · 제품 버전 v6.1.2
 
 ---
 
@@ -19,7 +19,7 @@
 | `strategy/completed_bars.py` | KST 기준 미완성 장중봉 절단 | `test_completed_bars` |
 | `strategy/regime.py` | breadth_trend + 지수 SMA 게이트 · effective max | `test_v2_regime` |
 | `strategy/models.py` | Position/Portfolio/OrderIntent/ExecutionPlan DTOs | (unit imports) |
-| `strategy/hts_parser.py` | HTS 6 CSV (0621/0655/8570/9380/0632/9453) · `normalize_number`가 `USD`/`KRW` 접두와 `₩$€¥£` 기호를 벗김 | `test_hts_parser` + `tests/fixtures/hts/` |
+| `strategy/hts_parser.py` | HTS 6 CSV (0621/0655/8570/9380/0632/9453) · `normalize_number`가 `USD`/`KRW` 접두와 `₩$€¥£` 기호를 벗김 · 가용현금·평가자산 = 0655 D+2 + 0621 외화 자동 RP(이름에 `자동매수형` 또는 코드가 `USDRP`로 시작) 평가. 행 없음·평가 0이면 0655만. 일반 RP·채권·USD 통화행·2563은 보유에서 제외하고 현금에 넣지 않음 | `test_hts_parser` + `tests/fixtures/hts/` |
 | `strategy/hts_slot_validate.py` | 업로드 슬롯/형식 fail-closed (유사 파일 거부) | `test_hts_slot_validate` |
 | `strategy/reservation_net.py` | 0632/9453 open 판정 (취소·접수완료·과거 실행일/asof) | `test_reservation_net` |
 | `hts_parser.reservation_target_date` | Kairos `주문실행기간`·`최종주문일`/`주문일자` 우선 (등록/접수 후순위) | `test_hts_parser` (kairos 0632/9453) |
@@ -31,7 +31,7 @@
 | `strategy/audit_report.py` | Layer-4 이행률·슬리피지 bp·무결성 · 패리티 분류 | `test_audit_report` / `test_audit_live_vs_backtest` |
 | `scripts/audit_live_vs_backtest.py` | Layer-3 live vs BTM Champion 교차 감사 CLI | `test_audit_live_vs_backtest` (mock) |
 | `ui/charts.py` / `ui/session_store.py` | Plotly fig 빌더 · 일일 세션 JSON (`pre_holdings` 포함) · 기본 차트 창 `DEFAULT_CHART_PERIOD`=3M | `test_charts_smoke` / `test_session_store` / `test_app_v6_smoke` |
-| `app.py` | 4탭 실행 콕핏 (v6.1.1) · 후보 심사 차트 3M·종목명+코드 · 배치/연속성은 「배치 · 연속성」 · P1-1 MED3 당일 종가 · P1-4 `prior_snapshot=None` | `test_app_v6_smoke` / `test_checklist_labels_ko` |
+| `app.py` | 4탭 실행 콕핏 (v6.1.2) · 후보 심사 차트 3M·종목명+코드 · 배치/연속성은 「배치 · 연속성」 · P1-1 MED3 당일 종가 · P1-4 `prior_snapshot=None` · 정합 요약은 외화자동RP 금액이 양수일 때만 표시 | `test_app_v6_smoke` / `test_checklist_labels_ko` |
 | `tests/contract/test_live_btm_parity.py` | v6.0.11 라이브 패리티 + v6.1.0 T2 계약 + v6.1.1 raw Close MED3/EMA | (pytest 포함) |
 | `ui/hts_upload_gate.py` | 0621/0655 디스크 유무 · 복원 후 재업로드 vs 저장본 재실행 안내 | `test_hts_upload_gate` |
 | `adapters/ops_continuity.py` · `scripts/pack_ops_continuity.py` | 운용 연속성 pack/unpack (ledger·sessions·ops_performance·ops-mutated CSV; **uploads/audit/cache 제외**) · 「배치 · 연속성」 탭 스냅샷/복원 | `test_pack_ops_continuity` (manifest 계약 · pack→unpack 라운드트립) |

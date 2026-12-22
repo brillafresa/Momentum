@@ -21,6 +21,22 @@
   `FMS_RECALIBRATION_WORKFLOW` 링크·`watchlist_irp` 커밋 규칙·IRP 유니버스 재생성 문구 정리.
 - `.cursorrules` · `HARNESS_RULES.md`: `run_scan_batch` deprecated · 재보정 문서 삭제 반영 (SemVer 미범프).
 
+## [6.1.2] - 2026-12-22
+
+### 수정
+
+- **외화 자동 RP 가용현금**: 영업일 16:00~다음 영업일 01:00에 미래에셋이 USD 현금을 `외화예탁금 자동매수형(RP)(USD)`로 자동매수하면, 그 구간의 0655 D+2 추정현금성자산에서 해당 금액이 빠질 수 있다. 0621의 자동매수형 RP(`자동매수형` 이름 또는 `USDRP*` 코드) 평가금액을 `auto_rp_cash_krw`로 합산해 `available_cash_krw = 0655 + auto_rp_cash_krw`로 둔다. 01:00 자동매도 뒤 행이 없거나 평가가 0이면 기존 0655-only와 같다. 일반 수동 외화RP·외화채권·USD 통화행·2563은 계속 제외한다. 가용현금이 부족해 보여 매수가 막히거나 `SELL_FORCE`가 나가던 경로를 막는다.
+- 콕핏 「1. HTS 1차 업로드 & 정합」 요약은 `auto_rp_cash_krw > 0`일 때만 `(외화자동RP +N원 포함)`을 붙인다.
+
+### 테스트
+
+- `test_hts_parser`: USDRP838 포함, 행 없음/평가 0, 수동 외화RP·채권·USD·2563 제외.
+- `test_app_v6_smoke`: v6.1.2 · 요약 문구.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.2에 맞춤.
+
 ## [6.1.1] - 2026-12-21
 
 ### 수정

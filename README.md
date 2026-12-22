@@ -1,8 +1,8 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v6.1.1**은 BackTestMomentum v2.1.0 T2 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
+⚡ **KRW Momentum Radar v6.1.2**은 BackTestMomentum v2.1.0 T2 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
 
-## 주요 기능 (v6.1.1 현재)
+## 주요 기능 (v6.1.2 현재)
 
 레거시 Radar UI(가속 보드·RV 이동맵·사이드바 탐색/스캔)는 v6에서 제거되었습니다.
 현재 제품은 **실행 콕핏**입니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md).
@@ -19,6 +19,7 @@
 ### 전략 · 배치 · 연속성
 
 - **챔피언 규칙**: `strategy/` 순수 엔진 (레짐 게이트 · HTS 슬롯 검증 · 예약 상계 · 주문 계획/검증). v6.1.0부터 T2 재무장: 부분 트레일 체결 뒤 `prev_hwm`을 저장하고, MED3가 그 값을 **넘고** 평단 대비 +10%일 때만 다시 무장. `trailing_sold`는 전량 청산 전까지 추가매수를 막음
+- **HTS 가용현금 (v6.1.2)**: 0655 D+2에 0621 외화 자동 RP(이름에 `자동매수형` 또는 코드가 `USDRP`로 시작) 평가금액을 더해 가용현금·평가자산으로 씀. 행이 없거나 평가가 0이면 0655만 사용. 일반 RP·채권·USD 통화행·2563은 보유에서 제외하고 현금에 넣지 않음. 정합 요약은 자동 RP 금액이 양수일 때만 `(외화자동RP +N원 포함)` 표시
 - **일일 배치**: `run_daily_batch.py` / `run_batch_manual.bat` — US+KR FMS 패널 · breadth · `state/` 스냅샷 (`latest_meta.json`)
 - **운용 성과 원장**: `state/ops_performance/YYYY-MM.jsonl` (확정·검증 시 append; continuity ZIP 포함)
 - **관심종목**: FREE 단일 `watchlist_free.csv` (IRP 모드 제거)
@@ -104,7 +105,11 @@ v5에서 승격된 **3M `alive_pullback` 절대 점수**가 production SSOT입�
 
 ## 📝 버전 히스토리
 
-### v6.1.1 (현재)
+### v6.1.2 (현재)
+
+- **외화 자동 RP 가용현금**: 야간 자동매수 구간(영업일 16:00~다음 영업일 01:00)에서 0621 `외화예탁금 자동매수형(RP)(USD)` / `USDRP*` 평가금액을 0655 D+2 현금에 더한다. 행이 없거나 평가가 0이면 0655만 사용. 일반 외화RP·채권·USD 통화·2563은 제외. 정합 요약은 금액이 양수일 때만 `(외화자동RP +N원 포함)` 표시
+
+### v6.1.1
 
 - **결정 스냅샷 raw Close**: 배치 스냅샷 `MED3`/`EMA20`/`EMA50`은 OHLC raw Close로 계산. FMS·`Close_KRW`는 Adj Close. `Close`/`Low`는 raw. MED3는 당일 완료 종가를 포함(감시주문은 다음 세션용). 원장 `entry_date`는 콕핏 초기화일이라 매수일 필터를 쓰지 않음. 정합 `prior_snapshot`은 None(부분 매도를 트레일 체결로 오인하지 않음; 야간 체결은 0621)
 

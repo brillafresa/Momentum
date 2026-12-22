@@ -22,7 +22,9 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "포트폴리오 현황" in src
     assert "이력 · 감사 · 설정" in src
     assert "배치 · 연속성" in src
-    assert "v6.1.1" in src
+    assert "v6.1.2" in src
+    assert "외화자동RP" in src
+    assert "auto_rp_cash_krw" in src
     assert "prior_snapshot" in src
     assert "P1-1" in src
     assert "P1-4" in src

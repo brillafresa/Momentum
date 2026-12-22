@@ -212,6 +212,29 @@ def _map_kr_ticker(name: str, code: str, name_map: Mapping[str, str]) -> Optiona
     return None
 
 
+def is_auto_foreign_rp_row(name: str, code: str, row_type: str) -> bool:
+    """True for Mirae overnight USD auto-buy RP (not holdings, not manual 외화RP).
+
+    Match among ``row_type == "rp"`` only: name contains ``자동매수형``, or
+    code starts with ``USDRP``. Ordinary 외화RP / bonds / USD cash / 2563 stay out.
+    """
+    if row_type != "rp":
+        return False
+    name_s = str(name or "")
+    code_s = str(code or "").strip().upper()
+    return ("자동매수형" in name_s) or code_s.startswith("USDRP")
+
+
+def auto_rp_cash_krw_from_ignored(ignored: Sequence[Mapping[str, Any]]) -> float:
+    """Sum KRW eval of ignored auto foreign RP rows (0 if absent or zero)."""
+    total = 0.0
+    for item in ignored or []:
+        if not item.get("is_auto_rp"):
+            continue
+        total += float(item.get("eval_amount_krw") or 0.0)
+    return float(total)
+
+
 def _classify_row_type(product: str, name: str, code: str) -> str:
     blob = f"{product}|{name}|{code}".lower()
     prod = (product or "").strip().lower()
@@ -242,13 +265,19 @@ def parse_0621(
     *,
     ignored_tickers: Sequence[str] = ("2563",),
 ) -> Tuple[List[HtsHolding], List[Dict[str, Any]], Dict[str, Any]]:
-    """Parse 잔고(0621). Cash rows are ignored (0655 owns cash)."""
+    """Parse 잔고(0621). Cash/RP/bond rows are ignored (cash from 0655 + auto RP).
+
+    Auto foreign RP (``자동매수형`` name or ``USDRP*`` code) stays in ``ignored``
+    with ``is_auto_rp=True`` so ``parse_hts_bundle`` can add the KRW eval to cash
+    without treating the row as a momentum holding.
+    """
     df = read_hts_csv(path)
     holdings: List[HtsHolding] = []
     ignored: List[Dict[str, Any]] = []
     fractional: List[Dict[str, Any]] = []
     fx_warnings: List[Dict[str, Any]] = []
     ignored_set = {str(x).strip() for x in ignored_tickers}
+    auto_rp_cash = 0.0
 
     for _, row in df.iterrows():
         name = _col(row, "종목명", "Name")
@@ -267,14 +296,18 @@ def parse_0621(
 
         bare = code.lstrip("A").strip()
         if bare in ignored_set or code in ignored_set or row_type in {"bond", "rp", "cash_row"}:
+            auto_rp = is_auto_foreign_rp_row(name, code, row_type)
             ignored.append(
                 {
                     "name": name,
                     "code": code,
                     "reason": row_type if row_type != "stock_kr" else "ignored_ticker",
                     "eval_amount_krw": eval_krw,
+                    "is_auto_rp": bool(auto_rp),
                 }
             )
+            if auto_rp:
+                auto_rp_cash += float(eval_krw or 0.0)
             continue
 
         # Explicit fractional product labels (Kairos 소수*) always warn-skip
@@ -354,6 +387,7 @@ def parse_0621(
         warnings["fractional_holdings"] = fractional
     if fx_warnings:
         warnings["us_missing_fx"] = fx_warnings
+    warnings["auto_rp_cash_krw"] = float(auto_rp_cash)
     return holdings, ignored, warnings
 
 
@@ -576,13 +610,18 @@ def parse_hts_bundle(
             )
         )
 
+    auto_rp_cash = auto_rp_cash_krw_from_ignored(ignored)
+    if auto_rp_cash == 0.0:
+        auto_rp_cash = float(warnings.get("auto_rp_cash_krw") or 0.0)
+    available = float(cash) + float(auto_rp_cash)
     momentum_eval = sum(h.eval_amount_krw for h in holdings if h.is_momentum)
-    equity = momentum_eval + cash
+    equity = momentum_eval + available
     return HtsParseResult(
         holdings=holdings,
-        available_cash_krw=float(cash),
+        available_cash_krw=float(available),
         equity_krw=float(equity),
         momentum_eval_krw=float(momentum_eval),
+        auto_rp_cash_krw=float(auto_rp_cash),
         auto_orders=auto_orders,
         reservations=reservations,
         ignored_holdings=ignored,

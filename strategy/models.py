@@ -205,6 +205,7 @@ class HtsParseResult:
     available_cash_krw: float = 0.0
     equity_krw: float = 0.0
     momentum_eval_krw: float = 0.0
+    auto_rp_cash_krw: float = 0.0
     auto_orders: List[AutoWatchOrder] = field(default_factory=list)
     reservations: List[ReservationOrder] = field(default_factory=list)
     ignored_holdings: List[Dict[str, Any]] = field(default_factory=list)

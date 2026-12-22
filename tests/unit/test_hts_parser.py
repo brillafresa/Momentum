@@ -120,6 +120,9 @@ def test_parse_0621_kairos_columns_종목번호_보유량(name_map) -> None:
     assert "USD" in ign_codes
     assert "USDRP838" in ign_codes
     assert "US912828" in ign_codes
+    auto_rp_rows = [i for i in ignored if i.get("code") == "USDRP838"]
+    assert auto_rp_rows and auto_rp_rows[0].get("is_auto_rp") is True
+    assert float(warnings.get("auto_rp_cash_krw") or 0.0) == 130_000.0
 
 
 def test_d2_cash_and_equity_exact(parsed):
@@ -145,6 +148,123 @@ def test_d2_cash_and_equity_exact(parsed):
     )
     assert parsed.momentum_eval_krw == pytest.approx(expected_eval)
     assert parsed.equity_krw == pytest.approx(expected_eval + 14_500_000.0)
+    assert parsed.auto_rp_cash_krw == 0.0
+
+
+def _write_csv(path: Path, header: str, rows: list[str]) -> None:
+    path.write_text(header + "\n" + "\n".join(rows) + "\n", encoding="utf-8-sig")
+
+
+def _parse_cash_bundle(tmp_path: Path, name_map, balance_rows: list[str]):
+    """Minimal 0621+0655 bundle for available-cash tests (no live files)."""
+    bal = tmp_path / "0621.csv"
+    cash = tmp_path / "0655.csv"
+    _write_csv(
+        bal,
+        "종목명,종목코드,보유수량,평균단가,현재가,평가금액,평가손익,수익률,통화,상품유형,비고",
+        balance_rows,
+    )
+    _write_csv(
+        cash,
+        "항목,금액,비고",
+        ['추정현금성자산(D+2),"10 000 000",'],
+    )
+    return parse_hts_bundle(
+        HtsPaths(balance_0621=bal, cash_0655=cash),
+        name_map,
+        ignored_tickers=("2563",),
+    )
+
+
+_STOCK_ROW = (
+    'BGF리테일,A282330,10,"198 600",200000,"2 000 000",14000,0.70%,KRW,주식,'
+)
+_CASH_0655 = 10_000_000.0
+_STOCK_EVAL = 2_000_000.0
+
+
+def test_auto_foreign_rp_included_in_available_cash_and_equity(tmp_path, name_map) -> None:
+    """USDRP838 / 외화예탁금 자동매수형(RP)(USD) eval is spendable cash."""
+    auto_eval = 61_289_331.0
+    parsed = _parse_cash_bundle(
+        tmp_path,
+        name_map,
+        [
+            _STOCK_ROW,
+            f'외화예탁금 자동매수형(RP)(USD),USDRP838,100,0,0,"{auto_eval:.0f}",0,0.00%,USD,외화RP,',
+        ],
+    )
+    assert parsed.auto_rp_cash_krw == pytest.approx(auto_eval)
+    assert parsed.available_cash_krw == pytest.approx(_CASH_0655 + auto_eval)
+    assert parsed.equity_krw == pytest.approx(_STOCK_EVAL + _CASH_0655 + auto_eval)
+    tickers = {h.ticker for h in parsed.holdings}
+    assert "USDRP838" not in tickers
+    auto_ign = [i for i in parsed.ignored_holdings if i.get("code") == "USDRP838"]
+    assert auto_ign and auto_ign[0].get("is_auto_rp") is True
+
+
+def test_kairos_auto_rp_row_added_once_to_cash(name_map) -> None:
+    """Checked-in Kairos 0621 USDRP838 eval 130,000 is added to 0655 cash."""
+    parsed = parse_hts_bundle(
+        HtsPaths(
+            balance_0621=FIXTURES / "0621_balance_kairos.csv",
+            cash_0655=FIXTURES / "0655_cash.csv",
+        ),
+        name_map,
+        ignored_tickers=("2563",),
+    )
+    cash_0655 = 14_500_000.0
+    assert parsed.auto_rp_cash_krw == 130_000.0
+    assert parsed.available_cash_krw == pytest.approx(cash_0655 + 130_000.0)
+    assert parsed.equity_krw == pytest.approx(parsed.momentum_eval_krw + parsed.available_cash_krw)
+
+
+def test_missing_or_zero_auto_rp_matches_0655_only(tmp_path, name_map) -> None:
+    """After 01:00 auto-sell (row gone) or zero eval, cash equals 0655 only."""
+    missing = _parse_cash_bundle(tmp_path, name_map, [_STOCK_ROW])
+    assert missing.auto_rp_cash_krw == 0.0
+    assert missing.available_cash_krw == pytest.approx(_CASH_0655)
+    assert missing.equity_krw == pytest.approx(_STOCK_EVAL + _CASH_0655)
+
+    zero_dir = tmp_path / "zero"
+    zero_dir.mkdir()
+    zero = _parse_cash_bundle(
+        zero_dir,
+        name_map,
+        [
+            _STOCK_ROW,
+            '외화예탁금 자동매수형(RP)(USD),USDRP838,100,0,0,0,0,0.00%,USD,외화RP,',
+        ],
+    )
+    assert zero.auto_rp_cash_krw == 0.0
+    assert zero.available_cash_krw == pytest.approx(_CASH_0655)
+    assert zero.equity_krw == pytest.approx(_STOCK_EVAL + _CASH_0655)
+
+
+def test_manual_fx_rp_bond_and_usd_stay_excluded(tmp_path, name_map) -> None:
+    """Ordinary 외화RP, 외화채권, USD currency, and 2563 stay ignored — not cash."""
+    parsed = _parse_cash_bundle(
+        tmp_path,
+        name_map,
+        [
+            _STOCK_ROW,
+            '외화RP수동,FXRP001,10,100,100,"1 500 000",0,0.00%,USD,외화RP,',
+            '외화채권,US912828,10,100.00,99.50,"1 366 125",-6875,-0.50%,USD,채권,',
+            '미국달러,USD,0,0,1300,"1 000 000",0,0.00%,USD,통화,',
+            'RP상품,2563,1,1000000,1000000,"1 000 000",0,0.00%,KRW,외화RP,',
+        ],
+    )
+    assert parsed.auto_rp_cash_krw == 0.0
+    assert parsed.available_cash_krw == pytest.approx(_CASH_0655)
+    assert parsed.equity_krw == pytest.approx(_STOCK_EVAL + _CASH_0655)
+    codes = {i.get("code") for i in parsed.ignored_holdings}
+    assert {"FXRP001", "US912828", "USD", "2563"} <= codes
+    for row in parsed.ignored_holdings:
+        if row.get("code") in {"FXRP001", "US912828", "USD", "2563"}:
+            assert not row.get("is_auto_rp")
+    tickers = {h.ticker for h in parsed.holdings}
+    assert "FXRP001" not in tickers
+    assert "2563" not in tickers
 
 
 def test_auto_orders_감시중_매도_only(parsed):
