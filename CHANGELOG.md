@@ -5,6 +5,22 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.1.8] - 2026-12-25
+
+### 수정
+
+- **미체결 매수 예약 슬롯**: 0632/9453에 살아 있는 매수 예약 중 원장에 없고 제외 시장이 아닌 종목은 IN 슬롯을 차지한다. 같은 종목을 다시 고르지 않고, 슬롯 합이 25를 넘지 않는다. Step 5 뒤에도 원장에 없으면 신규 편입과 같이 `shares=0` IN placeholder를 둔다.
+- **강제순환 재실행 가드**: 같은 결정 as-of이거나, as-of는 지났지만 KR·US 시장 기준일이 둘 다 늘지 않으면 Step 4를 건너뛴다. 건너뛰거나 오늘 이미 강제청산한 종목은 같은 날 재편입하지 않는다. Skip dry-run은 확정 전에 Step 4를 다시 계산하고, 확정 취소는 pre 원장 meta를 되돌려 Step 4가 다시 동작한다. 옛 원장에 meta 키가 없어도 이전과 같이 동작한다.
+
+### 테스트
+
+- `test_force_circulation_guard`: 같은 날 두 번째 실행 · 오후 KR as-of 갱신 · 주말 정체 시장 as-of · 다음 세션 해제 · 같은 날 READMIT 차단 · 확정 취소 복원 · 빈 meta와 `market_asof=None` 패리티.
+- `test_app_v6_smoke`: v6.1.8 · 정합 요약은 미체결 매수 슬롯·강제순환 건너뜀 문구를 해당할 때만 표시.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.8에 맞춤. 같은 날 재정합은 강제순환을 다시 하지 않고, 미체결 매수 예약이 슬롯을 차지한다고 운용 매뉴얼에 적음.
+
 ## [6.1.7] - 2026-12-25
 
 ### 수정

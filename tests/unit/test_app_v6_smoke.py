@@ -22,7 +22,8 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "포트폴리오 현황" in src
     assert "이력 · 감사 · 설정" in src
     assert "배치 · 연속성" in src
-    assert "v6.1.7" in src
+    assert "v6.1.8" in src
+    assert "v6.1.7" not in src
     assert "v6.1.6" not in src
     assert "v6.1.5" not in src
     assert "v6.1.4" not in src
@@ -164,6 +165,16 @@ def test_reconcile_bumps_plan_but_rehydrate_and_commit_do_not():
     assert "_clear_checklist_widget_keys()" in reconcile
     assert "market_asof=_decision_market_asof" in reconcile
     assert "open_reservations=_decision_open_reservations" in reconcile
+    summary = src.split('hs = session.get("hts_summary") or {}')[1].split(
+        'st.subheader("2. 신규 · 재편입 후보 심사")'
+    )[0]
+    assert "pending_entry_buys" in summary
+    assert "force_circulation_skipped_reason" in summary
+    assert "미체결 매수 예약" in summary
+    assert "같은 날 이미 강제순환을 실행해 오늘은 다시 강제순환하지 않습니다." in summary
+    assert "시장 기준일이 진행되지 않아 강제순환을 건너뜁니다." in summary
+    assert 'if pending_buys:' in summary
+    assert 'if skip_reason == "same_asof":' in summary
 
     skip = src.split('st.subheader("2. 신규 · 재편입 후보 심사")')[1].split(
         'st.subheader("2-b. 지시서 최종 확정")'

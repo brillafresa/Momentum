@@ -1,8 +1,8 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v6.1.7**은 BackTestMomentum v2.1.0 T2 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
+⚡ **KRW Momentum Radar v6.1.8**은 BackTestMomentum v2.1.0 T2 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
 
-## 주요 기능 (v6.1.7 현재)
+## 주요 기능 (v6.1.8 현재)
 
 레거시 Radar UI(가속 보드·RV 이동맵·사이드바 탐색/스캔)는 v6에서 제거되었습니다.
 현재 제품은 **실행 콕핏**입니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md).
@@ -105,7 +105,11 @@ v5에서 승격된 **3M `alive_pullback` 절대 점수**가 production SSOT입�
 
 ## 📝 버전 히스토리
 
-### v6.1.7 (현재)
+### v6.1.8 (현재)
+
+- **미체결 매수 슬롯 · 강제순환 가드**: 아직 체결되지 않은 매수 예약은 IN 슬롯을 차지한다. 같은 날 다시 정합하거나 시장 기준일이 그대로이면 강제순환을 다시 하지 않는다. 확정을 취소하면 강제순환을 다시 계산할 수 있다.
+
+### v6.1.7
 
 - **신규 후보 종목명**: 캐시에 없는 신규 편입 후보의 빠진 이름만 조회해 저장한다. 지시서 매수 줄은 `TICKER(Name)`이고, 후보 캡션은 종목코드와 이름을 함께 보여 준다. 조회에 실패하면 티커만 표시한다.
 

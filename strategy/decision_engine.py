@@ -1,8 +1,10 @@
-"""v6.1.6 T2 daily decision engine (BTM Steps 1–5, no rescue).
+"""v6.1.8 T2 daily decision engine (BTM Steps 1–5, no rescue).
 
 Operates on ``PortfolioState`` + batch snapshot DataFrame. Never writes files.
 First trailing fire matches the frozen v2.0.0 path. After a confirmed trail,
 ``prev_hwm`` stores that day's fire HWM and rearm requires a strict MED3 breakout.
+Open BUY reservations occupy IN slots. Force circulation runs at most once per
+decision as-of unless a KR or US market as-of strictly advances.
 """
 
 from __future__ import annotations
@@ -236,6 +238,90 @@ def _market_asof_for(
     return _norm_asof(asof)
 
 
+def _meta_asof(meta: Mapping[str, Any], key: str) -> str:
+    """Read a comparable as-of stamp from ledger meta; missing keys stay empty."""
+    if not meta:
+        return ""
+    return _norm_asof(meta.get(key))
+
+
+def _market_asof_pair(
+    market_asof: Optional[Mapping[str, Any]],
+    asof: str,
+) -> Dict[str, str]:
+    """KR/US market as-of stamps, falling back to the decision asof."""
+    fallback = _norm_asof(asof)
+    pair = {"KR": fallback, "US": fallback}
+    if not market_asof:
+        return pair
+    for key in ("KR", "US"):
+        raw = market_asof.get(key)
+        if raw:
+            pair[key] = _norm_asof(raw) or fallback
+    return pair
+
+
+def _last_market_asof_pair(meta: Mapping[str, Any], last_asof: str) -> Dict[str, str]:
+    """Previous force-circulation market as-of; missing keys fall back to last asof."""
+    fallback = _norm_asof(last_asof)
+    raw = meta.get("force_circulation_last_market_asof") if meta else None
+    pair = {"KR": fallback, "US": fallback}
+    if isinstance(raw, Mapping):
+        for key in ("KR", "US"):
+            val = raw.get(key)
+            if val:
+                pair[key] = _norm_asof(val) or fallback
+    return pair
+
+
+def _force_circulation_skip_reason(
+    *,
+    cur_asof: str,
+    meta: Mapping[str, Any],
+    market_asof: Optional[Mapping[str, Any]],
+) -> Optional[str]:
+    """Return a skip reason when Step 4 must not run again.
+
+    Empty ``cur_asof`` or a missing last force-circulation as-of does not block.
+    ``cur_asof <= last`` blocks ``same_asof``. If the decision as-of advanced but
+    neither KR nor US market as-of strictly increased, block ``stale_market_asof``.
+    """
+    cur = _norm_asof(cur_asof)
+    last = _meta_asof(meta, "force_circulation_last_asof")
+    if not cur or not last:
+        return None
+    if cur <= last:
+        return "same_asof"
+    current = _market_asof_pair(market_asof, cur)
+    previous = _last_market_asof_pair(meta, last)
+    kr_up = bool(current["KR"] and previous["KR"] and current["KR"] > previous["KR"])
+    us_up = bool(current["US"] and previous["US"] and current["US"] > previous["US"])
+    if not kr_up and not us_up:
+        return "stale_market_asof"
+    return None
+
+
+def _restore_displaced_today(
+    displaced_today: Set[str],
+    *,
+    meta: Mapping[str, Any],
+    cur_asof: str,
+    blocked: bool,
+) -> None:
+    """Keep same-day force-liquidated names out of READMIT."""
+    cur = _norm_asof(cur_asof)
+    displaced_asof = _meta_asof(meta, "force_displaced_asof")
+    if not blocked and not (cur and displaced_asof and displaced_asof == cur):
+        return
+    raw = (meta or {}).get("force_displaced_tickers") or []
+    if isinstance(raw, str):
+        raw = [raw]
+    for ticker in raw:
+        text = str(ticker or "").strip()
+        if text:
+            displaced_today.add(text)
+
+
 def _top20_rank(cand_fms: float, accum_fms: Mapping[str, float]) -> int:
     scores = sorted(list(accum_fms.values()) + [cand_fms], reverse=True)
     rank = 1
@@ -282,6 +368,40 @@ def run_daily_decision(
     unclamped_tv: Dict[str, float] = {}
     cap = _effective_cap(float(equity_krw), rules)
     diagnostics["effective_cap_krw"] = cap
+
+    cur_asof = _norm_asof(asof)
+    reserved_sells: Set[str] = set()
+    reserved_buys: Set[str] = set()
+    if open_reservations:
+        for ticker, side in open_reservation_keys(
+            list(open_reservations), asof=cur_asof or None
+        ):
+            if side == "SELL":
+                reserved_sells.add(ticker)
+            elif side == "BUY":
+                reserved_buys.add(ticker)
+    pending_entry_buys: List[str] = []
+    for ticker in sorted(reserved_buys):
+        if ticker in next_state.positions:
+            continue
+        if _is_excluded(ticker, rules):
+            continue
+        pending_entry_buys.append(ticker)
+    pending_buy_set: Set[str] = set(pending_entry_buys)
+
+    skip_reason = _force_circulation_skip_reason(
+        cur_asof=cur_asof,
+        meta=next_state.meta,
+        market_asof=market_asof,
+    )
+    _restore_displaced_today(
+        displaced_today,
+        meta=next_state.meta,
+        cur_asof=cur_asof,
+        blocked=bool(skip_reason),
+    )
+    diagnostics["pending_entry_buys"] = list(pending_entry_buys)
+    diagnostics["force_circulation_skipped_reason"] = skip_reason
 
     snap = snapshot_df
     if snap is not None and not snap.empty and snap.index.name is None and "Symbol" in snap.columns:
@@ -456,11 +576,18 @@ def run_daily_decision(
             for t, p in next_state.positions.items()
             if p.is_in and t not in hard_stopped
         )
-        return n + len(new_buys)
+        return n + len(new_buys) + len(pending_entry_buys)
 
     def try_append_entries(exclude_extra: Optional[Set[str]] = None) -> None:
         nonlocal buy_capital_needed
-        ban = set(exclude_extra or ()) | displaced_today | rejected | blocked_from_buy | hard_stopped
+        ban = (
+            set(exclude_extra or ())
+            | displaced_today
+            | rejected
+            | blocked_from_buy
+            | hard_stopped
+            | pending_buy_set
+        )
         spots = int(rules.max_positions) - accumulating_count()
         if spots <= 0 or snap is None or snap.empty or "FMS" not in snap.columns:
             return
@@ -471,6 +598,9 @@ def run_daily_decision(
                 fv = fms_of(t)
                 accum_fms[t] = float(fv) if fv is not None else float("-inf")
         for t in new_buys:
+            fv = fms_of(t)
+            accum_fms[t] = float(fv) if fv is not None else float("-inf")
+        for t in pending_entry_buys:
             fv = fms_of(t)
             accum_fms[t] = float(fv) if fv is not None else float("-inf")
 
@@ -576,7 +706,10 @@ def run_daily_decision(
             rules.max_positions
         )
 
-    if need_force():
+    if skip_reason:
+        # Same-day or stale market as-of: keep today's displaced names, skip Step 4.
+        pass
+    elif need_force():
         cand_info = []
         for ticker, pos in next_state.positions.items():
             if not pos.is_in or ticker in hard_stopped or ticker in blocked_from_buy:
@@ -680,17 +813,15 @@ def run_daily_decision(
 
         # entry2 excluding displaced/rejected
         try_append_entries(exclude_extra=displaced_today | rejected)
+        if liquidated > 0 and cur_asof:
+            next_state.meta["force_circulation_last_asof"] = cur_asof
+            next_state.meta["force_circulation_last_market_asof"] = _market_asof_pair(
+                market_asof, cur_asof
+            )
+            next_state.meta["force_displaced_asof"] = cur_asof
+            next_state.meta["force_displaced_tickers"] = sorted(displaced_today)
 
     # ----- Step 5: emit scheduled liq sells + buys -----
-    reserved_sells: Set[str] = set()
-    if open_reservations:
-        reserved_sells = {
-            t
-            for (t, side) in open_reservation_keys(
-                list(open_reservations), asof=_norm_asof(asof) or None
-            )
-            if side == "SELL"
-        }
     for ticker, pos in list(next_state.positions.items()):
         if ticker in hard_stopped:
             continue
@@ -806,6 +937,18 @@ def run_daily_decision(
                 entry_date=next_state.asof or asof,
             )
 
+    # Unfilled reserved buys keep an IN placeholder so they occupy a slot overnight.
+    for ticker in pending_entry_buys:
+        if ticker not in next_state.positions:
+            next_state.positions[ticker] = PositionState(
+                ticker=ticker,
+                market=_infer_market(ticker),
+                slot_status=SlotStatus.IN.value,
+                shares=0,
+                avg_price=0.0,
+                entry_date=next_state.asof or asof,
+            )
+
     # HOLD defaults
     for ticker, pos in next_state.positions.items():
         if ticker not in reason_by and pos.is_in:
@@ -816,6 +959,8 @@ def run_daily_decision(
     diagnostics["potential_buys"] = list(potential_buys)
     diagnostics["displaced_today"] = sorted(displaced_today)
     diagnostics["hard_stopped"] = sorted(hard_stopped)
+    diagnostics["pending_entry_buys"] = list(pending_entry_buys)
+    diagnostics["force_circulation_skipped_reason"] = skip_reason
 
     return DecisionResult(
         intents=intents,

@@ -1,13 +1,21 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-25** (KST) · 제품 버전 **v6.1.7**
+> 최종 갱신: **2026-12-25** (KST) · 제품 버전 **v6.1.8**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-25 — v6.1.8 미체결 매수 슬롯 · 강제순환 가드
+
+- [x] 미체결 매수 예약이 IN 슬롯을 차지 · 재선택 금지 · `shares=0` placeholder
+- [x] 같은 as-of / 정체 시장 as-of면 Step 4 생략 · 같은 날 강제청산 종목 READMIT 차단 · 확정 취소 시 pre meta 복원
+- [x] `test_force_circulation_guard` · 정합 요약은 해당할 때만 슬롯·건너뜀 문구
+- [x] pytest 576 passed / 1 skipped · `check_momentum_sync --strict-fms` IN SYNC
+- [x] SemVer patch v6.1.8 · 운용 CSV/원장 미수정 · 커밋·푸시 없음
 
 ### 2026-12-25 — v6.1.7 신규 후보 종목명
 

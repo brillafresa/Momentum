@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.1.7
+# KRW Momentum Radar - v6.1.8
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -111,7 +111,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.1.7", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.1.8", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -146,7 +146,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.1.7")
+st.title("⚡ KRW Momentum Radar v6.1.8")
 
 
 def _on_detail_nav(sym: str, idx: int) -> None:
@@ -1191,6 +1191,20 @@ with tab1:
             st.warning(f"소수점 보유: {warns['fractional_holdings']}")
         if hs.get("ignored"):
             st.info(f"제외/격리: {hs['ignored']}")
+        preview = st.session_state.get("preview_decision")
+        preview_diag = preview.diagnostics if preview is not None else {}
+        pending_buys = list(preview_diag.get("pending_entry_buys") or [])
+        if pending_buys:
+            st.info(
+                "미체결 매수 예약 "
+                f"{len(pending_buys)}건이 IN 슬롯을 차지합니다: "
+                + ", ".join(str(t) for t in pending_buys)
+            )
+        skip_reason = preview_diag.get("force_circulation_skipped_reason")
+        if skip_reason == "same_asof":
+            st.info("같은 날 이미 강제순환을 실행해 오늘은 다시 강제순환하지 않습니다.")
+        elif skip_reason == "stale_market_asof":
+            st.info("시장 기준일이 진행되지 않아 강제순환을 건너뜁니다.")
 
     # ----- stage 2 candidates -----
     decision = st.session_state.get("preview_decision")
