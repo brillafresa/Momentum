@@ -5,6 +5,26 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.1.6] - 2026-12-25
+
+### 수정
+
+- **분할매도 경과일**: `run_daily_decision`이 호출될 때마다 `liquidation_days_passed`가 오르던 문제를 고친다. 같은 날 재확정, 0632/9453에 살아 있는 매도 예약, 해당 시장 as-of가 진행되지 않은 경우에는 경과일을 올리지 않는다. 시장별 as-of는 `market_asof`(`KR`/`US`)를 쓰고, 없으면 결정 `asof`를 쓴다. 원장에 `last_liq_asof`를 두고, 같은 시장 as-of로 다시 부르면 일일 주수는 `max(0, days-1)`로 계산해 19일째가 20일째 잔여 전량으로 뛰지 않게 한다. 실제 청산 의도(qty>0 또는 target_value)가 나갈 때만 경과일을 올리고, 그때 `last_liq_asof`를 해당 시장 as-of로 둔다. 재편입과 신규 OUT은 `last_liq_asof`를 None으로 되돌린다. 옛 JSON에 필드가 없으면 None으로 읽는다.
+- 콕핏의 첫 정합 미리보기, F5 복원, Skip 재계산, 최종 확정, 확정 취소 재계산은 `market_asof={"KR": kr_asof_date, "US": us_asof_date}`(없으면 오늘)와 `open_reservations`를 넘긴다.
+
+### 추가
+
+- `scripts/repair_liquidation_days.py`: OUT `SELL_TREND`/`SELL_FORCE`의 경과일을 시작·현재 주수와 `ops_performance` 주수 감소로 추정한다. 기본은 dry-run이며 원장을 쓰지 않는다. `--apply`는 timestamp `.bak` 백업 뒤 기록한다. `last_liq_asof` 기본값은 None이고, 직전 체결일을 출력하며 `--set-last-asof`로 지정할 수 있다.
+
+### 테스트
+
+- `test_liquidation_days_asof`: 같은 market_asof 세 번 확정 시 경과일 1회 · KR만 as-of 진행 시 KR만 +1 · 293490.KQ 예약 매도는 미증가 · 18일→첫 확정 19 뒤 같은 as-of 재호출은 분할 유지 · 재편입 시 last_liq_asof 리셋 · 옛 JSON 로드.
+- `test_repair_liquidation_days`: dry-run 미기록 · apply 백업·기록 · 소형 종목 클램프.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.6에 맞춤. 같은 날 재확정은 분할 경과일을 올리지 않는다고 운용 매뉴얼에 적음.
+
 ## [Unreleased]
 
 ### 정리

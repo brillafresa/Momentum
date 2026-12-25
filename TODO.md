@@ -1,13 +1,21 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-25** (KST) · 제품 버전 **v6.1.5**
+> 최종 갱신: **2026-12-25** (KST) · 제품 버전 **v6.1.6**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-25 — v6.1.6 분할매도 경과일
+
+- [x] `last_liq_asof` · 같은 시장 as-of/재확정/미체결 매도 예약은 경과일 미증가 · 같은 as-of 재호출은 19일 분할 유지
+- [x] 콕핏 정합·F5·Skip·확정·확정취소에 `market_asof`와 `open_reservations` 전달
+- [x] `scripts/repair_liquidation_days.py` 기본 dry-run · `--apply`는 백업 후 기록 · 라이브 원장 미적용
+- [x] pytest 556 passed / 1 skipped · `check_momentum_sync --strict-fms` IN SYNC
+- [x] SemVer patch v6.1.6 · 운용 CSV/원장 미수정 · 커밋·푸시 없음
 
 ### 2026-12-25 — v6.1.5 확정 취소 · Skip 후보 유지
 

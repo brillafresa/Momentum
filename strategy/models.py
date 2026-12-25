@@ -98,6 +98,7 @@ class PositionState:
     liquidation_start_shares: int = 0
     liquidation_start_val_krw: float = 0.0
     liquidation_days_passed: int = 0
+    last_liq_asof: Optional[str] = None
     prev_hwm: Optional[float] = None
 
     @property
@@ -120,6 +121,10 @@ class PositionState:
         data = {k: v for k, v in raw.items() if k in known}
         if "prev_hwm" in data:
             data["prev_hwm"] = _coerce_optional_float(data.get("prev_hwm"))
+        if "last_liq_asof" in data:
+            raw_asof = data.get("last_liq_asof")
+            text = str(raw_asof).strip() if raw_asof is not None else ""
+            data["last_liq_asof"] = text or None
         return cls(**data)
 
 

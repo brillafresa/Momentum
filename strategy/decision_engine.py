@@ -1,4 +1,4 @@
-"""v6.1.0 T2 daily decision engine (BTM Steps 1–5, no rescue).
+"""v6.1.6 T2 daily decision engine (BTM Steps 1–5, no rescue).
 
 Operates on ``PortfolioState`` + batch snapshot DataFrame. Never writes files.
 First trailing fire matches the frozen v2.0.0 path. After a confirmed trail,
@@ -27,6 +27,7 @@ from strategy.models import (
     SlotStatus,
 )
 from strategy.regime import RegimeState, effective_market_gate
+from strategy.reservation_net import open_reservation_keys
 from strategy.rules import ChampionRules
 from strategy.trailing import (
     apply_confirmed_trail_fill,
@@ -191,7 +192,12 @@ def _trailing_sell_qty(shares: int, frac: float) -> int:
     return min(shares, qty)
 
 
-def _liq_daily_qty(pos: PositionState, rules: ChampionRules) -> int:
+def _liq_daily_qty(
+    pos: PositionState,
+    rules: ChampionRules,
+    *,
+    days_passed: Optional[int] = None,
+) -> int:
     start_val = float(pos.liquidation_start_val_krw or 0.0)
     start_shares = int(pos.liquidation_start_shares or pos.shares)
     if start_val <= float(rules.liquidation_small_threshold_krw):
@@ -199,9 +205,35 @@ def _liq_daily_qty(pos: PositionState, rules: ChampionRules) -> int:
         return 0  # signal via target_value in intent
     days = int(rules.liquidation_days)
     daily = max(1, int(math.ceil(start_shares / float(days))))
-    if int(pos.liquidation_days_passed) + 1 >= days:
+    passed = int(pos.liquidation_days_passed) if days_passed is None else int(days_passed)
+    if passed + 1 >= days:
         return int(pos.shares)
     return min(daily, int(pos.shares))
+
+
+def _norm_asof(value: Any) -> str:
+    """Return a comparable as-of stamp (YYYY-MM-DD prefix when present)."""
+    text = str(value or "").strip()
+    if len(text) >= 10 and text[4] in "-/.":
+        return text[:10].replace("/", "-").replace(".", "-")
+    return text
+
+
+def _market_asof_for(
+    pos: PositionState,
+    ticker: str,
+    market_asof: Optional[Mapping[str, Any]],
+    asof: str,
+) -> str:
+    """Market as-of for liquidation pacing; falls back to the decision asof."""
+    mkt = str(pos.market or _infer_market(ticker) or "").upper()
+    if mkt not in {"KR", "US"}:
+        mkt = _infer_market(ticker)
+    if market_asof:
+        raw = market_asof.get(mkt)
+        if raw:
+            return _norm_asof(raw)
+    return _norm_asof(asof)
 
 
 def _top20_rank(cand_fms: float, accum_fms: Mapping[str, float]) -> int:
@@ -226,6 +258,8 @@ def run_daily_decision(
     *,
     dry_run: bool = True,
     asof: str = "",
+    market_asof: Optional[Mapping[str, Any]] = None,
+    open_reservations: Optional[Sequence[Any]] = None,
 ) -> DecisionResult:
     """Run BTM Steps 1–5 and return intents + next_state (no disk I/O)."""
     rules = rules or ChampionRules()
@@ -368,6 +402,7 @@ def run_daily_decision(
             pos.liquidation_start_shares = int(pos.shares)
             pos.liquidation_start_val_krw = float(mark)
             pos.liquidation_days_passed = 0
+            pos.last_liq_asof = None
             reason_by[ticker] = ReasonCode.EXIT_FMS_LT_1_5.value
             continue
 
@@ -497,6 +532,7 @@ def run_daily_decision(
                 held.liquidation_start_shares = 0
                 held.liquidation_start_val_krw = 0.0
                 held.liquidation_days_passed = 0
+                held.last_liq_asof = None
                 if cand not in potential_buys:
                     potential_buys.append(cand)
                 reason_by[cand] = ReasonCode.READMIT.value
@@ -584,6 +620,7 @@ def run_daily_decision(
             p.liquidation_start_shares = int(p.shares)
             p.liquidation_start_val_krw = float(c["mark"])
             p.liquidation_days_passed = 0
+            p.last_liq_asof = None
             displaced_today.add(tick)
             if tick in potential_buys:
                 potential_buys.remove(tick)
@@ -645,11 +682,23 @@ def run_daily_decision(
         try_append_entries(exclude_extra=displaced_today | rejected)
 
     # ----- Step 5: emit scheduled liq sells + buys -----
+    reserved_sells: Set[str] = set()
+    if open_reservations:
+        reserved_sells = {
+            t
+            for (t, side) in open_reservation_keys(
+                list(open_reservations), asof=_norm_asof(asof) or None
+            )
+            if side == "SELL"
+        }
     for ticker, pos in list(next_state.positions.items()):
         if ticker in hard_stopped:
             continue
         if not pos.is_selling:
             continue
+        mkt_asof = _market_asof_for(pos, ticker, market_asof, asof)
+        last_asof = _norm_asof(pos.last_liq_asof)
+        same_or_stale_asof = bool(mkt_asof and last_asof and mkt_asof <= last_asof)
         row = _row(snap, ticker)
         curr = _mark_krw(pos, row)
         start_val = float(pos.liquidation_start_val_krw or curr)
@@ -663,7 +712,11 @@ def run_daily_decision(
                 qty = 0
                 target_value = small
         else:
-            qty = _liq_daily_qty(pos, rules)
+            days_for_qty = int(pos.liquidation_days_passed)
+            if same_or_stale_asof:
+                # Same-day recall must not jump from a counted slice to day-20 remainder.
+                days_for_qty = max(0, days_for_qty - 1)
+            qty = _liq_daily_qty(pos, rules, days_passed=days_for_qty)
         code = (
             ReasonCode.FORCE_LIQ_G1.value
             if pos.out_reason == OutReason.SELL_FORCE.value
@@ -695,7 +748,17 @@ def run_daily_decision(
                     market=pos.market or _infer_market(ticker),
                 )
             )
-            pos.liquidation_days_passed = int(pos.liquidation_days_passed) + 1
+            reserved_live = ticker in reserved_sells
+            if reserved_live:
+                # Live 0632/9453 SELL: keep days and last_liq_asof unchanged.
+                pass
+            elif same_or_stale_asof:
+                # Market as-of did not advance past the last counted liquidation day.
+                pass
+            else:
+                pos.liquidation_days_passed = int(pos.liquidation_days_passed) + 1
+                if mkt_asof:
+                    pos.last_liq_asof = mkt_asof
 
     seen_buy: Set[str] = set()
     for ticker in potential_buys + new_buys:

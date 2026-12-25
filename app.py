@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.1.5
+# KRW Momentum Radar - v6.1.6
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -110,7 +110,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.1.5", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.1.6", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -145,7 +145,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.1.5")
+st.title("⚡ KRW Momentum Radar v6.1.6")
 
 
 def _on_detail_nav(sym: str, idx: int) -> None:
@@ -312,6 +312,21 @@ def _live_gates(regime_gates: Mapping[str, Any]) -> Dict[str, Any]:
     return dict(regime_gates or {})
 
 
+def _decision_market_asof(today: str, meta: Optional[Mapping[str, Any]] = None) -> Dict[str, str]:
+    """KR/US as-of dates for liquidation day counting; fallback is calendar today."""
+    src = dict(meta or {})
+    if not src:
+        src = _load_json(STATE_DIR / "latest_meta.json")
+    kr = str(src.get("kr_asof_date") or "").strip() or today
+    us = str(src.get("us_asof_date") or "").strip() or today
+    return {"KR": kr, "US": us}
+
+
+def _decision_open_reservations(parsed: Any) -> list:
+    """0632/9453 rows used to freeze liquidation days while a SELL is reserved."""
+    return list(getattr(parsed, "reservations", None) or [])
+
+
 def _rehydrate_preview_from_disk(
     *,
     day: str,
@@ -368,6 +383,8 @@ def _rehydrate_preview_from_disk(
         rules=ChampionRules(),
         dry_run=True,
         asof=day,
+        market_asof=_decision_market_asof(day),
+        open_reservations=_decision_open_reservations(parsed),
     )
     plan = _build_plan(decision, parsed, asof=day)
     st.session_state["preview_parse"] = parsed
@@ -441,6 +458,8 @@ def _rebuild_preview_after_commit_cancel(
         rules=ChampionRules(),
         dry_run=True,
         asof=day,
+        market_asof=_decision_market_asof(day),
+        open_reservations=_decision_open_reservations(parsed),
     )
     plan = _build_plan(decision, parsed, asof=day)
     st.session_state["preview_parse"] = parsed
@@ -1003,6 +1022,8 @@ with tab1:
                 rules=ChampionRules(),
                 dry_run=True,
                 asof=today,
+                market_asof=_decision_market_asof(today, meta),
+                open_reservations=_decision_open_reservations(parsed),
             )
             plan = _build_plan(decision, parsed, asof=today)
             _kept, suppressed = filter_intents_against_reservations(
@@ -1205,6 +1226,8 @@ with tab1:
                         rules=ChampionRules(),
                         dry_run=True,
                         asof=today,
+                        market_asof=_decision_market_asof(today, meta),
+                        open_reservations=_decision_open_reservations(parsed),
                     )
                     plan = _build_plan(decision, parsed, asof=today)
                     session["gates"] = live_gates
@@ -1291,6 +1314,8 @@ with tab1:
             rules=ChampionRules(),
             dry_run=False,
             asof=today,
+            market_asof=_decision_market_asof(today, meta),
+            open_reservations=_decision_open_reservations(parsed),
         )
         plan = _build_plan(decision, parsed, asof=today)
         session["gates"] = live_gates
