@@ -6,7 +6,7 @@ otherwise unfilled overnight orders stack with the next business day's slice.
 
 from __future__ import annotations
 
-from typing import List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from strategy.models import OrderIntent, ReservationOrder
 
@@ -100,3 +100,81 @@ def filter_intents_against_reservations(
         else:
             kept.append(intent)
     return kept, suppressed
+
+
+def _intent_attr(intent: Any, key: str, default: Any = None) -> Any:
+    if isinstance(intent, Mapping):
+        return intent.get(key, default)
+    return getattr(intent, key, default)
+
+
+def _reserved_display_qty(row: ReservationOrder) -> float:
+    """Residual reserved size when HTS sizes exist; otherwise the raw qty."""
+    qty = float(getattr(row, "qty", 0.0) or 0.0)
+    filled = float(getattr(row, "filled_qty", 0.0) or 0.0)
+    if qty > 0:
+        return max(0.0, qty - filled)
+    return qty
+
+
+def find_conflicting_buy_reservations(
+    intents: Sequence[Any],
+    reservations: Sequence[ReservationOrder],
+    *,
+    asof: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Match SELL intents to live BUY reservations on the same ticker.
+
+    Cancelled, filled, error, or ``target_date`` < ``asof`` BUY rows do not match.
+    Same-side netting is unchanged; this helper only reports opposite-side conflicts.
+    """
+    sell_by_ticker: Dict[str, Any] = {}
+    for intent in intents or []:
+        side = str(_intent_attr(intent, "side", "") or "").strip().upper()
+        if side != "SELL":
+            continue
+        ticker = str(_intent_attr(intent, "ticker", "") or "").strip()
+        if ticker and ticker not in sell_by_ticker:
+            sell_by_ticker[ticker] = intent
+    if not sell_by_ticker:
+        return []
+
+    out: List[Dict[str, Any]] = []
+    seen: Set[Tuple[str, str, str]] = set()
+    for row in reservations or []:
+        if not is_open_reservation(row, asof=asof):
+            continue
+        side = str(getattr(row, "side", "") or "").strip().upper()
+        if side != "BUY":
+            continue
+        ticker = str(getattr(row, "ticker", "") or "").strip()
+        if ticker not in sell_by_ticker:
+            continue
+        reservation_id = str(getattr(row, "reservation_id", "") or "")
+        target_date = getattr(row, "target_date", None)
+        key = (ticker, reservation_id, str(target_date or ""))
+        if key in seen:
+            continue
+        seen.add(key)
+        intent = sell_by_ticker[ticker]
+        market = str(
+            getattr(row, "market", "") or _intent_attr(intent, "market", "") or ""
+        ).strip().upper()
+        out.append(
+            {
+                "ticker": ticker,
+                "name": str(getattr(row, "name", "") or "").strip(),
+                "market": market,
+                "side": "BUY",
+                "qty": _reserved_display_qty(row),
+                "filled_qty": float(getattr(row, "filled_qty", 0.0) or 0.0),
+                "target_date": target_date,
+                "reservation_id": reservation_id,
+                "status": str(getattr(row, "status", "") or ""),
+                "sell_reason_code": str(
+                    _intent_attr(intent, "reason_code", "") or ""
+                ),
+                "sell_qty": int(_intent_attr(intent, "qty", 0) or 0),
+            }
+        )
+    return out

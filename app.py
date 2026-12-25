@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.1.9
+# KRW Momentum Radar - v6.1.10
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -111,7 +111,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.1.9", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.1.10", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -146,7 +146,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.1.9")
+st.title("⚡ KRW Momentum Radar v6.1.10")
 
 
 def _on_detail_nav(sym: str, idx: int) -> None:
@@ -241,11 +241,18 @@ def _plan_from_dict(raw: Optional[Dict[str, Any]]) -> Optional[ExecutionPlan]:
         return [OrderIntent(**x) for x in (raw.get(key) or [])]
 
     autos = [TrailingAutoDiff(**x) for x in (raw.get("trailing_auto_orders") or [])]
+    conflicts: List[Dict[str, Any]] = []
+    for item in raw.get("cancel_buy_reservations") or []:
+        if isinstance(item, Mapping):
+            conflicts.append(dict(item))
+        elif item:
+            conflicts.append({"ticker": str(item)})
     return ExecutionPlan(
         emergency_sells=intents("emergency_sells"),
         scheduled_sells=intents("scheduled_sells"),
         scheduled_buys=intents("scheduled_buys"),
         trailing_auto_orders=autos,
+        cancel_buy_reservations=conflicts,
     )
 
 
@@ -620,16 +627,62 @@ def _plan_scheduled_buy_tickers(plan: Any) -> List[str]:
     return out
 
 
+def _plan_cancel_buy_tickers(plan: Any) -> List[str]:
+    """Tickers on ``plan.cancel_buy_reservations`` (dataclass or dict rows)."""
+    out: List[str] = []
+    if plan is None:
+        return out
+    rows = getattr(plan, "cancel_buy_reservations", None)
+    if rows is None and isinstance(plan, Mapping):
+        rows = plan.get("cancel_buy_reservations")
+    for item in rows or []:
+        if isinstance(item, Mapping):
+            ticker = str(item.get("ticker") or "").strip()
+        else:
+            ticker = str(getattr(item, "ticker", "") or item or "").strip()
+        if ticker:
+            out.append(ticker)
+    return out
+
+
+def _format_cancel_buy_reservation_warning(
+    row: Mapping[str, Any],
+    *,
+    names: Optional[Mapping[str, str]] = None,
+) -> str:
+    """Operator warning: cancel the live BUY reservation before the SELL."""
+    ticker = str(row.get("ticker") or "").strip()
+    display = _display_ticker(ticker, names=names, data=row)
+    qty_raw = row.get("qty", 0)
+    try:
+        qty_num = float(qty_raw or 0)
+    except (TypeError, ValueError):
+        qty_num = 0.0
+    qty_s = str(int(qty_num)) if abs(qty_num - int(qty_num)) < 1e-9 else f"{qty_num:g}"
+    market = str(row.get("market") or "").strip().upper()
+    if market == "KR" or ticker.endswith((".KS", ".KQ")):
+        screen = "0632 국내주식예약주문내역"
+    else:
+        screen = "9453 해외주식예약주문내역"
+    return (
+        f"⚠️ {screen}에서 {display} 예약매수 {qty_s}주를 "
+        f"먼저 취소하세요 (매도 지시와 충돌)."
+    )
+
+
 def _name_fill_symbols(
     candidates: Optional[Sequence[str]] = None,
     rejected: Optional[Sequence[str]] = None,
     plan: Any = None,
 ) -> List[str]:
-    """Unique tickers that need display names: candidates, Skip rows, buys."""
+    """Unique tickers that need display names: candidates, Skip rows, buys, conflicts."""
     out: List[str] = []
     seen: set[str] = set()
-    for raw in list(candidates or []) + list(rejected or []) + _plan_scheduled_buy_tickers(
-        plan
+    for raw in (
+        list(candidates or [])
+        + list(rejected or [])
+        + _plan_scheduled_buy_tickers(plan)
+        + _plan_cancel_buy_tickers(plan)
     ):
         sym = str(raw or "").strip()
         if not sym or sym in seen:
@@ -1207,6 +1260,14 @@ with tab1:
             st.info("같은 날 이미 강제순환을 실행해 오늘은 다시 강제순환하지 않습니다.")
         elif skip_reason == "stale_market_asof":
             st.info("시장 기준일이 진행되지 않아 강제순환을 건너뜁니다.")
+        preview_plan = st.session_state.get("preview_plan") or _plan_from_dict(
+            session.get("execution_plan")
+        )
+        conflict_n = len(list(getattr(preview_plan, "cancel_buy_reservations", None) or []))
+        if conflict_n <= 0:
+            conflict_n = len(list(preview_diag.get("conflicting_buy_reservations") or []))
+        if conflict_n > 0:
+            st.warning(f"예약매수 취소 필요 {conflict_n}건")
 
     # ----- stage 2 candidates -----
     decision = st.session_state.get("preview_decision")
@@ -1564,6 +1625,13 @@ with tab1:
             ),
         )
         holdings_meta = _holdings_lookup(preview_parsed)
+        cancel_rows = list(getattr(plan, "cancel_buy_reservations", None) or [])
+        if cancel_rows:
+            for row in cancel_rows:
+                mapping = dict(row) if isinstance(row, Mapping) else {"ticker": str(row)}
+                st.error(
+                    _format_cancel_buy_reservation_warning(mapping, names=ticker_names)
+                )
         session = _render_checklist_block(
             "🚨 긴급 시장가 매도",
             "emergency",

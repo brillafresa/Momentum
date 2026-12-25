@@ -22,7 +22,8 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "포트폴리오 현황" in src
     assert "이력 · 감사 · 설정" in src
     assert "배치 · 연속성" in src
-    assert "v6.1.9" in src
+    assert "v6.1.10" in src
+    assert "v6.1.9" not in src
     assert "v6.1.8" not in src
     assert "v6.1.7" not in src
     assert "v6.1.6" not in src
@@ -145,6 +146,11 @@ def test_app_py_parses_and_no_legacy_sections():
     )[0]
     assert "_fill_missing_display_names(" in checklist_src
     assert "_name_fill_symbols(" in checklist_src
+    assert "cancel_buy_reservations" in checklist_src
+    assert "_format_cancel_buy_reservation_warning" in checklist_src
+    assert "9453 해외주식예약주문내역" in src
+    assert "0632 국내주식예약주문내역" in src
+    assert "먼저 취소하세요 (매도 지시와 충돌)." in src
     assert "scheduled_buys" in src.split("def _plan_scheduled_buy_tickers")[1].split("def ")[0]
     helper = src.split("def _candidate_review_prices_krw")[1].split("def ")[0]
     assert "_cached_portfolio_prices_krw" in helper
@@ -183,6 +189,9 @@ def test_reconcile_bumps_plan_but_rehydrate_and_commit_do_not():
     assert "시장 기준일이 진행되지 않아 강제순환을 건너뜁니다." in summary
     assert 'if pending_buys:' in summary
     assert 'if skip_reason == "same_asof":' in summary
+    assert "예약매수 취소 필요" in summary
+    assert "cancel_buy_reservations" in summary
+    assert "conflicting_buy_reservations" in summary
 
     skip = src.split('st.subheader("2. 신규 · 재편입 후보 심사")')[1].split(
         'st.subheader("2-b. 지시서 최종 확정")'
@@ -224,6 +233,42 @@ def test_reconcile_bumps_plan_but_rehydrate_and_commit_do_not():
     assert "toggle_checked" in callback
     assert "save_session" in callback
     assert "st.rerun()" not in callback
+
+
+def test_plan_from_dict_old_session_without_cancel_buy_key():
+    from app import _plan_from_dict
+
+    loaded = _plan_from_dict(
+        {
+            "emergency_sells": [],
+            "scheduled_sells": [],
+            "scheduled_buys": [],
+            "trailing_auto_orders": [],
+        }
+    )
+    assert loaded is not None
+    assert loaded.cancel_buy_reservations == []
+
+
+def test_cancel_buy_reservation_warning_copy():
+    from app import _format_cancel_buy_reservation_warning
+
+    us = _format_cancel_buy_reservation_warning(
+        {"ticker": "RCEL", "market": "US", "qty": 5, "name": "아비타 메디컬"},
+        names={"RCEL": "아비타 메디컬"},
+    )
+    assert us == (
+        "⚠️ 9453 해외주식예약주문내역에서 RCEL(아비타 메디컬) "
+        "예약매수 5주를 먼저 취소하세요 (매도 지시와 충돌)."
+    )
+    kr = _format_cancel_buy_reservation_warning(
+        {"ticker": "035760.KQ", "market": "KR", "qty": 4, "name": "CJ ENM"},
+        names={"035760.KQ": "CJ ENM"},
+    )
+    assert kr == (
+        "⚠️ 0632 국내주식예약주문내역에서 035760.KQ(CJ ENM) "
+        "예약매수 4주를 먼저 취소하세요 (매도 지시와 충돌)."
+    )
 
 
 def test_ui_charts_fig_smoke():

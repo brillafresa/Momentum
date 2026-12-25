@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+import pandas as pd
+
+from strategy.decision_engine import run_daily_decision
 from strategy.models import (
     AutoWatchOrder,
     HtsHolding,
     HtsParseResult,
     OrderIntent,
+    OutReason,
     PortfolioState,
     PositionState,
+    ReasonCode,
     ReservationOrder,
     Side,
+    SlotStatus,
     VerifyStatus,
 )
 from strategy.order_planner import build_execution_plan, round_krx_tick, round_us_tick
@@ -518,3 +524,259 @@ def test_usd_이하조건_verify_ok_and_no_false_modify(tmp_path):
     )
     next_plan = build_execution_plan([], state, autos, rules=rules)
     assert next_plan.trailing_auto_orders == []
+
+
+def _rcel_pos(**kw) -> PositionState:
+    defaults = dict(
+        ticker="RCEL",
+        name="아비타 메디컬",
+        market="US",
+        slot_status=SlotStatus.IN.value,
+        shares=10,
+        avg_price=100.0,
+        cost_basis_krw=1000.0,
+        highest_3d_median=100.0,
+    )
+    defaults.update(kw)
+    return PositionState(**defaults)
+
+
+def _rcel_buy_reservation(**kw) -> ReservationOrder:
+    defaults = dict(
+        ticker="RCEL",
+        name="아비타 메디컬",
+        market="US",
+        side="BUY",
+        qty=5.0,
+        filled_qty=0.0,
+        status="정상",
+        reservation_id="9453-1",
+        target_date="2026-12-26",
+        is_error=False,
+    )
+    defaults.update(kw)
+    return ReservationOrder(**defaults)
+
+
+def _held_state() -> PortfolioState:
+    return PortfolioState(positions={"RCEL": _rcel_pos()})
+
+
+def test_held_rcel_force_liq_g2_conflicts_with_live_buy_reservation():
+    rules = ChampionRules(max_positions=2)
+    state = PortfolioState(
+        positions={
+            "RCEL": _rcel_pos(
+                shares=10,
+                avg_price=10.0,
+                cost_basis_krw=100.0,
+                highest_3d_median=12.0,
+            ),
+            "HOLD": PositionState(
+                ticker="HOLD",
+                market="US",
+                shares=10,
+                avg_price=100.0,
+                cost_basis_krw=1000.0,
+                highest_3d_median=100.0,
+            ),
+        }
+    )
+    snap = pd.DataFrame.from_dict(
+        {
+            "RCEL": {
+                "FMS": 3.0,
+                "Tradeable": True,
+                "Close": 12.0,
+                "Low": 11.5,
+                "MED3": 12.0,
+                "Close_KRW": 12.0,
+                "EMA20": 10.0,
+                "EMA50": 9.0,
+                "R_1M": 0.05,
+            },
+            "HOLD": {
+                "FMS": 8.0,
+                "Tradeable": True,
+                "Close": 110.0,
+                "Low": 109.0,
+                "MED3": 110.0,
+                "Close_KRW": 110.0,
+                "EMA20": 108.0,
+                "EMA50": 105.0,
+                "R_1M": 0.1,
+            },
+        },
+        orient="index",
+    )
+    res = _buy_reservation_conflict_decision(state, snap, rules)
+    sells = [i for i in res.intents if i.ticker == "RCEL" and i.side == "SELL"]
+    assert sells
+    assert sells[0].reason_code == ReasonCode.FORCE_LIQ_G2.value
+    assert "RCEL" in res.diagnostics["conflicting_buy_reservations"]
+    plan = build_execution_plan(
+        res.intents,
+        res.next_state,
+        existing_auto_orders=[],
+        open_reservations=[_rcel_buy_reservation()],
+        asof="2026-12-26",
+    )
+    assert any(i.ticker == "RCEL" for i in plan.scheduled_sells + plan.emergency_sells)
+    assert [row["ticker"] for row in plan.cancel_buy_reservations] == ["RCEL"]
+    assert plan.cancel_buy_reservations[0]["qty"] == 5.0
+
+
+def test_held_rcel_trend_exit_conflicts_with_live_buy_reservation():
+    state = PortfolioState(
+        positions={
+            "RCEL": _rcel_pos(
+                shares=20,
+                avg_price=50.0,
+                highest_3d_median=50.0,
+            )
+        }
+    )
+    snap = pd.DataFrame.from_dict(
+        {
+            "RCEL": {
+                "FMS": 1.2,
+                "Tradeable": True,
+                "Close": 55.0,
+                "Low": 54.0,
+                "MED3": 54.5,
+                "Close_KRW": 55.0,
+                "EMA20": 56.0,
+                "EMA50": 57.0,
+                "R_1M": -0.05,
+            }
+        },
+        orient="index",
+    )
+    res = _buy_reservation_conflict_decision(state, snap, ChampionRules())
+    pos = res.next_state.positions["RCEL"]
+    assert pos.slot_status == SlotStatus.OUT.value
+    assert pos.out_reason == OutReason.SELL_TREND.value
+    sells = [i for i in res.intents if i.ticker == "RCEL" and i.side == "SELL"]
+    assert sells
+    assert sells[0].reason_code == ReasonCode.EXIT_FMS_LT_1_5.value
+    assert res.diagnostics["conflicting_buy_reservations"] == ["RCEL"]
+    plan = build_execution_plan(
+        res.intents,
+        res.next_state,
+        existing_auto_orders=[],
+        open_reservations=[_rcel_buy_reservation()],
+        asof="2026-12-26",
+    )
+    assert plan.scheduled_sells and plan.scheduled_sells[0].ticker == "RCEL"
+    assert [row["ticker"] for row in plan.cancel_buy_reservations] == ["RCEL"]
+
+
+def test_held_rcel_hard_stop_conflicts_with_live_buy_reservation():
+    state = _held_state()
+    snap = pd.DataFrame.from_dict(
+        {
+            "RCEL": {
+                "FMS": 8.0,
+                "Tradeable": True,
+                "Close": 87.0,
+                "Low": 86.0,
+                "MED3": 90.0,
+                "Close_KRW": 87.0,
+                "EMA20": 95.0,
+                "EMA50": 100.0,
+                "R_1M": -0.1,
+            }
+        },
+        orient="index",
+    )
+    res = _buy_reservation_conflict_decision(state, snap, ChampionRules())
+    sells = [i for i in res.intents if i.ticker == "RCEL" and i.side == "SELL"]
+    assert len(sells) == 1
+    assert sells[0].reason_code == ReasonCode.EXIT_HARD_STOP.value
+    assert "RCEL" not in res.next_state.positions
+    assert res.diagnostics["conflicting_buy_reservations"] == ["RCEL"]
+    plan = build_execution_plan(
+        res.intents,
+        res.next_state,
+        existing_auto_orders=[],
+        open_reservations=[_rcel_buy_reservation()],
+        asof="2026-12-26",
+    )
+    assert plan.emergency_sells and plan.emergency_sells[0].ticker == "RCEL"
+    assert [row["ticker"] for row in plan.cancel_buy_reservations] == ["RCEL"]
+
+
+def test_cancelled_filled_or_past_buy_does_not_attach_conflict():
+    intents = [
+        OrderIntent("RCEL", "SELL", 10, "EMERGENCY", "EXIT_HARD_STOP", market="US"),
+    ]
+    for row in (
+        _rcel_buy_reservation(status="취소"),
+        _rcel_buy_reservation(qty=5.0, filled_qty=5.0),
+        _rcel_buy_reservation(target_date="2026-12-10"),
+    ):
+        plan = build_execution_plan(
+            intents,
+            _held_state(),
+            existing_auto_orders=[],
+            open_reservations=[row],
+            asof="2026-12-26",
+        )
+        assert plan.emergency_sells[0].ticker == "RCEL"
+        assert plan.cancel_buy_reservations == []
+
+
+def test_execution_plan_to_dict_and_old_session_json_compat():
+    plan = build_execution_plan(
+        [OrderIntent("RCEL", "SELL", 10, "EMERGENCY", "EXIT_HARD_STOP", market="US")],
+        _held_state(),
+        existing_auto_orders=[],
+        open_reservations=[_rcel_buy_reservation()],
+        asof="2026-12-26",
+    )
+    raw = plan.to_dict()
+    assert "cancel_buy_reservations" in raw
+    assert raw["cancel_buy_reservations"][0]["ticker"] == "RCEL"
+
+    from app import _plan_from_dict
+
+    old = {
+        "emergency_sells": [
+            {
+                "ticker": "RCEL",
+                "side": "SELL",
+                "qty": 10,
+                "urgency": "EMERGENCY",
+                "reason_code": "EXIT_HARD_STOP",
+                "limit_price": None,
+                "target_value_krw": None,
+                "note": "",
+                "market": "US",
+            }
+        ],
+        "scheduled_sells": [],
+        "scheduled_buys": [],
+        "trailing_auto_orders": [],
+    }
+    loaded = _plan_from_dict(old)
+    assert loaded is not None
+    assert loaded.cancel_buy_reservations == []
+    assert loaded.emergency_sells[0].ticker == "RCEL"
+
+    roundtrip = _plan_from_dict(raw)
+    assert roundtrip is not None
+    assert roundtrip.cancel_buy_reservations[0]["ticker"] == "RCEL"
+
+
+def _buy_reservation_conflict_decision(state, snap, rules):
+    return run_daily_decision(
+        state,
+        100_000_000,
+        50_000_000,
+        snap,
+        {"US": "NORMAL", "KR": "NORMAL"},
+        [],
+        rules=rules,
+        asof="2026-12-26",
+        open_reservations=[_rcel_buy_reservation()],
+    )

@@ -5,6 +5,23 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.1.10] - 2026-12-26
+
+### 수정
+
+- **매도 지시 vs 살아 있는 매수 예약**: 보유 IN 종목에 0632/9453 매수 예약이 남아 있는데 다음 정합이 강제청산·추세 청산·하드스톱·분할 매도를 내면, 매도 결정은 그대로 두고 운용자에게 **예약매수를 먼저 취소**하라고 경고한다. 취소·체결·실행일이 as-of보다 이전인 매수 예약은 충돌이 아니다. 같은 방향 매도 예약 상계는 이전과 같다.
+- 지시서 매도 블록 위에 해외는 `9453 해외주식예약주문내역에서 TICKER(이름) 예약매수 N주를 먼저 취소하세요`, 국내는 `0632 국내주식예약주문내역에서 …` 경고를 띄운다. 정합 요약에는 충돌이 있으면 `예약매수 취소 필요 N건`을 붙인다.
+
+### 테스트
+
+- `test_reservation_net`: 살아 있는 매수 예약과 SELL 충돌 · 취소/체결/과거 실행일 비충돌 · 같은 방향 매도 상계 유지.
+- `test_order_planner_and_verifier`: 보유 RCEL + 9453 매수 예약에서 FORCE_LIQ_G2 · EXIT_FMS_LT_1.5 · EXIT_HARD_STOP 각각 충돌 · `ExecutionPlan.to_dict` · 옛 세션 JSON에 키가 없어도 로드.
+- `test_app_v6_smoke`: v6.1.10 · 국내/해외 취소 경고 문구 · 정합 요약 충돌 건수.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.10에 맞춤. 매도 지시와 예약매수가 겹치면 예약매수를 먼저 취소한다고 운용 매뉴얼에 적음.
+
 ## [6.1.9] - 2026-12-26
 
 ### 수정

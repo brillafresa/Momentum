@@ -16,7 +16,10 @@ from strategy.models import (
     Side,
     TrailingAutoDiff,
 )
-from strategy.reservation_net import filter_intents_against_reservations
+from strategy.reservation_net import (
+    filter_intents_against_reservations,
+    find_conflicting_buy_reservations,
+)
 from strategy.rules import ChampionRules
 
 
@@ -72,6 +75,10 @@ def build_execution_plan(
     live reservation of the same side are omitted so overnight unfilled orders are
     not double-booked the next morning. Past ``target_date`` rows (before ``asof``)
     do not suppress intents.
+
+    Kept SELL orders that still have a live BUY reservation on the same ticker are
+    listed on ``cancel_buy_reservations`` so the operator can cancel the buy first.
+    The SELL instruction itself is unchanged.
     """
     rules = rules or ChampionRules()
     plan = ExecutionPlan()
@@ -89,6 +96,11 @@ def build_execution_plan(
             plan.scheduled_sells.append(it)
         elif it.side == Side.BUY.value:
             plan.scheduled_buys.append(it)
+
+    kept_sells = list(plan.emergency_sells) + list(plan.scheduled_sells)
+    plan.cancel_buy_reservations = find_conflicting_buy_reservations(
+        kept_sells, open_reservations or [], asof=asof
+    )
 
     # Trailing auto-orders: armed names only
     existing_by_ticker = {

@@ -5,6 +5,8 @@ First trailing fire matches the frozen v2.0.0 path. After a confirmed trail,
 ``prev_hwm`` stores that day's fire HWM and rearm requires a strict MED3 breakout.
 Open BUY reservations occupy IN slots. Force circulation runs at most once per
 decision as-of unless a KR or US market as-of strictly advances.
+When a SELL is issued against a live BUY reservation, the ticker is recorded in
+``diagnostics["conflicting_buy_reservations"]`` without changing the SELL itself.
 """
 
 from __future__ import annotations
@@ -29,7 +31,7 @@ from strategy.models import (
     SlotStatus,
 )
 from strategy.regime import RegimeState, effective_market_gate
-from strategy.reservation_net import open_reservation_keys
+from strategy.reservation_net import find_conflicting_buy_reservations, open_reservation_keys
 from strategy.rules import ChampionRules
 from strategy.trailing import (
     apply_confirmed_trail_fill,
@@ -961,6 +963,20 @@ def run_daily_decision(
     diagnostics["hard_stopped"] = sorted(hard_stopped)
     diagnostics["pending_entry_buys"] = list(pending_entry_buys)
     diagnostics["force_circulation_skipped_reason"] = skip_reason
+    sell_intents = [it for it in intents if str(it.side).upper() == Side.SELL.value]
+    conflict_rows = find_conflicting_buy_reservations(
+        sell_intents,
+        list(open_reservations or []),
+        asof=cur_asof or None,
+    )
+    seen_conflict: Set[str] = set()
+    conflict_tickers: List[str] = []
+    for row in conflict_rows:
+        ticker = str(row.get("ticker") or "").strip()
+        if ticker and ticker not in seen_conflict:
+            seen_conflict.add(ticker)
+            conflict_tickers.append(ticker)
+    diagnostics["conflicting_buy_reservations"] = conflict_tickers
 
     return DecisionResult(
         intents=intents,

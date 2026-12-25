@@ -243,12 +243,22 @@ class TrailingAutoDiff:
     reg_no: str = ""
 
 
+def _cancel_buy_reservation_row(raw: Any) -> Dict[str, Any]:
+    """Normalize a conflict row (dict or object) for ExecutionPlan.to_dict."""
+    if isinstance(raw, dict):
+        return dict(raw)
+    if hasattr(raw, "__dict__"):
+        return dict(getattr(raw, "__dict__", {}) or {})
+    return {"ticker": str(raw or "")}
+
+
 @dataclass
 class ExecutionPlan:
     emergency_sells: List[OrderIntent] = field(default_factory=list)
     scheduled_sells: List[OrderIntent] = field(default_factory=list)
     scheduled_buys: List[OrderIntent] = field(default_factory=list)
     trailing_auto_orders: List[TrailingAutoDiff] = field(default_factory=list)
+    cancel_buy_reservations: List[Dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -256,6 +266,9 @@ class ExecutionPlan:
             "scheduled_sells": [asdict(x) for x in self.scheduled_sells],
             "scheduled_buys": [asdict(x) for x in self.scheduled_buys],
             "trailing_auto_orders": [asdict(x) for x in self.trailing_auto_orders],
+            "cancel_buy_reservations": [
+                _cancel_buy_reservation_row(x) for x in self.cancel_buy_reservations
+            ],
         }
 
 

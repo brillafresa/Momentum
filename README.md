@@ -1,8 +1,8 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v6.1.9**은 BackTestMomentum v2.1.0 T2 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
+⚡ **KRW Momentum Radar v6.1.10**은 BackTestMomentum v2.1.0 T2 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
 
-## 주요 기능 (v6.1.9 현재)
+## 주요 기능 (v6.1.10 현재)
 
 레거시 Radar UI(가속 보드·RV 이동맵·사이드바 탐색/스캔)는 v6에서 제거되었습니다.
 현재 제품은 **실행 콕핏**입니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md).
@@ -105,7 +105,11 @@ v5에서 승격된 **3M `alive_pullback` 절대 점수**가 production SSOT입�
 
 ## 📝 버전 히스토리
 
-### v6.1.9 (현재)
+### v6.1.10 (현재)
+
+- **매도 지시와 예약매수 충돌**: 보유 종목에 살아 있는 매수 예약이 있는데 매도 지시가 나오면, 매도 결정은 유지하고 예약매수를 먼저 취소하라는 경고를 지시서와 정합 요약에 보여 준다.
+
+### v6.1.9
 
 - **Skip 차순위 후보·차트**: 후보를 Skip하면 다음 순위 후보가 심사 패널과 매수 지시서에 같이 오른다. Skip을 해제하면 원래 후보가 돌아오고 밀려났던 차순위는 빠진다. 새 후보 차트는 아직 없는 가격만 받고, 데이터를 못 받으면 안내 문구를 보여 준다.
 

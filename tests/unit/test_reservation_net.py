@@ -6,6 +6,7 @@ from strategy.models import OrderIntent, ReservationOrder
 from strategy.order_planner import build_execution_plan
 from strategy.reservation_net import (
     filter_intents_against_reservations,
+    find_conflicting_buy_reservations,
     is_open_reservation,
 )
 from strategy.models import PortfolioState
@@ -150,3 +151,93 @@ def test_build_execution_plan_omits_reserved_sells():
     assert plan.scheduled_sells == []
     assert len(plan.emergency_sells) == 1
     assert plan.emergency_sells[0].ticker == "JEPI"
+    assert plan.cancel_buy_reservations == []
+
+
+def _buy_res(
+    ticker: str,
+    *,
+    status: str = "정상",
+    qty: float = 5.0,
+    filled: float = 0.0,
+    target_date: str = "2026-12-15",
+    market: str = "US",
+    name: str = "",
+    reservation_id: str = "b1",
+) -> ReservationOrder:
+    return ReservationOrder(
+        ticker=ticker,
+        name=name or ticker,
+        market=market,
+        side="BUY",
+        qty=qty,
+        filled_qty=filled,
+        status=status,
+        reservation_id=reservation_id,
+        target_date=target_date,
+        is_error=False,
+    )
+
+
+def test_live_buy_reservation_conflicts_with_sell_intent():
+    intents = [OrderIntent("RCEL", "SELL", 10, "EMERGENCY", "EXIT_HARD_STOP", market="US")]
+    rows = find_conflicting_buy_reservations(
+        intents,
+        [_buy_res("RCEL", name="아비타 메디컬", qty=5)],
+        asof="2026-12-15",
+    )
+    assert len(rows) == 1
+    assert rows[0]["ticker"] == "RCEL"
+    assert rows[0]["market"] == "US"
+    assert rows[0]["qty"] == 5.0
+    assert rows[0]["target_date"] == "2026-12-15"
+    assert rows[0]["reservation_id"] == "b1"
+    assert rows[0]["status"] == "정상"
+    assert rows[0]["name"] == "아비타 메디컬"
+
+
+def test_cancelled_filled_or_past_buy_reservations_are_not_conflicts():
+    intents = [OrderIntent("RCEL", "SELL", 10, "SCHEDULED", "EXIT_FMS_LT_1.5", market="US")]
+    cancelled = find_conflicting_buy_reservations(
+        intents, [_buy_res("RCEL", status="취소")], asof="2026-12-15"
+    )
+    filled = find_conflicting_buy_reservations(
+        intents, [_buy_res("RCEL", qty=5, filled=5)], asof="2026-12-15"
+    )
+    past = find_conflicting_buy_reservations(
+        intents,
+        [_buy_res("RCEL", target_date="2026-12-10")],
+        asof="2026-12-15",
+    )
+    assert cancelled == []
+    assert filled == []
+    assert past == []
+
+
+def test_same_side_sell_reservation_still_nets_without_buy_conflict():
+    intents = [
+        OrderIntent("035900.KQ", "SELL", 2, "SCHEDULED", "SCHEDULED_LIQ", market="KR"),
+        OrderIntent("RCEL", "SELL", 4, "EMERGENCY", "FORCE_LIQ_G2", market="US"),
+    ]
+    reservations = [
+        ReservationOrder(
+            ticker="035900.KQ",
+            name="035900.KQ",
+            market="KR",
+            side="SELL",
+            qty=2.0,
+            filled_qty=0.0,
+            status="정상",
+            reservation_id="1",
+            target_date="2026-12-15",
+            is_error=False,
+        ),
+        _buy_res("RCEL", qty=3, name="아비타 메디컬"),
+    ]
+    kept, suppressed = filter_intents_against_reservations(
+        intents, reservations, asof="2026-12-15"
+    )
+    assert [i.ticker for i in suppressed] == ["035900.KQ"]
+    assert [i.ticker for i in kept] == ["RCEL"]
+    conflicts = find_conflicting_buy_reservations(kept, reservations, asof="2026-12-15")
+    assert [row["ticker"] for row in conflicts] == ["RCEL"]
