@@ -5,6 +5,22 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.1.9] - 2026-12-26
+
+### 수정
+
+- **Skip 뒤 차순위 후보·지시서 정합**: 「2. 신규·재편입 후보 심사」 목록은 `reason_by_ticker`의 NEW_ENTRY/READMIT, `diagnostics["new_buys"]`, 그리고 `plan.scheduled_buys` 중 reason_code가 NEW_ENTRY 또는 READMIT인 티커를 중복 없이 합친다. 이미 Skip한 티커는 후보에서 빠진다. Skip을 켜거나 끄고 다시 그리면 세션 `reason_by_ticker`·`execution_plan`과 `preview_decision`·`preview_plan`을 같은 결정·계획으로 맞춘다. 1순위 Skip이면 다음 후보가 심사 패널과 매수 지시에 같이 오르고, 2순위까지 Skip이면 그다음 후보가 오른다. Skip을 해제하면 원래 후보가 돌아오고 밀려났던 차순위는 목록과 지시서에서 빠진다. 필터 뒤 후보가 없고 거부 행만 남으면 「조건을 충족하는 추가 후순위 후보가 없습니다.」를 보여 준다.
+- **후보 차트 공백**: Skip으로 새 티커가 생기면 세션 가격 패널에 없는 종목만 받아 합친다. 이미 받은 종목은 다시 받지 않는다. 그래도 열이 없으면 차트를 조용히 건너뛰지 않고 「차트 데이터를 불러오지 못했습니다 (티커) — 잠시 후 새로고침하거나 HTS/외부 차트로 확인하세요.」를 보여 준다. 후보 차트 계약(3개월 창, 종목명 캡션, `hover_label`)은 유지한다.
+
+### 테스트
+
+- `test_candidate_skip_panel`: TOP Skip 시 NXT가 후보와 예약매수에 등장 · TOP·NXT Skip 시 TRD · NXT Skip 해제 시 NXT 복귀·TRD 이탈 · 전부 Skip이면 후보 없음·거부 행 유지 · 계획에만 있는 NEW_ENTRY/READMIT 병합.
+- `test_app_v6_smoke`: v6.1.9 · Skip 뒤 미리보기 동기화 · 빠진 차트 데이터 캡션 · 패널에 없는 티커만 추가 로드.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.9에 맞춤. Skip하면 차순위 후보가 심사 패널과 지시서에 같이 오른다고 운용 매뉴얼에 적음.
+
 ## [6.1.8] - 2026-12-25
 
 ### 수정

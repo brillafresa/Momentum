@@ -1,13 +1,21 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-25** (KST) · 제품 버전 **v6.1.8**
+> 최종 갱신: **2026-12-26** (KST) · 제품 버전 **v6.1.9**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-26 — v6.1.9 Skip 차순위 후보 · 차트 공백
+
+- [x] 심사 목록은 NEW_ENTRY/READMIT reason · `new_buys` · `scheduled_buys` 병합 · Skip 티커 제외 · Skip 뒤 preview/session 동기화
+- [x] Skip 승격 티커 가격만 추가 로드 · 차트 결측 캡션 · 후보 없으면 후순위 없음 캡션
+- [x] `test_candidate_skip_panel` TOP/NXT/TRD · `test_app_v6_smoke` v6.1.9
+- [x] pytest 579 passed / 1 skipped · `check_momentum_sync --strict-fms` IN SYNC
+- [x] SemVer patch v6.1.9 · 운용 CSV/원장 미수정 · 커밋·푸시 없음
 
 ### 2026-12-25 — v6.1.8 미체결 매수 슬롯 · 강제순환 가드
 

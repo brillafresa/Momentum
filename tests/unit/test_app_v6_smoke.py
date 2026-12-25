@@ -22,7 +22,8 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "포트폴리오 현황" in src
     assert "이력 · 감사 · 설정" in src
     assert "배치 · 연속성" in src
-    assert "v6.1.8" in src
+    assert "v6.1.9" in src
+    assert "v6.1.8" not in src
     assert "v6.1.7" not in src
     assert "v6.1.6" not in src
     assert "v6.1.5" not in src
@@ -124,7 +125,7 @@ def test_app_py_parses_and_no_legacy_sections():
     assert 'key="cand_period"' not in src
     # candidate charts: one cached batch panel, not per-ticker uncached download
     cand_panel = src.split(
-        "candidates = entry_candidates_from_decision(reason_by, diagnostics)"
+        "candidates = entry_candidates_from_decision("
     )[1].split(
         'st.subheader("2-b. 지시서 최종 확정")'
     )[0]
@@ -134,6 +135,11 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "chart_symbols" in cand_panel
     assert "_fill_missing_display_names(" in cand_panel
     assert "_name_fill_symbols(candidates, rejected_rows, plan)" in cand_panel
+    assert "plan," in cand_panel.split("rejected_rows")[0]
+    assert "조건을 충족하는 추가 후순위 후보가 없습니다." in cand_panel
+    assert "차트 데이터를 불러오지 못했습니다" in cand_panel
+    assert 'key="cand_period"' not in src
+    assert "@st.fragment" not in src
     checklist_src = src.split('st.subheader("3. 오늘의 실행 지시서")')[1].split(
         'st.subheader("4. 이행 검증 (2차 업로드)")'
     )[0]
@@ -144,6 +150,8 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "_cached_portfolio_prices_krw" in helper
     assert "tuple(sorted(candidates))" in helper
     assert "st.session_state" in helper
+    assert "panel.columns" in helper
+    assert "missing" in helper
 
 
 def test_reconcile_bumps_plan_but_rehydrate_and_commit_do_not():
@@ -189,6 +197,11 @@ def test_reconcile_bumps_plan_but_rehydrate_and_commit_do_not():
     assert "disabled=review_locked" in skip
     assert "rejected_tickers_for_review_panel" in src
     assert "차트 다시 보기" in skip
+    assert 'session["reason_by_ticker"] = decision.reason_by_ticker' in skip
+    assert 'session["execution_plan"] = plan.to_dict()' in skip
+    assert 'st.session_state["preview_decision"] = decision' in skip
+    assert 'st.session_state["preview_plan"] = plan' in skip
+    assert "st.rerun()" in skip
 
     commit = src.split('st.subheader("2-b. 지시서 최종 확정")')[1].split(
         'st.subheader("3. 오늘의 실행 지시서")'

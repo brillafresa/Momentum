@@ -215,21 +215,65 @@ def toggle_checked(session: MutableMapping[str, Any], item_id: str, checked: boo
     return out
 
 
+_ENTRY_REASON_CODES = {"NEW_ENTRY", "READMIT"}
+
+
+def _plan_scheduled_buys(plan: Any) -> List[Any]:
+    """``scheduled_buys`` rows from an ExecutionPlan, mapping, or None."""
+    if plan is None:
+        return []
+    if isinstance(plan, Mapping):
+        raw = plan.get("scheduled_buys") or []
+    else:
+        raw = getattr(plan, "scheduled_buys", None) or []
+    return list(raw)
+
+
+def _buy_ticker_and_reason(item: Any) -> tuple[str, str]:
+    """Ticker and reason_code from a scheduled-buy intent or dict row."""
+    if isinstance(item, Mapping):
+        ticker = str(item.get("ticker") or "").strip()
+        reason = str(item.get("reason_code") or "").strip()
+        return ticker, reason
+    ticker = str(getattr(item, "ticker", "") or "").strip()
+    reason = str(getattr(item, "reason_code", "") or "").strip()
+    return ticker, reason
+
+
 def entry_candidates_from_decision(
     reason_by_ticker: Mapping[str, Any],
     diagnostics: Optional[Mapping[str, Any]] = None,
+    plan: Any = None,
+    rejected: Optional[Sequence[str]] = None,
 ) -> List[str]:
-    """Tickers that are NEW_ENTRY or READMIT (entry1/entry2 panel source)."""
+    """NEW_ENTRY/READMIT tickers for the review panel, aligned with the buy plan.
+
+    Unions ``reason_by_ticker``, ``diagnostics['new_buys']``, and
+    ``plan.scheduled_buys`` whose ``reason_code`` is NEW_ENTRY or READMIT.
+    Duplicates keep first-seen order. Tickers already in ``rejected`` are
+    omitted so a Skip cannot leave a rejected name in the accepted list.
+    """
+    rejected_set = {str(t).strip() for t in (rejected or []) if str(t).strip()}
     out: List[str] = []
     seen = set()
+
+    def _add(raw: Any) -> None:
+        """Append ``raw`` once when it is non-empty and not rejected."""
+        ticker = str(raw or "").strip()
+        if not ticker or ticker in seen or ticker in rejected_set:
+            return
+        seen.add(ticker)
+        out.append(ticker)
+
     for t, code in (reason_by_ticker or {}).items():
-        if str(code) in {"NEW_ENTRY", "READMIT"} and t not in seen:
-            out.append(str(t))
-            seen.add(t)
+        if str(code) in _ENTRY_REASON_CODES:
+            _add(t)
     for t in (diagnostics or {}).get("new_buys") or []:
-        if t not in seen:
-            out.append(str(t))
-            seen.add(t)
+        _add(t)
+    for item in _plan_scheduled_buys(plan):
+        ticker, reason = _buy_ticker_and_reason(item)
+        if reason in _ENTRY_REASON_CODES:
+            _add(ticker)
     return out
 
 

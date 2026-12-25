@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.1.8
+# KRW Momentum Radar - v6.1.9
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -111,7 +111,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.1.8", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.1.9", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -146,7 +146,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.1.8")
+st.title("⚡ KRW Momentum Radar v6.1.9")
 
 
 def _on_detail_nav(sym: str, idx: int) -> None:
@@ -969,6 +969,8 @@ def _candidate_review_prices_krw(
     First fetch uses ``_cached_portfolio_prices_krw(cand_period, tuple(sorted(...)))``.
     Later reruns slice the accumulated ``st.session_state`` panel so a Skip that
     drops a ticker does not re-download symbols already fetched this session.
+    When Skip promotes a new ticker, only columns missing from the panel are
+    fetched and merged so already loaded symbols are not downloaded again.
     """
     wanted = tuple(sorted({str(s).strip() for s in candidates if str(s).strip()}))
     if not wanted:
@@ -983,8 +985,8 @@ def _candidate_review_prices_krw(
     if have_panel and all(sym in panel.columns for sym in wanted):
         return panel
     if have_panel:
-        fetch_key = tuple(sorted(set(str(c) for c in panel.columns) | set(wanted)))
-        fetched = _cached_portfolio_prices_krw(cand_period, fetch_key)
+        missing = tuple(sorted(sym for sym in wanted if sym not in panel.columns))
+        fetched = _cached_portfolio_prices_krw(cand_period, missing)
         merged = pd.concat([panel, fetched], axis=1)
         merged = merged.loc[:, ~merged.columns.duplicated()]
     else:
@@ -1213,7 +1215,12 @@ with tab1:
         decision.reason_by_ticker if decision is not None else {}
     )
     diagnostics = decision.diagnostics if decision is not None else {}
-    candidates = entry_candidates_from_decision(reason_by, diagnostics)
+    candidates = entry_candidates_from_decision(
+        reason_by,
+        diagnostics,
+        plan,
+        session.get("rejected_tickers") or [],
+    )
     rejected_rows = rejected_tickers_for_review_panel(
         session.get("rejected_tickers") or [],
         candidates,
@@ -1296,8 +1303,15 @@ with tab1:
                             use_container_width=True,
                             config={"displayModeBar": False},
                         )
+                    else:
+                        st.caption(
+                            f"차트 데이터를 불러오지 못했습니다 ({cand}) — 잠시 후 새로고침하거나 HTS/외부 차트로 확인하세요."
+                        )
                 except Exception as exc:
                     st.caption(f"차트 생략: {exc}")
+
+            if not candidates and rejected_rows:
+                st.caption("조건을 충족하는 추가 후순위 후보가 없습니다.")
 
             for rej in rejected_rows:
                 pretty = display_name_for_symbol(rej, cand_names)
@@ -1335,6 +1349,10 @@ with tab1:
                                 use_container_width=True,
                                 config={"displayModeBar": False},
                             )
+                        else:
+                            st.caption(
+                                f"차트 데이터를 불러오지 못했습니다 ({rej}) — 잠시 후 새로고침하거나 HTS/외부 차트로 확인하세요."
+                            )
                     except Exception as exc:
                         st.caption(f"차트 생략: {exc}")
 
@@ -1361,15 +1379,18 @@ with tab1:
                     )
                     plan = _build_plan(decision, parsed, asof=today)
                     session["gates"] = live_gates
+                    # Same decision/plan for disk session and Streamlit preview so
+                    # the review list, charts, and buy instructions stay aligned
+                    # after Skip check/uncheck + st.rerun().
                     session["execution_plan"] = plan.to_dict()
                     session["reason_by_ticker"] = decision.reason_by_ticker
+                    st.session_state["preview_decision"] = decision
+                    st.session_state["preview_plan"] = plan
                     # Skip rebuilds the same-round plan. Keep remaining checks; drop
                     # only ids/widget keys that left the plan so leftover True keys
                     # cannot restore a vanished row if the same id returns later.
                     retain_checked_ids_for_plan(session, plan)
                     _clear_stale_checklist_widget_keys(session, plan)
-                    st.session_state["preview_decision"] = decision
-                    st.session_state["preview_plan"] = plan
                 save_session(STATE_DIR, session)
                 st.rerun()
     else:
