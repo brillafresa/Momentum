@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.1.6
+# KRW Momentum Radar - v6.1.7
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -72,6 +72,7 @@ from ui.hts_upload_gate import (
 from ui.human_labels import format_gates_us_kr, format_slot_status, label_verify_status
 from ui.ticker_names import (
     clean_display_name,
+    ensure_symbol_names,
     load_symbol_names_cache,
     merge_ticker_names,
     names_from_hts_parse,
@@ -110,7 +111,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.1.6", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.1.7", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -145,7 +146,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.1.6")
+st.title("⚡ KRW Momentum Radar v6.1.7")
 
 
 def _on_detail_nav(sym: str, idx: int) -> None:
@@ -595,6 +596,117 @@ def _build_ticker_name_lookup(
         names_from_portfolio(portfolio),
         names_from_hts_parse(parsed),
     )
+
+
+def _has_distinct_display_name(symbol: str, names: Mapping[str, str]) -> bool:
+    """True when ``names`` has a non-empty label that is not the ticker itself."""
+    code = str(symbol or "").strip()
+    nm = _clean_display_name(str((names or {}).get(code) or ""))
+    return bool(code and nm and nm != code)
+
+
+def _plan_scheduled_buy_tickers(plan: Any) -> List[str]:
+    """Tickers on ``plan.scheduled_buys`` (dataclass or dict rows)."""
+    out: List[str] = []
+    if plan is None:
+        return out
+    for item in getattr(plan, "scheduled_buys", None) or []:
+        if isinstance(item, Mapping):
+            ticker = str(item.get("ticker") or "").strip()
+        else:
+            ticker = str(getattr(item, "ticker", "") or "").strip()
+        if ticker:
+            out.append(ticker)
+    return out
+
+
+def _name_fill_symbols(
+    candidates: Optional[Sequence[str]] = None,
+    rejected: Optional[Sequence[str]] = None,
+    plan: Any = None,
+) -> List[str]:
+    """Unique tickers that need display names: candidates, Skip rows, buys."""
+    out: List[str] = []
+    seen: set[str] = set()
+    for raw in list(candidates or []) + list(rejected or []) + _plan_scheduled_buy_tickers(
+        plan
+    ):
+        sym = str(raw or "").strip()
+        if not sym or sym in seen:
+            continue
+        seen.add(sym)
+        out.append(sym)
+    return out
+
+
+def _attempted_name_lookups() -> set[str]:
+    """Session set of tickers already queried this Streamlit run (incl. F5 miss)."""
+    raw = st.session_state.get("name_lookup_attempted")
+    if isinstance(raw, set):
+        return raw
+    attempted = set(raw or [])
+    st.session_state["name_lookup_attempted"] = attempted
+    return attempted
+
+
+@st.cache_data(ttl=21600, show_spinner=False)
+def _cached_ensure_symbol_names(
+    symbols: Tuple[str, ...],
+    cache_path: str,
+    existing_items: Tuple[Tuple[str, str], ...],
+) -> Dict[str, str]:
+    """Six-hour memo of missing-name fills so checkbox reruns skip Yahoo."""
+    return ensure_symbol_names(
+        symbols,
+        cache_path,
+        existing_names=dict(existing_items),
+    )
+
+
+def _streamlit_script_running() -> bool:
+    """True only during a real Streamlit script run (not pytest ``import app``)."""
+    try:
+        from streamlit.runtime.scriptrunner import get_script_run_ctx
+
+        return get_script_run_ctx() is not None
+    except Exception:
+        return False
+
+
+def _fill_missing_display_names(
+    names: Dict[str, str],
+    symbols: Sequence[str],
+) -> Dict[str, str]:
+    """Fetch and persist names only for tickers not already named or attempted."""
+    if not _streamlit_script_running():
+        return names
+    attempted = _attempted_name_lookups()
+    missing: List[str] = []
+    for raw in symbols or []:
+        sym = str(raw or "").strip()
+        if not sym or _has_distinct_display_name(sym, names):
+            continue
+        if sym in attempted:
+            continue
+        missing.append(sym)
+    if not missing:
+        return names
+    for sym in missing:
+        attempted.add(sym)
+    st.session_state["name_lookup_attempted"] = attempted
+    existing_items = tuple(
+        sorted(
+            (str(k), str(v))
+            for k, v in (names or {}).items()
+            if str(k or "").strip() and str(v or "").strip()
+        )
+    )
+    filled = _cached_ensure_symbol_names(
+        tuple(missing),
+        str(SYMBOL_NAMES_CACHE_PATH),
+        existing_items,
+    )
+    return merge_ticker_names(names, filled)
 
 
 def _format_price_plain(value: Any, *, market: str = "") -> str:
@@ -1114,6 +1226,10 @@ with tab1:
                 portfolio=port,
                 parsed=st.session_state.get("preview_parse"),
             )
+            cand_names = _fill_missing_display_names(
+                cand_names,
+                _name_fill_symbols(candidates, rejected_rows, plan),
+            )
             cand_period = DEFAULT_CHART_PERIOD
             cand_prices = pd.DataFrame()
             chart_symbols = tuple(sorted(set(candidates) | set(rejected_rows)))
@@ -1403,6 +1519,14 @@ with tab1:
             snap=ctx["snapshot"],
             parsed=preview_parsed,
             portfolio=port,
+        )
+        ticker_names = _fill_missing_display_names(
+            ticker_names,
+            _name_fill_symbols(
+                candidates,
+                session.get("rejected_tickers") or [],
+                plan,
+            ),
         )
         holdings_meta = _holdings_lookup(preview_parsed)
         session = _render_checklist_block(

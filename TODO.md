@@ -1,13 +1,20 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-25** (KST) · 제품 버전 **v6.1.6**
+> 최종 갱신: **2026-12-25** (KST) · 제품 버전 **v6.1.7**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-25 — v6.1.7 신규 후보 종목명
+
+- [x] 빠진 후보·거부·예약매수 이름만 조회 · `symbol_names_cache.json` merge·atomic 저장 · 실패 시 티커 fallback
+- [x] 지시서 매수 줄 `TICKER(Name)` · 후보/거부/확정 expander 캡션 `**{cand}** · {raw_name}` · 체크 클릭 시 재조회 없음
+- [x] 세션 마무리: 디버그 잔여 없음 · `test_candidate_name_fill` · pytest 566 passed / 1 skipped · `check_momentum_sync --strict-fms` IN SYNC
+- [x] SemVer patch v6.1.7 · 운용 CSV/원장/오늘 세션 미수정 · 커밋·푸시 없음
 
 ### 2026-12-25 — v6.1.6 분할매도 경과일
 

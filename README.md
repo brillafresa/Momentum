@@ -1,8 +1,8 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v6.1.6**은 BackTestMomentum v2.1.0 T2 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
+⚡ **KRW Momentum Radar v6.1.7**은 BackTestMomentum v2.1.0 T2 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
 
-## 주요 기능 (v6.1.6 현재)
+## 주요 기능 (v6.1.7 현재)
 
 레거시 Radar UI(가속 보드·RV 이동맵·사이드바 탐색/스캔)는 v6에서 제거되었습니다.
 현재 제품은 **실행 콕핏**입니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md).
@@ -105,7 +105,11 @@ v5에서 승격된 **3M `alive_pullback` 절대 점수**가 production SSOT입�
 
 ## 📝 버전 히스토리
 
-### v6.1.6 (현재)
+### v6.1.7 (현재)
+
+- **신규 후보 종목명**: 캐시에 없는 신규 편입 후보의 빠진 이름만 조회해 저장한다. 지시서 매수 줄은 `TICKER(Name)`이고, 후보 캡션은 종목코드와 이름을 함께 보여 준다. 조회에 실패하면 티커만 표시한다.
+
+### v6.1.6
 
 - **분할매도 경과일**: 같은 시장 기준일·같은 날 재확정·0632/9453 미체결 매도 예약에서는 `liquidation_days_passed`가 오르지 않는다. 시장 기준일이 지난 시장만 +1. 재편입·신규 OUT은 `last_liq_asof`를 비운다. 부풀어 오른 경과일은 `scripts/repair_liquidation_days.py`로 점검한다(기본 dry-run).
 

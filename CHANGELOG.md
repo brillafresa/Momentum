@@ -5,6 +5,22 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.1.7] - 2026-12-25
+
+### 수정
+
+- **신규 후보 종목명**: 캐시·HTS·원장에 이름이 없는 신규 편입 후보(예: BB, BBNX)는 티커만 보이던 것을, 빠진 티커만 Yahoo `shortName`/`longName`으로 조회해 채운다. 성공한 이름은 `symbol_names_cache.json`에 merge·atomic으로 저장한다. 빈 값·티커와 같은 이름은 덮어쓰지 않는다. 조회 실패는 건너뛰고 티커 fallback을 유지한다. 보유 종목은 기존처럼 `ATEN(A10 네트웍스)` 이중 표기를 유지한다. 후보·거부 행 캡션은 `**{cand}** · {raw_name}` 형식 그대로다. 이미 이름이 있거나 이번 세션에서 조회를 시도한 티커는 체크박스 클릭 재실행에서 네트워크를 치지 않는다 (`@st.cache_data(ttl=21600)` · `name_lookup_attempted`).
+
+### 테스트
+
+- `test_ticker_names`: fetcher는 빠진 BB/BBNX만 호출하고 ATEN은 건너뜀 · 저장 후 재로드 · fetcher 예외 시 기존 맵 유지 · 티커와 같은 조회 결과는 저장하지 않음.
+- `test_candidate_name_fill`: 후보·Skip·예약매수 심볼 수집 · pytest `import app`는 이름 조회·캐시 쓰기를 건너뜀 · Streamlit 실행 가정 시 빠진 티커만 한 번 조회하고 시도한 티커는 재조회하지 않음.
+- `test_app_v6_smoke`: v6.1.7 · 후보/지시서에서 `_fill_missing_display_names` · 캡션 형식 유지.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.7에 맞춤. 신규 후보 이름이 없으면 한 번 조회해 지시서·후보 캡션에 붙인다고 운용 매뉴얼에 적음.
+
 ## [6.1.6] - 2026-12-25
 
 ### 수정

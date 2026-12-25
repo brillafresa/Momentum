@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from pathlib import Path
-from typing import Any, Dict, Mapping, Optional, Union
+from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Union
 
 import pandas as pd
 
@@ -37,6 +39,110 @@ def load_symbol_names_cache(path: PathLike) -> Dict[str, str]:
         if sym and nm:
             out[sym] = nm
     return out
+
+
+def _usable_display_name(symbol: str, name: Any) -> str:
+    """Return a distinct display name, or empty if missing / ticker-identical."""
+    sym = str(symbol or "").strip()
+    nm = clean_display_name(str(name or ""))
+    if not sym or not nm or nm == sym:
+        return ""
+    return nm
+
+
+def save_symbol_names_cache(path: PathLike, names: Mapping[str, str]) -> Dict[str, str]:
+    """Merge usable names into ``symbol_names_cache.json`` and write atomically.
+
+    Empty values and ticker-identical names are ignored so a failed lookup cannot
+    wipe a previously saved name. Returns the merged Symbol → Name map.
+    """
+    p = Path(path)
+    merged = load_symbol_names_cache(p)
+    for k, v in (names or {}).items():
+        sym = str(k or "").strip()
+        nm = _usable_display_name(sym, v)
+        if nm:
+            merged[sym] = nm
+    p.parent.mkdir(parents=True, exist_ok=True)
+    newline = "\n"
+    if p.is_file():
+        sample = p.read_bytes()[:256]
+        if b"\r\n" in sample:
+            newline = "\r\n"
+    payload = (json.dumps(merged, ensure_ascii=False, indent=2) + "\n").replace(
+        "\n", newline
+    )
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f"{p.name}.",
+        suffix=".tmp",
+        dir=str(p.parent),
+    )
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(payload.encode("utf-8"))
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, p)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+    return merged
+
+
+def fetch_symbol_name_yfinance(symbol: str) -> str:
+    """Default name fetcher: Yahoo ``shortName``, else ``longName``."""
+    import yfinance as yf
+
+    info = yf.Ticker(str(symbol or "").strip()).info or {}
+    short = str(info.get("shortName") or "").strip()
+    long_name = str(info.get("longName") or "").strip()
+    return short or long_name
+
+
+def ensure_symbol_names(
+    symbols: Iterable[str],
+    cache_path: PathLike,
+    existing_names: Optional[Mapping[str, str]] = None,
+    fetcher: Optional[Callable[[str], str]] = None,
+) -> Dict[str, str]:
+    """Fill missing ticker names, fetching only symbols without a distinct name.
+
+    Cache and ``existing_names`` (HTS / portfolio / universe) are consulted first.
+    Failed lookups are skipped so callers can keep the ticker fallback.
+    """
+    fetch = fetcher or fetch_symbol_name_yfinance
+    merged = merge_ticker_names(
+        load_symbol_names_cache(cache_path),
+        existing_names or {},
+    )
+    fetched: Dict[str, str] = {}
+    seen: set[str] = set()
+    for raw in symbols or []:
+        sym = str(raw or "").strip()
+        if not sym or sym in seen:
+            continue
+        seen.add(sym)
+        if _usable_display_name(sym, merged.get(sym)):
+            continue
+        try:
+            name = fetch(sym)
+        except Exception:
+            continue
+        nm = _usable_display_name(sym, name)
+        if not nm:
+            continue
+        fetched[sym] = nm
+        merged[sym] = nm
+    if fetched:
+        try:
+            save_symbol_names_cache(cache_path, fetched)
+        except Exception:
+            pass
+        merged = merge_ticker_names(merged, fetched)
+    return merged
 
 
 def names_from_universe_csv(path: PathLike) -> Dict[str, str]:

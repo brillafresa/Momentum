@@ -22,7 +22,8 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "포트폴리오 현황" in src
     assert "이력 · 감사 · 설정" in src
     assert "배치 · 연속성" in src
-    assert "v6.1.6" in src
+    assert "v6.1.7" in src
+    assert "v6.1.6" not in src
     assert "v6.1.5" not in src
     assert "v6.1.4" not in src
     assert "v6.1.3" not in src
@@ -88,6 +89,11 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "sort_checklist_items" in src
     assert "names_from_portfolio" in src
     assert "load_symbol_names_cache" in src
+    assert "ensure_symbol_names" in src
+    assert "name_lookup_attempted" in src
+    assert "_fill_missing_display_names" in src
+    assert "_streamlit_script_running" in src
+    assert "ttl=21600" in src
     assert "매도하세요" in src
     # 2nd-upload labels include Kairos screen names (from export filenames)
     assert "0632 국내주식예약주문내역" in src
@@ -110,6 +116,7 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "cand_period = DEFAULT_CHART_PERIOD" in src
     assert "display_name_for_symbol(cand, cand_names)" in src
     assert 'st.caption(f"**{cand}** · {raw_name}")' in src
+    assert 'st.caption(f"**{rej}** · {raw_name}")' in src
     assert "hover_label=pretty" in src
     # portfolio tab keeps the only period select; candidate panel does not add one
     assert src.count('key="tab2_period"') == 1
@@ -124,6 +131,14 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "build_prices_krw_from_symbols(cand_period, [cand])" not in src
     assert "_candidate_review_prices_krw(" in cand_panel
     assert "chart_symbols" in cand_panel
+    assert "_fill_missing_display_names(" in cand_panel
+    assert "_name_fill_symbols(candidates, rejected_rows, plan)" in cand_panel
+    checklist_src = src.split('st.subheader("3. 오늘의 실행 지시서")')[1].split(
+        'st.subheader("4. 이행 검증 (2차 업로드)")'
+    )[0]
+    assert "_fill_missing_display_names(" in checklist_src
+    assert "_name_fill_symbols(" in checklist_src
+    assert "scheduled_buys" in src.split("def _plan_scheduled_buy_tickers")[1].split("def ")[0]
     helper = src.split("def _candidate_review_prices_krw")[1].split("def ")[0]
     assert "_cached_portfolio_prices_krw" in helper
     assert "tuple(sorted(candidates))" in helper
