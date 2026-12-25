@@ -1,8 +1,8 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v6.1.4**은 BackTestMomentum v2.1.0 T2 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
+⚡ **KRW Momentum Radar v6.1.5**은 BackTestMomentum v2.1.0 T2 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
 
-## 주요 기능 (v6.1.4 현재)
+## 주요 기능 (v6.1.5 현재)
 
 레거시 Radar UI(가속 보드·RV 이동맵·사이드바 탐색/스캔)는 v6에서 제거되었습니다.
 현재 제품은 **실행 콕핏**입니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md).
@@ -11,7 +11,7 @@
 
 | 탭 | 역할 |
 |----|------|
-| **오늘의 실행** | HTS CSV 1차 업로드(0621·0655·0632·9453·8570·9380) → 정합·후보 심사(3개월 차트 · 종목명+종목코드 · 후보 가격은 한 번에 캐시) → 지시서 확정·체크리스트(체크는 한 번만 화면 갱신) → 2차 이행 검증(아침 1차 잔고·`pre_holdings`). 새 정합은 이전 체크를 지우고, 새로고침은 현재 라운드 체크를 유지. 확정 뒤에는 후보 심사가 접힌 패널 |
+| **오늘의 실행** | HTS CSV 1차 업로드(0621·0655·0632·9453·8570·9380) → 정합·후보 심사(3개월 차트 · 종목명+종목코드 · 후보 가격은 한 번에 캐시 · Skip한 후보는 거부됨으로 남음) → 지시서 확정·체크리스트(체크는 한 번만 화면 갱신) → 확정 취소(검증 전·pre 스냅샷 있을 때) → 2차 이행 검증(아침 1차 잔고·`pre_holdings`). 새 정합은 이전 체크를 지우고, 새로고침은 현재 라운드 체크를 유지. 확정 뒤에는 후보 심사가 접힌 패널 |
 | **포트폴리오 현황** | 보유 비교 차트(KRW) · 세부 종목(FMS 순위 셀렉트·▲/▼/⏬·EMA/MED3/Drawdown) |
 | **이력 · 감사 · 설정** | 세션 이력 · 이행률·패리티 감사 · 설정 |
 | **배치 · 연속성** | 배치 강제 실행 · 운용데이터 스냅샷/복원(`ops_handoff_*.zip`) · 운용 성과 분석 ZIP |
@@ -21,7 +21,7 @@
 - **챔피언 규칙**: `strategy/` 순수 엔진 (레짐 게이트 · HTS 슬롯 검증 · 예약 상계 · 주문 계획/검증). v6.1.0부터 T2 재무장: 부분 트레일 체결 뒤 `prev_hwm`을 저장하고, MED3가 그 값을 **넘고** 평단 대비 +10%일 때만 다시 무장. `trailing_sold`는 전량 청산 전까지 추가매수를 막음
 - **HTS 가용현금 (v6.1.2)**: 0655 D+2에 0621 외화 자동 RP(이름에 `자동매수형` 또는 코드가 `USDRP`로 시작) 평가금액을 더해 가용현금·평가자산으로 씀. 행이 없거나 평가가 0이면 0655만 사용. 일반 RP·채권·USD 통화행·2563은 보유에서 제외하고 현금에 넣지 않음. 정합 요약은 자동 RP 금액이 양수일 때만 `(외화자동RP +N원 포함)` 표시
 - **일일 배치**: `run_daily_batch.py` / `run_batch_manual.bat` — US+KR FMS 패널 · breadth · `state/` 스냅샷 (`latest_meta.json`)
-- **운용 성과 원장**: `state/ops_performance/YYYY-MM.jsonl` (확정·검증 시 append; continuity ZIP 포함)
+- **운용 성과 원장**: `state/ops_performance/YYYY-MM.jsonl` (확정·확정 취소·검증 시 append; continuity ZIP 포함)
 - **관심종목**: FREE 단일 `watchlist_free.csv` (IRP 모드 제거)
 - **유니버스**: Finviz 미국 + 한국(KOSPI200/KOSDAQ150+국내 1배 ETF). `hongkong_universe.csv`는 디스크 보존·런타임 배치/전략은 `.HK` 제외
 - **레버리지/인버스 제외**: `core/universe_policy.py` (KRX 추적배수 · HKEX L&I 코드대 · 미국 curated · 이름 규칙)
@@ -105,7 +105,11 @@ v5에서 승격된 **3M `alive_pullback` 절대 점수**가 production SSOT입�
 
 ## 📝 버전 히스토리
 
-### v6.1.4 (현재)
+### v6.1.5 (현재)
+
+- **확정 취소 · Skip 후보 유지**: 확정 뒤 이행 검증 전이고 `portfolio_state_pre.json`이 있으면 `[확정 취소 (다시 검토)]`로 원장을 되돌리고 다시 심사할 수 있다. Skip한 후보는 패널 아래 「종목명 · 거부됨」으로 남고, Skip을 끄면 원래 후보로 돌아온다.
+
+### v6.1.4
 
 - **지시서 체크·후보 차트 성능**: 후보 심사 차트는 종목별 재다운로드 없이 포트폴리오와 같은 6시간 캐시로 한 번에 받는다. 지시서 체크박스는 저장을 먼저 끝낸 뒤 화면을 한 번만 다시 그린다. 지시서 최종 확정 뒤에는 후보 심사가 접힌 패널이고 Skip은 잠긴다.
 

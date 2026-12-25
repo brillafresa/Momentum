@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.1.4
+# KRW Momentum Radar - v6.1.5
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -80,14 +80,22 @@ from ui.ticker_names import (
     names_from_snapshot,
     names_from_universe_csv,
 )
+from ui.commit_cancel import (
+    cancel_committed_instruction,
+    commit_cancel_block_reason,
+    portfolio_state_pre_path,
+)
 from ui.session_store import (
+    apply_skip_checkbox,
     bump_plan_generation,
+    candidate_review_panel_visible,
     checklist_ids_for_plan,
     checklist_item_id,
     checklist_widget_key,
     entry_candidates_from_decision,
     load_session,
     load_settings,
+    rejected_tickers_for_review_panel,
     retain_checked_ids_for_plan,
     save_session,
     save_settings,
@@ -102,7 +110,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.1.4", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.1.5", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -137,7 +145,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.1.4")
+st.title("⚡ KRW Momentum Radar v6.1.5")
 
 
 def _on_detail_nav(sym: str, idx: int) -> None:
@@ -381,6 +389,65 @@ def _rehydrate_preview_from_disk(
         "warnings": parsed.warnings,
         "ignored": parsed.ignored_holdings,
     }
+    session["execution_plan"] = plan.to_dict()
+    session["reason_by_ticker"] = decision.reason_by_ticker
+    return True
+
+
+def _rebuild_preview_after_commit_cancel(
+    *,
+    day: str,
+    session: Dict[str, Any],
+    snap: pd.DataFrame,
+    gates: Dict[str, Any],
+    settings: Dict[str, Any],
+) -> bool:
+    """Recompute the dry-run preview from the restored pre-commit ledger.
+
+    Uses in-memory ``preview_parse`` when present. After a browser wipe, reloads
+    the first HTS upload from ``state/uploads/<day>/``. Returns True when a
+    preview plan was written.
+    """
+    parsed = st.session_state.get("preview_parse")
+    if parsed is None:
+        if not _rehydrate_preview_from_disk(
+            day=day,
+            session=session,
+            snap=snap,
+            gates=gates,
+            settings=settings,
+            preserve_committed_plan=False,
+        ):
+            return False
+        return st.session_state.get("preview_parse") is not None
+
+    prior = load_portfolio_state(STATE_DIR / "portfolio_state.json")
+    recon = reconcile_state(
+        on_share_holdings=holdings_from_parse(parsed.holdings),
+        prior_state=prior,
+        snapshot=snap if not snap.empty else None,
+        prior_snapshot=None,
+        rules=ChampionRules(),
+        asof=day,
+    )
+    live_gates = _live_gates(gates)
+    decision = run_daily_decision(
+        recon,
+        parsed.equity_krw,
+        parsed.available_cash_krw,
+        snap if not snap.empty else pd.DataFrame(),
+        live_gates,
+        session.get("rejected_tickers") or [],
+        rules=ChampionRules(),
+        dry_run=True,
+        asof=day,
+    )
+    plan = _build_plan(decision, parsed, asof=day)
+    st.session_state["preview_parse"] = parsed
+    st.session_state["preview_decision"] = decision
+    st.session_state["preview_plan"] = plan
+    st.session_state["reconciled_state"] = recon
+    session["gates"] = live_gates
     session["execution_plan"] = plan.to_dict()
     session["reason_by_ticker"] = decision.reason_by_ticker
     return True
@@ -1000,8 +1067,12 @@ with tab1:
     )
     diagnostics = decision.diagnostics if decision is not None else {}
     candidates = entry_candidates_from_decision(reason_by, diagnostics)
+    rejected_rows = rejected_tickers_for_review_panel(
+        session.get("rejected_tickers") or [],
+        candidates,
+    )
 
-    if candidates:
+    if candidate_review_panel_visible(candidates, session.get("rejected_tickers") or []):
         # Streamlit expanders always run their body, and opening one is a
         # client-only toggle, so collapsed charts still have to be built if
         # "펼쳐서 보기" is to show them. After commit we still wrap the panel
@@ -1024,9 +1095,10 @@ with tab1:
             )
             cand_period = DEFAULT_CHART_PERIOD
             cand_prices = pd.DataFrame()
+            chart_symbols = tuple(sorted(set(candidates) | set(rejected_rows)))
             try:
                 cand_prices = _candidate_review_prices_krw(
-                    cand_period, tuple(sorted(candidates))
+                    cand_period, chart_symbols
                 )
             except Exception as exc:
                 st.caption(f"차트 생략: {exc}")
@@ -1051,10 +1123,7 @@ with tab1:
                     disabled=review_locked,
                 )
                 if not review_locked:
-                    if skip and cand not in rejected:
-                        rejected.append(cand)
-                    if (not skip) and cand in rejected:
-                        rejected.remove(cand)
+                    rejected = apply_skip_checkbox(rejected, cand, skip)
                 # charts if prices available — 3M window matches portfolio detail default
                 try:
                     if not cand_prices.empty and cand in cand_prices.columns:
@@ -1078,6 +1147,45 @@ with tab1:
                         )
                 except Exception as exc:
                     st.caption(f"차트 생략: {exc}")
+
+            for rej in rejected_rows:
+                pretty = display_name_for_symbol(rej, cand_names)
+                raw_name = str(cand_names.get(rej) or "").strip() or rej
+                cols = st.columns([3, 1])
+                with cols[0]:
+                    st.markdown(f"~~{pretty} · 거부됨~~")
+                    st.caption(f"**{rej}** · {raw_name}")
+                skip = cols[1].checkbox(
+                    "거부(Skip)",
+                    value=True,
+                    key=f"rej_{rej}",
+                    disabled=review_locked,
+                )
+                if not review_locked:
+                    rejected = apply_skip_checkbox(rejected, rej, skip)
+                with st.expander("차트 다시 보기", expanded=False):
+                    try:
+                        if not cand_prices.empty and rej in cand_prices.columns:
+                            st.plotly_chart(
+                                make_detail_price_fig(
+                                    cand_prices[rej],
+                                    hover_label=pretty,
+                                    period_key=cand_period,
+                                ),
+                                use_container_width=True,
+                                config={"displayModeBar": False},
+                            )
+                            st.plotly_chart(
+                                make_drawdown_fig(
+                                    cand_prices[rej],
+                                    hover_label=pretty,
+                                    period_key=cand_period,
+                                ),
+                                use_container_width=True,
+                                config={"displayModeBar": False},
+                            )
+                    except Exception as exc:
+                        st.caption(f"차트 생략: {exc}")
 
             if (not review_locked) and rejected != list(
                 session.get("rejected_tickers") or []
@@ -1122,6 +1230,45 @@ with tab1:
     st.subheader("2-b. 지시서 최종 확정")
     if session.get("committed"):
         st.success(f"이미 확정됨 · run{session.get('run_id')}")
+        pre_path = portfolio_state_pre_path(AUDIT_DIR, today, session.get("run_id"))
+        cancel_block = commit_cancel_block_reason(
+            committed=True,
+            run_id=session.get("run_id"),
+            verify_result=session.get("verify_result"),
+            pre_state_path=pre_path,
+        )
+        if cancel_block:
+            st.button(
+                "확정 취소 (다시 검토)",
+                key="btn_cancel_commit",
+                disabled=True,
+            )
+            st.caption(cancel_block)
+        elif st.button("확정 취소 (다시 검토)", key="btn_cancel_commit"):
+            result = cancel_committed_instruction(
+                state_dir=STATE_DIR,
+                audit_dir=AUDIT_DIR,
+                date=today,
+                session=session,
+            )
+            if not result.ok:
+                st.error(result.reason or "확정 취소를 완료하지 못했습니다.")
+            else:
+                _clear_checklist_widget_keys()
+                rebuilt = _rebuild_preview_after_commit_cancel(
+                    day=today,
+                    session=session,
+                    snap=ctx["snapshot"],
+                    gates=gates,
+                    settings=settings,
+                )
+                save_session(STATE_DIR, session)
+                if not rebuilt:
+                    st.warning(
+                        "확정은 취소했지만 미리보기를 다시 만들지 못했습니다. "
+                        "오늘 저장된 0621·0655가 있으면 정합을 다시 실행하세요."
+                    )
+                st.rerun()
     else:
         gate_msg = commit_not_ready_message(
             has_preview=st.session_state.get("preview_parse") is not None,

@@ -423,6 +423,30 @@ def build_commit_record(
     return record
 
 
+def build_commit_cancel_record(
+    *,
+    date: str,
+    cancelled_run_id: int,
+    extras: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Build an append-only row that records a cancelled commit.
+
+    The original ``event="commit"`` line stays in the ledger. Readers that
+    iterate JSON objects (``iter_ledger_records``, ``pack_ops_performance_range``)
+    ignore unknown events and do not require commit/verify-only schemas.
+    """
+    record: Dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "event": "commit_cancel",
+        "date": str(date),
+        "cancelled_run_id": int(cancelled_run_id),
+        "run_id": int(cancelled_run_id),
+    }
+    if extras:
+        record["extras"] = _jsonable(dict(extras))
+    return record
+
+
 def build_verify_record(
     *,
     date: str,

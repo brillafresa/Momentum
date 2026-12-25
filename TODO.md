@@ -1,13 +1,20 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-25** (KST) · 제품 버전 **v6.1.4**
+> 최종 갱신: **2026-12-25** (KST) · 제품 버전 **v6.1.5**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-25 — v6.1.5 확정 취소 · Skip 후보 유지
+
+- [x] 확정 뒤 `[확정 취소 (다시 검토)]` · pre 원장 복원 · audit 유지 · `commit_cancel` append · 검증/스냅샷 없음이면 잠금
+- [x] Skip한 후보는 「종목명 · 거부됨」으로 유지 · 전부 Skip해도 패널 · Skip 해제 시 원래 후보·차순위 재계산 · v6.1.4 가격 캐시 유지
+- [x] pytest 546 passed / 1 skipped · `check_momentum_sync --strict-fms` IN SYNC
+- [x] SemVer patch v6.1.5 · 운용 CSV/원장 미수정 · 커밋·푸시 없음
 
 ### 2026-12-25 — v6.1.4 후보 차트 캐시 · 지시서 체크 1회 렌더
 

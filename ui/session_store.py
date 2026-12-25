@@ -231,3 +231,51 @@ def entry_candidates_from_decision(
             out.append(str(t))
             seen.add(t)
     return out
+
+
+def rejected_tickers_for_review_panel(
+    rejected_tickers: Optional[Sequence[str]],
+    candidates: Optional[Sequence[str]],
+) -> List[str]:
+    """Session rejects that are no longer NEW_ENTRY/READMIT after Skip.
+
+    Order follows ``rejected_tickers``. Tickers still listed as accepted
+    candidates stay in the top candidate list only.
+    """
+    cand_set = {str(t) for t in (candidates or []) if str(t).strip()}
+    out: List[str] = []
+    seen = set()
+    for raw in rejected_tickers or []:
+        ticker = str(raw).strip()
+        if not ticker or ticker in seen or ticker in cand_set:
+            continue
+        seen.add(ticker)
+        out.append(ticker)
+    return out
+
+
+def candidate_review_panel_visible(
+    candidates: Optional[Sequence[str]],
+    rejected_tickers: Optional[Sequence[str]],
+) -> bool:
+    """Show the review panel when accepted candidates or session rejects exist."""
+    if any(str(t).strip() for t in (candidates or [])):
+        return True
+    return bool(rejected_tickers_for_review_panel(rejected_tickers, candidates))
+
+
+def apply_skip_checkbox(
+    rejected_tickers: Optional[Sequence[str]],
+    ticker: str,
+    skipped: bool,
+) -> List[str]:
+    """Add or remove ``ticker`` from the session reject list."""
+    out = [str(t) for t in (rejected_tickers or []) if str(t).strip()]
+    name = str(ticker).strip()
+    if not name:
+        return out
+    if skipped and name not in out:
+        out.append(name)
+    if (not skipped) and name in out:
+        out.remove(name)
+    return out

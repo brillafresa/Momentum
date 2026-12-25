@@ -23,6 +23,7 @@ from strategy.models import (
 from strategy.ops_performance import (
     SCHEMA_VERSION,
     append_ops_record,
+    build_commit_cancel_record,
     build_commit_record,
     build_verify_record,
     extract_fms_features,
@@ -262,3 +263,15 @@ def test_pack_ops_performance_range_skips_empty_months(tmp_path: Path):
 
     inverted = pack_ops_performance_range(tmp_path, "2026-12-31", "2026-12-01")
     assert inverted.blob is None
+
+
+def test_commit_cancel_record_does_not_break_readers(tmp_path: Path):
+    rec = build_commit_cancel_record(date="2026-12-25", cancelled_run_id=4)
+    path = append_ops_record(tmp_path, rec)
+    rows = iter_ledger_records(tmp_path, month="2026-12")
+    assert len(rows) == 1
+    assert rows[0]["event"] == "commit_cancel"
+    assert rows[0]["cancelled_run_id"] == 4
+    exported = pack_ops_performance_range(tmp_path, "2026-12-25", "2026-12-25")
+    assert exported.n_records == 1
+    assert path.name == "2026-12.jsonl"

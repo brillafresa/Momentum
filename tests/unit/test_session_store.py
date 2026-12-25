@@ -7,13 +7,16 @@ from pathlib import Path
 import json
 
 from ui.session_store import (
+    apply_skip_checkbox,
     bump_plan_generation,
+    candidate_review_panel_visible,
     checklist_item_id,
     checklist_widget_key,
     empty_session,
     entry_candidates_from_decision,
     load_session,
     load_settings,
+    rejected_tickers_for_review_panel,
     retain_checked_ids_for_plan,
     save_session,
     save_settings,
@@ -61,6 +64,17 @@ def test_entry_candidates_from_decision():
         {"new_buys": ["A", "D"]},
     )
     assert cands == ["A", "B", "D"]
+
+
+def test_rejected_panel_helpers_keep_skipped_rows_visible():
+    rejected = apply_skip_checkbox(["KEEP"], "TOP", True)
+    assert rejected == ["KEEP", "TOP"]
+    shown = rejected_tickers_for_review_panel(rejected, ["NXT"])
+    assert shown == ["KEEP", "TOP"]
+    assert candidate_review_panel_visible([], rejected) is True
+    assert candidate_review_panel_visible([], []) is False
+    restored = apply_skip_checkbox(rejected, "TOP", False)
+    assert restored == ["KEEP"]
 
 
 def _sched_sell_item(ticker: str = "293490.KQ", qty: int = 8) -> dict:

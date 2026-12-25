@@ -22,7 +22,8 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "포트폴리오 현황" in src
     assert "이력 · 감사 · 설정" in src
     assert "배치 · 연속성" in src
-    assert "v6.1.4" in src
+    assert "v6.1.5" in src
+    assert "v6.1.4" not in src
     assert "v6.1.3" not in src
     assert "v6.1.2" not in src
     assert "외화자동RP" in src
@@ -76,6 +77,10 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "checked_ids" not in src.split("verify_execution(")[1][:400]
     assert "지시서 최종 확정" in src
     assert "2-b. 지시서 최종 확정" in src
+    assert "확정 취소 (다시 검토)" in src
+    assert "cancel_committed_instruction" in src
+    assert "거부됨" in src
+    assert "차트 다시 보기" in src
     assert "_format_checklist_label" in src
     assert "sort_checklist_items" in src
     assert "names_from_portfolio" in src
@@ -107,13 +112,15 @@ def test_app_py_parses_and_no_legacy_sections():
     assert src.count('key="tab2_period"') == 1
     assert 'key="cand_period"' not in src
     # candidate charts: one cached batch panel, not per-ticker uncached download
-    cand_panel = src.split("if candidates:")[1].split(
+    cand_panel = src.split(
+        "candidates = entry_candidates_from_decision(reason_by, diagnostics)"
+    )[1].split(
         'st.subheader("2-b. 지시서 최종 확정")'
     )[0]
     assert "build_prices_krw_from_symbols(" not in cand_panel
     assert "build_prices_krw_from_symbols(cand_period, [cand])" not in src
     assert "_candidate_review_prices_krw(" in cand_panel
-    assert "tuple(sorted(candidates))" in cand_panel
+    assert "chart_symbols" in cand_panel
     helper = src.split("def _candidate_review_prices_krw")[1].split("def ")[0]
     assert "_cached_portfolio_prices_krw" in helper
     assert "tuple(sorted(candidates))" in helper
@@ -142,12 +149,18 @@ def test_reconcile_bumps_plan_but_rehydrate_and_commit_do_not():
     assert "st.expander(" in src
     assert "확정됨 — 펼쳐서 보기" in src
     assert "disabled=review_locked" in skip
+    assert "rejected_tickers_for_review_panel" in src
+    assert "차트 다시 보기" in skip
 
     commit = src.split('st.subheader("2-b. 지시서 최종 확정")')[1].split(
         'st.subheader("3. 오늘의 실행 지시서")'
     )[0]
     assert "bump_plan_generation" not in commit
     assert "checked_ids" not in commit
+    assert "확정 취소 (다시 검토)" in commit
+    assert "cancel_committed_instruction" in commit
+    assert "_rebuild_preview_after_commit_cancel" in commit
+    assert "_clear_checklist_widget_keys" in commit
 
     checklist = src.split("def _render_checklist_block")[1].split("def ")[0]
     assert "checklist_widget_key(session.get(\"plan_seq\", 0), iid)" in checklist

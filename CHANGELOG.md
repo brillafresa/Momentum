@@ -21,6 +21,24 @@
   `FMS_RECALIBRATION_WORKFLOW` 링크·`watchlist_irp` 커밋 규칙·IRP 유니버스 재생성 문구 정리.
 - `.cursorrules` · `HARNESS_RULES.md`: `run_scan_batch` deprecated · 재보정 문서 삭제 반영 (SemVer 미범프).
 
+## [6.1.5] - 2026-12-25
+
+### 추가
+
+- **확정 취소**: 「2-b. 지시서 최종 확정」에서 이미 확정된 날에는 **`[확정 취소 (다시 검토)]`** 가 보인다. 누르면 `audit/inputs/<날짜>/runN/portfolio_state_pre.json`을 `state/portfolio_state.json`에 그대로 되돌리고, 기존 audit run 파일은 지우지 않는다. `state/ops_performance/YYYY-MM.jsonl`에는 원래 `commit` 줄을 남긴 채 `event="commit_cancel"` · `cancelled_run_id` 한 줄을 붙인다. 세션은 `committed=False`, `verify_result=None`, `plan_seq`+1, `checked_ids=[]`가 되고 `rejected_tickers`는 유지한다. 이어서 복원된 원장과 현재(또는 디스크의 1차) HTS로 `dry_run=True` 미리보기를 다시 만든다. 후보 패널이 다시 펼쳐지고 「지시서 최종 확정」이 켜지며, 다음 확정은 `next_run_id`로 다음 run을 받는다. 이행 검증 항목이 있거나 `portfolio_state_pre.json`이 없으면(다른 PC 연속성 복원 등) 버튼을 잠그고 짧은 안내를 보여 준다.
+- **Skip 후보 유지**: Skip하면 해당 종목은 `HUMAN_REJECTED`가 되어 기존 후보 목록에서 빠지지만, 세션 `rejected_tickers`에 있으면 패널 아래에 취소선 **「종목명 · 거부됨」** 으로 남고 Skip은 켜진 채로 둔다. 차트는 접힌 **「차트 다시 보기」** 에 넣는다. Skip을 끄면 `rejected_tickers`에서 빼고 dry-run을 다시 돌려 원래 후보와 차순위 대체를 복원한다. 후보가 모두 Skip되어도 패널은 남는다. 후보 가격은 v6.1.4와 같이 세션 패널 캐시를 재사용한다.
+
+### 테스트
+
+- `test_commit_cancel`: 원장 바이트 복원 · audit 유지 · `commit_cancel` append · 세션 uncommit/plan_seq/checked_ids/rejected_tickers · 검증 결과·pre 스냅샷 없음 가드.
+- `test_candidate_skip_panel`: Skip 뒤 거부 행 표시 · 전부 Skip해도 패널 · Skip 해제 시 원래 후보 복원.
+- `test_ops_performance`: `commit_cancel` 행이 기존 reader/export를 깨지 않음.
+- `test_app_v6_smoke`: v6.1.5 · 확정 취소 버튼 · 거부됨 행.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.5에 맞춤. 확정 취소 조건과 Skip 뒤 거부 행이 남는다고 운용 매뉴얼에 적음.
+
 ## [6.1.4] - 2026-12-25
 
 ### 수정
