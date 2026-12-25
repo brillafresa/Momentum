@@ -21,6 +21,22 @@
   `FMS_RECALIBRATION_WORKFLOW` 링크·`watchlist_irp` 커밋 규칙·IRP 유니버스 재생성 문구 정리.
 - `.cursorrules` · `HARNESS_RULES.md`: `run_scan_batch` deprecated · 재보정 문서 삭제 반영 (SemVer 미범프).
 
+## [6.1.4] - 2026-12-25
+
+### 수정
+
+- **후보 차트 배치 캐시**: 「2. 신규 · 재편입 후보 심사」가 종목마다 `build_prices_krw_from_symbols`를 호출하던 경로를, Tab 2와 같은 `_cached_portfolio_prices_krw`(6시간 메모리 캐시) 한 번 호출로 바꿨다. 루프 안에서는 `cand_prices[cand]`만 자른다. Skip으로 후보 집합이 줄어도 세션에 쌓아 둔 패널에서 이미 받은 종목을 다시 받지 않는다.
+- **지시서 체크박스 1회 렌더**: `_render_checklist_block`의 `st.checkbox`에 `on_change`를 붙여, 스크립트가 다시 돌기 전에 `checked_ids`를 저장한다. 클릭마다 `st.rerun()`으로 전체 스크립트가 두 번 돌던 경로를 제거했다. 위젯 키 `chk_{plan_seq}_{item_id}`, F5 체크 유지, 새 정합 시 체크 해제는 그대로다.
+- **확정 뒤 후보 패널**: `committed`이면 「2. 신규 · 재편입 후보 심사 (확정됨 — 펼쳐서 보기)」를 접힌 expander로 두고 Skip을 잠근다. Streamlit expander는 접혀 있어도 본문을 실행하고, 펼치기는 서버 재실행이 아니라서 차트 생성 자체는 캐시 히트로 유지한다. `@st.fragment`는 `requirements.txt`의 `streamlit>=1.28.0`과 세션 동기화 위험 때문에 넣지 않았다.
+
+### 테스트
+
+- `test_app_v6_smoke`: v6.1.4 · 후보 구간이 종목별 uncached `build_prices_krw_from_symbols`를 호출하지 않고 `_cached_portfolio_prices_krw`를 쓰는지 · 체크박스가 `on_change` 콜백을 쓰는지.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.4에 맞춤. 확정 뒤 후보 심사는 접힌 패널이고, 지시서 체크는 한 번의 화면 갱신으로 저장된다고 운용 매뉴얼에 적음.
+
 ## [6.1.3] - 2026-12-23
 
 ### 수정

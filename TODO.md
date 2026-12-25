@@ -1,13 +1,21 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-23** (KST) · 제품 버전 **v6.1.3**
+> 최종 갱신: **2026-12-25** (KST) · 제품 버전 **v6.1.4**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-25 — v6.1.4 후보 차트 캐시 · 지시서 체크 1회 렌더
+
+- [x] 후보 심사 차트는 `_cached_portfolio_prices_krw`로 한 번에 받고, Skip으로 집합이 줄어도 이미 받은 종목은 세션 패널에서 재사용
+- [x] 지시서 체크박스는 `on_change`에서 `checked_ids` 저장 · 클릭당 전체 스크립트 1회 · `chk_{plan_seq}_{item_id}` · F5 유지 · 재정합 시 체크 해제
+- [x] 확정 뒤 후보 심사는 접힌 expander · Skip 잠금 · `@st.fragment` 미도입 (`streamlit>=1.28.0`)
+- [x] pytest 538 passed / 1 skipped · `check_momentum_sync --strict-fms` IN SYNC
+- [x] SemVer patch v6.1.4 · 운용 CSV/원장 미수정 · 커밋·푸시 없음
 
 ### 2026-12-23 — v6.1.3 같은 날 재정합 체크리스트
 

@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.1.3
+# KRW Momentum Radar - v6.1.4
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -102,7 +102,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.1.3", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.1.4", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -137,7 +137,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.1.3")
+st.title("⚡ KRW Momentum Radar v6.1.4")
 
 
 def _on_detail_nav(sym: str, idx: int) -> None:
@@ -679,6 +679,19 @@ def _holdings_lookup(parsed: Any) -> Dict[str, Dict[str, float]]:
     return out
 
 
+def _on_checklist_checkbox_change(item_id: str, widget_key: str) -> None:
+    """Persist ``checked_ids`` in the widget callback, before the script reruns.
+
+    Streamlit invokes ``on_change`` prior to the rerun, so disk session state
+    already matches the checkbox when the next full render loads ``checked_ids``.
+    """
+    day = _today_kst()
+    disk_session = load_session(STATE_DIR, day)
+    new_val = bool(st.session_state.get(widget_key, False))
+    disk_session = toggle_checked(disk_session, item_id, new_val)
+    save_session(STATE_DIR, disk_session)
+
+
 def _render_checklist_block(
     title: str,
     block: str,
@@ -707,11 +720,13 @@ def _render_checklist_block(
         is_on = iid in checked
         display = f"~~{raw_label}~~ ✅" if is_on else raw_label
         widget_key = checklist_widget_key(session.get("plan_seq", 0), iid)
-        new_val = st.checkbox(display, value=is_on, key=widget_key)
-        if new_val != is_on:
-            session = toggle_checked(session, iid, new_val)
-            save_session(STATE_DIR, session)
-            st.rerun()
+        st.checkbox(
+            display,
+            value=is_on,
+            key=widget_key,
+            on_change=_on_checklist_checkbox_change,
+            args=(iid, widget_key),
+        )
     return session
 
 
@@ -742,6 +757,45 @@ def _cached_portfolio_prices_krw(
     same panel instead of re-downloading on every selectbox change.
     """
     return build_prices_krw_from_symbols(period_key, list(symbols))
+
+
+_CAND_REVIEW_PRICES_KEY = "cand_review_prices_krw"
+_CAND_REVIEW_PERIOD_KEY = "cand_review_prices_period"
+
+
+def _candidate_review_prices_krw(
+    cand_period: str, candidates: Sequence[str]
+) -> pd.DataFrame:
+    """Batch-load candidate KRW prices and reuse them when Skip shrinks the set.
+
+    First fetch uses ``_cached_portfolio_prices_krw(cand_period, tuple(sorted(...)))``.
+    Later reruns slice the accumulated ``st.session_state`` panel so a Skip that
+    drops a ticker does not re-download symbols already fetched this session.
+    """
+    wanted = tuple(sorted({str(s).strip() for s in candidates if str(s).strip()}))
+    if not wanted:
+        return pd.DataFrame()
+    panel = st.session_state.get(_CAND_REVIEW_PRICES_KEY)
+    period = st.session_state.get(_CAND_REVIEW_PERIOD_KEY)
+    have_panel = (
+        period == cand_period
+        and isinstance(panel, pd.DataFrame)
+        and not panel.empty
+    )
+    if have_panel and all(sym in panel.columns for sym in wanted):
+        return panel
+    if have_panel:
+        fetch_key = tuple(sorted(set(str(c) for c in panel.columns) | set(wanted)))
+        fetched = _cached_portfolio_prices_krw(cand_period, fetch_key)
+        merged = pd.concat([panel, fetched], axis=1)
+        merged = merged.loc[:, ~merged.columns.duplicated()]
+    else:
+        merged = _cached_portfolio_prices_krw(
+            cand_period, tuple(sorted(candidates))
+        )
+    st.session_state[_CAND_REVIEW_PRICES_KEY] = merged
+    st.session_state[_CAND_REVIEW_PERIOD_KEY] = cand_period
+    return merged
 
 
 # ---------- status bar ----------
@@ -948,84 +1002,115 @@ with tab1:
     candidates = entry_candidates_from_decision(reason_by, diagnostics)
 
     if candidates:
-        st.subheader("2. 신규 · 재편입 후보 심사")
-        rejected = list(session.get("rejected_tickers") or [])
-        cand_names = _build_ticker_name_lookup(
-            snap=ctx["snapshot"],
-            portfolio=port,
-            parsed=st.session_state.get("preview_parse"),
-        )
-        cand_period = DEFAULT_CHART_PERIOD
-        for cand in candidates:
-            row = None
-            snap = ctx["snapshot"]
-            if not snap.empty and cand in snap.index:
-                row = snap.loc[cand]
-            fms = float(row["FMS"]) if row is not None and "FMS" in row.index else float("nan")
-            pretty = display_name_for_symbol(cand, cand_names)
-            raw_name = str(cand_names.get(cand) or "").strip() or cand
-            cols = st.columns([3, 1])
-            with cols[0]:
-                st.markdown(
-                    f"**{pretty}** · FMS {fms:.2f}" if fms == fms else f"**{pretty}**"
-                )
-                st.caption(f"**{cand}** · {raw_name}")
-            skip = cols[1].checkbox("거부(Skip)", value=cand in rejected, key=f"rej_{cand}")
-            if skip and cand not in rejected:
-                rejected.append(cand)
-            if (not skip) and cand in rejected:
-                rejected.remove(cand)
-            # charts if prices available — 3M window matches portfolio detail default
+        # Streamlit expanders always run their body, and opening one is a
+        # client-only toggle, so collapsed charts still have to be built if
+        # "펼쳐서 보기" is to show them. After commit we still wrap the panel
+        # so the checklist is the default view; prices come from the 6h cache.
+        review_locked = bool(session.get("committed"))
+        if review_locked:
+            cand_panel = st.expander(
+                "2. 신규 · 재편입 후보 심사 (확정됨 — 펼쳐서 보기)",
+                expanded=False,
+            )
+        else:
+            st.subheader("2. 신규 · 재편입 후보 심사")
+            cand_panel = st.container()
+        with cand_panel:
+            rejected = list(session.get("rejected_tickers") or [])
+            cand_names = _build_ticker_name_lookup(
+                snap=ctx["snapshot"],
+                portfolio=port,
+                parsed=st.session_state.get("preview_parse"),
+            )
+            cand_period = DEFAULT_CHART_PERIOD
+            cand_prices = pd.DataFrame()
             try:
-                prices = build_prices_krw_from_symbols(cand_period, [cand])
-                if not prices.empty and cand in prices.columns:
-                    st.plotly_chart(
-                        make_detail_price_fig(
-                            prices[cand], hover_label=pretty, period_key=cand_period
-                        ),
-                        use_container_width=True,
-                        config={"displayModeBar": False},
-                    )
-                    st.plotly_chart(
-                        make_drawdown_fig(
-                            prices[cand], hover_label=pretty, period_key=cand_period
-                        ),
-                        use_container_width=True,
-                        config={"displayModeBar": False},
-                    )
+                cand_prices = _candidate_review_prices_krw(
+                    cand_period, tuple(sorted(candidates))
+                )
             except Exception as exc:
                 st.caption(f"차트 생략: {exc}")
-
-        if rejected != list(session.get("rejected_tickers") or []):
-            session["rejected_tickers"] = rejected
-            recon = st.session_state.get("reconciled_state") or port
-            parsed = st.session_state.get("preview_parse")
-            if parsed is not None and not ctx["snapshot"].empty:
-                live_gates = _live_gates(gates)
-                decision = run_daily_decision(
-                    recon,
-                    parsed.equity_krw,
-                    parsed.available_cash_krw,
-                    ctx["snapshot"],
-                    live_gates,
-                    rejected,
-                    rules=ChampionRules(),
-                    dry_run=True,
-                    asof=today,
+            for cand in candidates:
+                row = None
+                snap = ctx["snapshot"]
+                if not snap.empty and cand in snap.index:
+                    row = snap.loc[cand]
+                fms = float(row["FMS"]) if row is not None and "FMS" in row.index else float("nan")
+                pretty = display_name_for_symbol(cand, cand_names)
+                raw_name = str(cand_names.get(cand) or "").strip() or cand
+                cols = st.columns([3, 1])
+                with cols[0]:
+                    st.markdown(
+                        f"**{pretty}** · FMS {fms:.2f}" if fms == fms else f"**{pretty}**"
+                    )
+                    st.caption(f"**{cand}** · {raw_name}")
+                skip = cols[1].checkbox(
+                    "거부(Skip)",
+                    value=cand in rejected,
+                    key=f"rej_{cand}",
+                    disabled=review_locked,
                 )
-                plan = _build_plan(decision, parsed, asof=today)
-                session["gates"] = live_gates
-                session["execution_plan"] = plan.to_dict()
-                session["reason_by_ticker"] = decision.reason_by_ticker
-                # Skip rebuilds the same-round plan. Keep remaining checks; drop
-                # only ids/widget keys that left the plan so leftover True keys
-                # cannot restore a vanished row if the same id returns later.
-                retain_checked_ids_for_plan(session, plan)
-                _clear_stale_checklist_widget_keys(session, plan)
-                st.session_state["preview_decision"] = decision
-                st.session_state["preview_plan"] = plan
-            save_session(STATE_DIR, session)
-            st.rerun()
+                if not review_locked:
+                    if skip and cand not in rejected:
+                        rejected.append(cand)
+                    if (not skip) and cand in rejected:
+                        rejected.remove(cand)
+                # charts if prices available — 3M window matches portfolio detail default
+                try:
+                    if not cand_prices.empty and cand in cand_prices.columns:
+                        st.plotly_chart(
+                            make_detail_price_fig(
+                                cand_prices[cand],
+                                hover_label=pretty,
+                                period_key=cand_period,
+                            ),
+                            use_container_width=True,
+                            config={"displayModeBar": False},
+                        )
+                        st.plotly_chart(
+                            make_drawdown_fig(
+                                cand_prices[cand],
+                                hover_label=pretty,
+                                period_key=cand_period,
+                            ),
+                            use_container_width=True,
+                            config={"displayModeBar": False},
+                        )
+                except Exception as exc:
+                    st.caption(f"차트 생략: {exc}")
+
+            if (not review_locked) and rejected != list(
+                session.get("rejected_tickers") or []
+            ):
+                session["rejected_tickers"] = rejected
+                recon = st.session_state.get("reconciled_state") or port
+                parsed = st.session_state.get("preview_parse")
+                if parsed is not None and not ctx["snapshot"].empty:
+                    live_gates = _live_gates(gates)
+                    decision = run_daily_decision(
+                        recon,
+                        parsed.equity_krw,
+                        parsed.available_cash_krw,
+                        ctx["snapshot"],
+                        live_gates,
+                        rejected,
+                        rules=ChampionRules(),
+                        dry_run=True,
+                        asof=today,
+                    )
+                    plan = _build_plan(decision, parsed, asof=today)
+                    session["gates"] = live_gates
+                    session["execution_plan"] = plan.to_dict()
+                    session["reason_by_ticker"] = decision.reason_by_ticker
+                    # Skip rebuilds the same-round plan. Keep remaining checks; drop
+                    # only ids/widget keys that left the plan so leftover True keys
+                    # cannot restore a vanished row if the same id returns later.
+                    retain_checked_ids_for_plan(session, plan)
+                    _clear_stale_checklist_widget_keys(session, plan)
+                    st.session_state["preview_decision"] = decision
+                    st.session_state["preview_plan"] = plan
+                save_session(STATE_DIR, session)
+                st.rerun()
     else:
         st.caption(
             "2. 신규·재편입 후보 없음 "
