@@ -5,6 +5,20 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.1.12] - 2026-12-26
+
+### 수정
+
+- **예약매수 취소 경고 제거**: 정합 요약과 지시서 상단의 `예약매수 취소 필요 N건` 경고를 없앤다. 충돌 탐지와 지시서의 예약매수 취소 체크 줄·체크 추적은 그대로 둔다.
+
+### 테스트
+
+- `test_app_v6_smoke`: v6.1.12 · 정합 요약과 지시서에 `예약매수 취소 필요` 문구가 없음 · 취소 체크 줄은 유지.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.12에 맞춤. 취소는 지시서 체크 줄로만 안내한다고 운용 매뉴얼에 적음.
+
 ## [6.1.11] - 2026-12-26
 
 ### 수정

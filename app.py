@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.1.11
+# KRW Momentum Radar - v6.1.12
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -111,7 +111,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.1.11", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.1.12", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -146,7 +146,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.1.11")
+st.title("⚡ KRW Momentum Radar v6.1.12")
 
 
 def _on_detail_nav(sym: str, idx: int) -> None:
@@ -1321,14 +1321,6 @@ with tab1:
             st.info("같은 날 이미 강제순환을 실행해 오늘은 다시 강제순환하지 않습니다.")
         elif skip_reason == "stale_market_asof":
             st.info("시장 기준일이 진행되지 않아 강제순환을 건너뜁니다.")
-        preview_plan = st.session_state.get("preview_plan") or _plan_from_dict(
-            session.get("execution_plan")
-        )
-        conflict_n = len(_cancel_buy_reservation_rows(preview_plan, session))
-        if conflict_n <= 0:
-            conflict_n = len(list(preview_diag.get("conflicting_buy_reservations") or []))
-        if conflict_n > 0:
-            st.warning(f"예약매수 취소 필요 {conflict_n}건")
 
     # ----- stage 2 candidates -----
     decision = st.session_state.get("preview_decision")
@@ -1688,7 +1680,6 @@ with tab1:
         holdings_meta = _holdings_lookup(preview_parsed)
         cancel_rows = _cancel_buy_reservation_rows(plan, session)
         if cancel_rows:
-            st.warning(f"예약매수 취소 필요 {len(cancel_rows)}건")
             session = _render_checklist_block(
                 "⛔ 예약매수 취소",
                 "cancel_buy",

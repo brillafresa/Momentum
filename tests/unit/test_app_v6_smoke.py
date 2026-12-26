@@ -22,7 +22,8 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "포트폴리오 현황" in src
     assert "이력 · 감사 · 설정" in src
     assert "배치 · 연속성" in src
-    assert "v6.1.11" in src
+    assert "v6.1.12" in src
+    assert "v6.1.11" not in src
     assert "v6.1.10" not in src
     assert "v6.1.9" not in src
     assert "v6.1.8" not in src
@@ -150,6 +151,7 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "_cancel_buy_reservation_rows" in checklist_src
     assert '"cancel_buy"' in checklist_src or "'cancel_buy'" in checklist_src
     assert "예약매수 취소" in checklist_src
+    assert "예약매수 취소 필요" not in checklist_src
     assert "9453 해외주식예약주문내역" in src
     assert "0632 국내주식예약주문내역" in src
     assert "예약매수" in src and "주를 취소하세요." in src
@@ -191,9 +193,8 @@ def test_reconcile_bumps_plan_but_rehydrate_and_commit_do_not():
     assert "시장 기준일이 진행되지 않아 강제순환을 건너뜁니다." in summary
     assert 'if pending_buys:' in summary
     assert 'if skip_reason == "same_asof":' in summary
-    assert "예약매수 취소 필요" in summary
-    assert "_cancel_buy_reservation_rows" in summary
-    assert "conflicting_buy_reservations" in summary
+    assert "예약매수 취소 필요" not in summary
+    assert "conflicting_buy_reservations" not in summary
 
     skip = src.split('st.subheader("2. 신규 · 재편입 후보 심사")')[1].split(
         'st.subheader("2-b. 지시서 최종 확정")'
