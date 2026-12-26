@@ -162,13 +162,50 @@ def summarize_portfolio(
     }
 
 
+def _cancel_buy_field(row: Any, key: str, default: Any = None) -> Any:
+    """Read a cancel-buy plan row field from a dict or object."""
+    if isinstance(row, Mapping):
+        return row.get(key, default)
+    return getattr(row, key, default)
+
+
 def summarize_plan(plan: Optional[ExecutionPlan]) -> Dict[str, Any]:
+    """Lean instruction summary, including cancel-buy reservation rows."""
     if plan is None:
         return {
-            "counts": {"emergency": 0, "sell": 0, "buy": 0, "trail": 0},
+            "counts": {
+                "cancel_buy": 0,
+                "emergency": 0,
+                "sell": 0,
+                "buy": 0,
+                "trail": 0,
+            },
             "orders": [],
         }
     orders: List[Dict[str, Any]] = []
+    for row in list(getattr(plan, "cancel_buy_reservations", None) or []):
+        reservation_id = str(_cancel_buy_field(row, "reservation_id", "") or "").strip()
+        ticker = str(_cancel_buy_field(row, "ticker", "") or "")
+        market = str(_cancel_buy_field(row, "market", "") or "")
+        qty_raw = _cancel_buy_field(row, "qty", 0)
+        try:
+            qty = int(float(qty_raw or 0))
+        except (TypeError, ValueError):
+            qty = 0
+        orders.append(
+            {
+                "block": "cancel_buy",
+                "ticker": ticker,
+                "side": "BUY",
+                "qty": qty,
+                "urgency": "CANCEL",
+                "reason_code": reservation_id or "CANCEL_BUY",
+                "limit_price": None,
+                "target_value_krw": None,
+                "market": market,
+                "note": str(_cancel_buy_field(row, "sell_reason_code", "") or ""),
+            }
+        )
     for block, items in (
         ("emergency", plan.emergency_sells),
         ("sell", plan.scheduled_sells),
@@ -204,8 +241,10 @@ def summarize_plan(plan: Optional[ExecutionPlan]) -> Dict[str, Any]:
                 "note": "",
             }
         )
+    cancel_rows = list(getattr(plan, "cancel_buy_reservations", None) or [])
     return {
         "counts": {
+            "cancel_buy": len(cancel_rows),
             "emergency": len(plan.emergency_sells),
             "sell": len(plan.scheduled_sells),
             "buy": len(plan.scheduled_buys),
@@ -293,9 +332,16 @@ def _decision_tickers(
         for key in ("new_buys", "potential_buys", "displaced_today", "hard_stopped"):
             for t in diag.get(key) or []:
                 add(t)
+        for t in diag.get("conflicting_buy_reservations") or []:
+            if isinstance(t, Mapping):
+                add(t.get("ticker"))
+            else:
+                add(getattr(t, "ticker", t))
         for intent in decision.intents or []:
             add(getattr(intent, "ticker", None))
     if plan is not None:
+        for row in list(getattr(plan, "cancel_buy_reservations", None) or []):
+            add(_cancel_buy_field(row, "ticker"))
         for block in (
             plan.emergency_sells,
             plan.scheduled_sells,
@@ -323,6 +369,9 @@ def lean_diagnostics(diagnostics: Optional[Mapping[str, Any]]) -> Dict[str, Any]
         "potential_buys",
         "displaced_today",
         "hard_stopped",
+        "conflicting_buy_reservations",
+        "pending_entry_buys",
+        "force_circulation_skipped_reason",
     )
     out: Dict[str, Any] = {}
     for key in keep:

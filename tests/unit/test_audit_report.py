@@ -25,6 +25,7 @@ def test_fulfillment_aggregation(tmp_path: Path):
                 {"ticker": "B", "status": "RESERVED_OK"},
                 {"ticker": "C", "status": "MISSING"},
                 {"ticker": "D", "status": "QTY_MISMATCH"},
+                {"ticker": "E", "status": "CANCELLED_OK"},
             ]
         }
     }
@@ -32,8 +33,8 @@ def test_fulfillment_aggregation(tmp_path: Path):
         json.dumps(payload) + "\n", encoding="utf-8"
     )
     stats = aggregate_fulfillment(tmp_path)
-    assert stats.ok == 2 and stats.bad == 2
-    assert stats.rate == 0.5
+    assert stats.ok == 3 and stats.bad == 2
+    assert stats.rate == 0.6
 
 
 def test_slippage_bp_and_alert():

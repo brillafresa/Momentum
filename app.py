@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.1.12
+# KRW Momentum Radar - v6.1.13
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -111,7 +111,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.1.12", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.1.13", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -146,7 +146,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.1.12")
+st.title("⚡ KRW Momentum Radar v6.1.13")
 
 
 def _on_detail_nav(sym: str, idx: int) -> None:
@@ -254,6 +254,37 @@ def _plan_from_dict(raw: Optional[Dict[str, Any]]) -> Optional[ExecutionPlan]:
         trailing_auto_orders=autos,
         cancel_buy_reservations=conflicts,
     )
+
+
+def _verify_table_rows(items: Any) -> List[Dict[str, str]]:
+    """Map verify items (objects or saved dicts) to the operator table."""
+    cat = {
+        "sell": "매도",
+        "buy": "매수",
+        "auto": "감시",
+        "cancel_buy": "예약매수취소",
+    }
+    rows: List[Dict[str, str]] = []
+    for item in items or []:
+        if isinstance(item, Mapping):
+            ticker = str(item.get("ticker") or "")
+            category = str(item.get("category") or "")
+            status = str(item.get("status") or "")
+            detail = str(item.get("detail") or "")
+        else:
+            ticker = str(getattr(item, "ticker", "") or "")
+            category = str(getattr(item, "category", "") or "")
+            status = str(getattr(item, "status", "") or "")
+            detail = str(getattr(item, "detail", "") or "")
+        rows.append(
+            {
+                "종목": ticker,
+                "구분": cat.get(category, category),
+                "상태": label_verify_status(status),
+                "내용": detail,
+            }
+        )
+    return rows
 
 
 def _upload_stage(day: str) -> Path:
@@ -399,9 +430,10 @@ def _rehydrate_preview_from_disk(
     st.session_state["preview_decision"] = decision
     st.session_state["reconciled_state"] = recon
     if preserve_committed_plan:
-        committed_plan = st.session_state.get("preview_plan")
-        if committed_plan is None:
-            st.session_state["preview_plan"] = plan
+        committed_plan = st.session_state.get("preview_plan") or _plan_from_dict(session.get("execution_plan"))
+        st.session_state["preview_plan"] = (
+            committed_plan if committed_plan is not None else plan
+        )
         return True
     st.session_state["preview_plan"] = plan
     session["gates"] = live_gates
@@ -1816,17 +1848,21 @@ with tab1:
                         },
                     ),
                 )
-                _cat = {"sell": "매도", "buy": "매수", "auto": "감시"}
-                rows = [
-                    {
-                        "종목": i.ticker,
-                        "구분": _cat.get(str(i.category), str(i.category)),
-                        "상태": label_verify_status(i.status),
-                        "내용": i.detail,
-                    }
-                    for i in vr.items
-                ]
-                st.dataframe(pd.DataFrame(rows), use_container_width=True)
+                st.dataframe(
+                    pd.DataFrame(_verify_table_rows(vr.items)),
+                    use_container_width=True,
+                )
+    else:
+        saved_verify = session.get("verify_result") or {}
+        saved_items = (
+            saved_verify.get("items") if isinstance(saved_verify, Mapping) else None
+        )
+        if saved_items:
+            st.caption("마지막 이행 검증")
+            st.dataframe(
+                pd.DataFrame(_verify_table_rows(saved_items)),
+                use_container_width=True,
+            )
 
 # ===================== Tab 2 =====================
 with tab2:

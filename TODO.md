@@ -1,13 +1,20 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-26** (KST) · 제품 버전 **v6.1.12**
+> 최종 갱신: **2026-12-26** (KST) · 제품 버전 **v6.1.13**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-26 — v6.1.13 예약매수 취소 이행 검증
+
+- [x] 2차 업로드에서 예약매수 취소 줄 검증 · 0632/9453 미업로드는 MISSING · 취소OK / 미체결·체결은 MISMATCH
+- [x] `CANCELLED_OK` 라벨·이행률·원장 `cancel_buy` · 새로고침 시 확정 `execution_plan` 유지
+- [x] pytest 609 passed / 1 skipped · `check_momentum_sync --strict-fms` IN SYNC
+- [x] SemVer patch v6.1.13 · 운용 CSV/원장 미수정 · 커밋·푸시 없음
 
 ### 2026-12-26 — v6.1.12 예약매수 취소 경고 제거
 

@@ -581,7 +581,11 @@ def parse_hts_bundle(
     *,
     ignored_tickers: Sequence[str] = ("2563",),
 ) -> HtsParseResult:
-    """Assemble full HtsParseResult from available CSV paths."""
+    """Assemble full HtsParseResult from available CSV paths.
+
+    Records ``loaded_reservation_markets`` as ``KR`` / ``US`` when the matching
+    0632 / 9453 path is present, even if that file has zero reservation rows.
+    """
     holdings: List[HtsHolding] = []
     ignored: List[Dict[str, Any]] = []
     warnings: Dict[str, Any] = {}
@@ -609,6 +613,11 @@ def parse_hts_bundle(
                 paths.reserve_us_9453, market="US", name_map=name_map, excel_date=True
             )
         )
+    loaded_reservation_markets: List[str] = []
+    if paths.reserve_kr_0632 is not None:
+        loaded_reservation_markets.append("KR")
+    if paths.reserve_us_9453 is not None:
+        loaded_reservation_markets.append("US")
 
     auto_rp_cash = auto_rp_cash_krw_from_ignored(ignored)
     if auto_rp_cash == 0.0:
@@ -626,4 +635,5 @@ def parse_hts_bundle(
         reservations=reservations,
         ignored_holdings=ignored,
         warnings=warnings,
+        loaded_reservation_markets=loaded_reservation_markets,
     )

@@ -29,6 +29,7 @@ _VERIFY = {
     "MISSING": "미이행",
     "QTY_MISMATCH": "수량불일치",
     "MISMATCH": "불일치",
+    "CANCELLED_OK": "취소OK",
 }
 
 _AUTO_ACTION = {

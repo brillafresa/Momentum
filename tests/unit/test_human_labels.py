@@ -24,3 +24,4 @@ def test_slot_and_verify_labels():
     assert format_slot_status("OUT", "SELL_FORCE") == "청산중·강제청산"
     assert label_verify_status("RESERVED_OK") == "예약OK"
     assert label_verify_status("MISSING") == "미이행"
+    assert label_verify_status("CANCELLED_OK") == "취소OK"

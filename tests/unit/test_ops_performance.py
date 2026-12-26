@@ -28,9 +28,11 @@ from strategy.ops_performance import (
     build_verify_record,
     extract_fms_features,
     iter_ledger_records,
+    lean_diagnostics,
     ledger_path,
     list_ledger_months,
     pack_ops_performance_range,
+    summarize_plan,
     summarize_portfolio,
 )
 
@@ -275,3 +277,107 @@ def test_commit_cancel_record_does_not_break_readers(tmp_path: Path):
     exported = pack_ops_performance_range(tmp_path, "2026-12-25", "2026-12-25")
     assert exported.n_records == 1
     assert path.name == "2026-12.jsonl"
+
+
+def test_summarize_plan_counts_cancel_buy_including_none():
+    assert summarize_plan(None)["counts"]["cancel_buy"] == 0
+    plan = ExecutionPlan(
+        cancel_buy_reservations=[
+            {
+                "ticker": "RCEL",
+                "market": "US",
+                "qty": 5,
+                "reservation_id": "9453-1",
+                "sell_reason_code": "FORCE_LIQ_G2",
+            }
+        ]
+    )
+    summary = summarize_plan(plan)
+    assert summary["counts"]["cancel_buy"] == 1
+    row = summary["orders"][0]
+    assert row["block"] == "cancel_buy"
+    assert row["ticker"] == "RCEL"
+    assert row["side"] == "BUY"
+    assert row["qty"] == 5
+    assert row["urgency"] == "CANCEL"
+    assert row["reason_code"] == "9453-1"
+    assert row["market"] == "US"
+    assert row["note"] == "FORCE_LIQ_G2"
+    no_id = summarize_plan(
+        ExecutionPlan(cancel_buy_reservations=[{"ticker": "RCEL", "qty": 5, "market": "US"}])
+    )
+    assert no_id["orders"][0]["reason_code"] == "CANCEL_BUY"
+
+
+def test_commit_and_verify_records_include_cancel_buy():
+    decision = _sample_decision()
+    decision.diagnostics["conflicting_buy_reservations"] = ["RCEL"]
+    decision.diagnostics["pending_entry_buys"] = ["NEW"]
+    decision.diagnostics["force_circulation_skipped_reason"] = "same_asof"
+    plan = ExecutionPlan(
+        scheduled_sells=list(decision.intents[:1]),
+        scheduled_buys=list(decision.intents[1:]),
+        cancel_buy_reservations=[
+            {
+                "ticker": "RCEL",
+                "market": "US",
+                "qty": 5,
+                "reservation_id": "9453-1",
+                "sell_reason_code": "FORCE_LIQ_G2",
+            }
+        ],
+    )
+    snap = pd.DataFrame(
+        {"FMS": [7.1], "Tradeable": [True], "Filter_Status": ["OK"]},
+        index=["RCEL"],
+    )
+    rec = build_commit_record(
+        date="2026-12-15",
+        run_id=2,
+        decision=decision,
+        plan=plan,
+        pre_state=decision.next_state,
+        equity_krw=100_000_000.0,
+        cash_krw=40_000_000.0,
+        snapshot=snap,
+    )
+    assert rec["instructions"]["plan"]["counts"]["cancel_buy"] == 1
+    assert rec["instructions"]["plan"]["orders"][0]["block"] == "cancel_buy"
+    assert rec["diagnostics"]["conflicting_buy_reservations"] == ["RCEL"]
+    assert rec["diagnostics"]["pending_entry_buys"] == ["NEW"]
+    assert rec["diagnostics"]["force_circulation_skipped_reason"] == "same_asof"
+    assert "noise_key_should_drop" not in rec["diagnostics"]
+    assert any(row["ticker"] == "RCEL" for row in rec["fms_panel"])
+
+    vr = VerifyResult(
+        items=[
+            VerifyItem("RCEL", "cancel_buy", VerifyStatus.CANCELLED_OK.value, "buy reservation cancelled"),
+        ]
+    )
+    vrec = build_verify_record(
+        date="2026-12-15",
+        run_id=2,
+        verify=vr,
+        plan=plan,
+        gates={"US": "NORMAL"},
+    )
+    assert vrec["plan_counts"]["cancel_buy"] == 1
+    assert vrec["verify"]["status_counts"]["CANCELLED_OK"] == 1
+    assert vrec["verify"]["items"][0]["status"] == "CANCELLED_OK"
+
+
+def test_lean_diagnostics_keeps_cancel_buy_keys():
+    kept = lean_diagnostics(
+        {
+            "new_buys": ["NEW"],
+            "conflicting_buy_reservations": ["RCEL"],
+            "pending_entry_buys": ["NEW"],
+            "force_circulation_skipped_reason": "same_asof",
+            "noise_key_should_drop": {"huge": list(range(10))},
+        }
+    )
+    assert kept["new_buys"] == ["NEW"]
+    assert kept["conflicting_buy_reservations"] == ["RCEL"]
+    assert kept["pending_entry_buys"] == ["NEW"]
+    assert kept["force_circulation_skipped_reason"] == "same_asof"
+    assert "noise_key_should_drop" not in kept

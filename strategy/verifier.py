@@ -172,6 +172,149 @@ def _check_buy(
     return VerifyItem(ticker, "buy", VerifyStatus.MISSING.value, "no fill / no reservation")
 
 
+def _cancel_row_value(row: Any, key: str, default: Any = None) -> Any:
+    """Read a cancel-buy plan row that may be a dict or a simple object."""
+    if isinstance(row, Mapping):
+        return row.get(key, default)
+    return getattr(row, key, default)
+
+
+def _is_buy_side(side: Any) -> bool:
+    """True when the reservation side is a buy (BUY / 매수)."""
+    text = str(side or "").strip()
+    return text.upper() == "BUY" or "매수" in text
+
+
+def _reservation_market_of(row: Any) -> str:
+    """Market of a parsed reservation: explicit market, else ticker suffix."""
+    market = str(getattr(row, "market", "") or "").strip().upper()
+    if market in {"KR", "US"}:
+        return market
+    return _market_for_ticker(str(getattr(row, "ticker", "") or ""))
+
+
+def _loaded_reservation_markets(post_parse: HtsParseResult) -> List[str]:
+    """Markets whose 0632/9453 file was uploaded on the 2nd pass.
+
+    ``parse_hts_bundle`` and constructors that pass ``loaded_reservation_markets``
+    are followed strictly. An empty list on a hand-built parse (legacy tests)
+    infers a market when ``reservations`` already has a row for that market.
+    """
+    explicit = [
+        str(m).strip().upper()
+        for m in (getattr(post_parse, "loaded_reservation_markets", None) or [])
+        if str(m).strip()
+    ]
+    if explicit:
+        return explicit
+    inferred: List[str] = []
+    seen = set()
+    for row in post_parse.reservations or []:
+        market = _reservation_market_of(row)
+        if market not in seen:
+            seen.add(market)
+            inferred.append(market)
+    return inferred
+
+
+def _missing_reservation_upload_detail(market: str) -> str:
+    """Detail text when the 2nd-upload reservation CSV for ``market`` is absent."""
+    return "no 0632 upload" if market == "KR" else "no 9453 upload"
+
+
+def _buy_rows_for_ticker(post_parse: HtsParseResult, ticker: str) -> List[Any]:
+    """Post-parse BUY reservations for ``ticker``."""
+    return [
+        row
+        for row in (post_parse.reservations or [])
+        if str(getattr(row, "ticker", "") or "") == ticker and _is_buy_side(getattr(row, "side", ""))
+    ]
+
+
+def _matched_cancel_buy_row(buy_rows: List[Any], reservation_id: str) -> Optional[Any]:
+    """Prefer the plan's reservation_id when it is non-empty."""
+    rid = str(reservation_id or "").strip()
+    if not rid:
+        return None
+    for row in buy_rows:
+        if str(getattr(row, "reservation_id", "") or "").strip() == rid:
+            return row
+    return None
+
+
+def _row_filled_or_complete(row: Any) -> bool:
+    """True when a reservation row shows a fill or 체결완료."""
+    filled = float(getattr(row, "filled_qty", 0.0) or 0.0)
+    status = str(getattr(row, "status", "") or "")
+    return filled > 0 or "체결완료" in status
+
+
+def _check_cancel_buy(
+    row: Any,
+    *,
+    pre_qty: float,
+    post_qty: Optional[float],
+    post_parse: Optional[HtsParseResult],
+    asof: Optional[str] = None,
+) -> VerifyItem:
+    """Verify that a live BUY reservation was cancelled on the 2nd upload.
+
+    Missing 0632/9453 is MISSING (no false pass). Still-open or filled is
+    MISMATCH. A cancelled or removed reservation on an uploaded file is
+    CANCELLED_OK.
+    """
+    ticker = str(_cancel_row_value(row, "ticker", "") or "")
+    market = str(_cancel_row_value(row, "market", "") or "").strip().upper()
+    if market not in {"KR", "US"}:
+        market = _market_for_ticker(ticker)
+    if post_parse is None:
+        return VerifyItem(ticker, "cancel_buy", VerifyStatus.MISSING.value, "no post parse")
+    loaded = _loaded_reservation_markets(post_parse)
+    if market not in loaded:
+        return VerifyItem(
+            ticker,
+            "cancel_buy",
+            VerifyStatus.MISSING.value,
+            _missing_reservation_upload_detail(market),
+        )
+
+    reservation_id = str(_cancel_row_value(row, "reservation_id", "") or "").strip()
+    buy_rows = _buy_rows_for_ticker(post_parse, ticker)
+    matched = _matched_cancel_buy_row(buy_rows, reservation_id)
+    if reservation_id:
+        inspect = [matched] if matched is not None else []
+    else:
+        inspect = buy_rows
+
+    for item in inspect:
+        if item is not None and is_open_reservation(item, asof=asof):
+            return VerifyItem(
+                ticker,
+                "cancel_buy",
+                VerifyStatus.MISMATCH.value,
+                "buy reservation still open",
+            )
+
+    filled_rows = [matched] if matched is not None else ([] if reservation_id else buy_rows)
+    if any(_row_filled_or_complete(item) for item in filled_rows if item is not None):
+        return VerifyItem(
+            ticker, "cancel_buy", VerifyStatus.MISMATCH.value, "buy reservation filled"
+        )
+
+    post = 0.0 if post_qty is None else float(post_qty)
+    if post > float(pre_qty) + 1e-6:
+        return VerifyItem(
+            ticker, "cancel_buy", VerifyStatus.MISMATCH.value, "buy reservation filled"
+        )
+
+    return VerifyItem(
+        ticker,
+        "cancel_buy",
+        VerifyStatus.CANCELLED_OK.value,
+        "buy reservation cancelled",
+    )
+
+
 def verify_execution(
     plan: ExecutionPlan,
     *,
@@ -190,6 +333,18 @@ def verify_execution(
         if post_qty is None:
             return None
         return post_qty.get(ticker)
+
+    for cancel_row in list(getattr(plan, "cancel_buy_reservations", None) or []):
+        ticker = str(_cancel_row_value(cancel_row, "ticker", "") or "")
+        result.items.append(
+            _check_cancel_buy(
+                cancel_row,
+                pre_qty=pre_qty.get(ticker, 0.0),
+                post_qty=post_shares(ticker),
+                post_parse=post_parse,
+                asof=asof,
+            )
+        )
 
     for intent in list(plan.emergency_sells) + list(plan.scheduled_sells):
         result.items.append(

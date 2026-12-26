@@ -77,6 +77,7 @@ class VerifyStatus(str, Enum):
     MISSING = "MISSING"
     AUTO_ORDER_OK = "AUTO_ORDER_OK"
     MISMATCH = "MISMATCH"
+    CANCELLED_OK = "CANCELLED_OK"
 
 
 @dataclass
@@ -206,6 +207,8 @@ class ReservationOrder:
 
 @dataclass
 class HtsParseResult:
+    """Parsed HTS bundle. ``loaded_reservation_markets`` is KR/US for uploaded 0632/9453."""
+
     holdings: List[HtsHolding] = field(default_factory=list)
     available_cash_krw: float = 0.0
     equity_krw: float = 0.0
@@ -215,6 +218,7 @@ class HtsParseResult:
     reservations: List[ReservationOrder] = field(default_factory=list)
     ignored_holdings: List[Dict[str, Any]] = field(default_factory=list)
     warnings: Dict[str, Any] = field(default_factory=dict)
+    loaded_reservation_markets: List[str] = field(default_factory=list)
 
 
 @dataclass

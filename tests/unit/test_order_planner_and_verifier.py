@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pandas as pd
 
 from strategy.decision_engine import run_daily_decision
+
+from strategy.hts_parser import HtsPaths, load_name_symbol_map, parse_hts_bundle
 from strategy.models import (
     AutoWatchOrder,
+    ExecutionPlan,
     HtsHolding,
     HtsParseResult,
     OrderIntent,
@@ -780,3 +785,255 @@ def _buy_reservation_conflict_decision(state, snap, rules):
         asof="2026-12-26",
         open_reservations=[_rcel_buy_reservation()],
     )
+
+
+def _us_holding(ticker: str, shares: float) -> HtsHolding:
+    return HtsHolding(
+        ticker=ticker,
+        name=ticker,
+        market="US",
+        shares=shares,
+        avg_price=1.0,
+        last_price=1.0,
+        cost_basis_krw=shares,
+        eval_amount_krw=shares,
+        pnl_krw=0.0,
+        return_pct=0.0,
+        row_type="stock_us",
+    )
+
+
+def _cancel_buy_plan(ticker: str, *, market: str, reservation_id: str, qty: float = 5.0):
+    return ExecutionPlan(
+        cancel_buy_reservations=[
+            {
+                "ticker": ticker,
+                "market": market,
+                "qty": qty,
+                "reservation_id": reservation_id,
+                "sell_reason_code": "FORCE_LIQ_G2",
+            }
+        ]
+    )
+
+
+def _kr_buy_reservation(**kw) -> ReservationOrder:
+    defaults = dict(
+        ticker="001040.KS",
+        name="CJ",
+        market="KR",
+        side="BUY",
+        qty=5.0,
+        filled_qty=0.0,
+        status="접수",
+        reservation_id="K002",
+        target_date="2026-12-26",
+        is_error=False,
+    )
+    defaults.update(kw)
+    return ReservationOrder(**defaults)
+
+
+def test_cancel_buy_us_removed_is_cancelled_ok():
+    """9453 uploaded and RCEL BUY reservation gone → CANCELLED_OK."""
+    pre = HtsParseResult(holdings=[_us_holding("RCEL", 37)])
+    post = HtsParseResult(
+        holdings=[_us_holding("RCEL", 37)],
+        reservations=[],
+        loaded_reservation_markets=["US"],
+    )
+    vr = verify_execution(
+        _cancel_buy_plan("RCEL", market="US", reservation_id="9453-1"),
+        pre_parse=pre,
+        post_parse=post,
+        asof="2026-12-26",
+    )
+    assert len(vr.items) == 1
+    assert vr.items[0].category == "cancel_buy"
+    assert vr.items[0].status == VerifyStatus.CANCELLED_OK.value
+    assert vr.items[0].detail == "buy reservation cancelled"
+
+
+def test_cancel_buy_us_cancelled_status_is_cancelled_ok():
+    """9453 uploaded and RCEL BUY marked 취소 → CANCELLED_OK."""
+    pre = HtsParseResult(holdings=[_us_holding("RCEL", 37)])
+    post = HtsParseResult(
+        holdings=[_us_holding("RCEL", 37)],
+        reservations=[_rcel_buy_reservation(status="취소")],
+        loaded_reservation_markets=["US"],
+    )
+    vr = verify_execution(
+        _cancel_buy_plan("RCEL", market="US", reservation_id="9453-1"),
+        pre_parse=pre,
+        post_parse=post,
+        asof="2026-12-26",
+    )
+    assert vr.items[0].status == VerifyStatus.CANCELLED_OK.value
+
+
+def test_cancel_buy_us_still_open_is_mismatch():
+    """9453 uploaded and RCEL BUY still 접수완료 → MISMATCH."""
+    pre = HtsParseResult(holdings=[_us_holding("RCEL", 37)])
+    post = HtsParseResult(
+        holdings=[_us_holding("RCEL", 37)],
+        reservations=[_rcel_buy_reservation(status="접수완료")],
+        loaded_reservation_markets=["US"],
+    )
+    vr = verify_execution(
+        _cancel_buy_plan("RCEL", market="US", reservation_id="9453-1"),
+        pre_parse=pre,
+        post_parse=post,
+        asof="2026-12-26",
+    )
+    assert vr.items[0].status == VerifyStatus.MISMATCH.value
+    assert vr.items[0].detail == "buy reservation still open"
+
+
+def test_cancel_buy_us_filled_status_is_mismatch():
+    """9453 uploaded and RCEL BUY 체결완료 → MISMATCH."""
+    pre = HtsParseResult(holdings=[_us_holding("RCEL", 37)])
+    post = HtsParseResult(
+        holdings=[_us_holding("RCEL", 37)],
+        reservations=[_rcel_buy_reservation(status="체결완료", filled_qty=5.0)],
+        loaded_reservation_markets=["US"],
+    )
+    vr = verify_execution(
+        _cancel_buy_plan("RCEL", market="US", reservation_id="9453-1"),
+        pre_parse=pre,
+        post_parse=post,
+        asof="2026-12-26",
+    )
+    assert vr.items[0].status == VerifyStatus.MISMATCH.value
+    assert vr.items[0].detail == "buy reservation filled"
+
+
+def test_cancel_buy_us_share_increase_is_mismatch():
+    """9453 uploaded and RCEL share count increased → MISMATCH."""
+    pre = HtsParseResult(holdings=[_us_holding("RCEL", 37)])
+    post = HtsParseResult(
+        holdings=[_us_holding("RCEL", 42)],
+        reservations=[],
+        loaded_reservation_markets=["US"],
+    )
+    vr = verify_execution(
+        _cancel_buy_plan("RCEL", market="US", reservation_id="9453-1"),
+        pre_parse=pre,
+        post_parse=post,
+        asof="2026-12-26",
+    )
+    assert vr.items[0].status == VerifyStatus.MISMATCH.value
+    assert vr.items[0].detail == "buy reservation filled"
+
+
+def test_cancel_buy_us_missing_9453_via_parse_is_missing():
+    """2nd upload without 9453 must not pass a US cancel-buy."""
+    fixtures = Path(__file__).resolve().parents[1] / "fixtures" / "hts"
+    name_map = load_name_symbol_map(fixtures / "name_map.csv")
+    post = parse_hts_bundle(
+        HtsPaths(
+            balance_0621=fixtures / "0621_balance.csv",
+            cash_0655=fixtures / "0655_cash.csv",
+            reserve_kr_0632=fixtures / "0632_reserve_kr.csv",
+            reserve_us_9453=None,
+        ),
+        name_map,
+        ignored_tickers=("2563",),
+    )
+    assert post.loaded_reservation_markets == ["KR"]
+    assert "US" not in post.loaded_reservation_markets
+    pre = HtsParseResult(holdings=[_us_holding("RCEL", 37)])
+    vr = verify_execution(
+        _cancel_buy_plan("RCEL", market="US", reservation_id="9453-1"),
+        pre_parse=pre,
+        post_parse=post,
+        asof="2026-12-26",
+    )
+    assert vr.items[0].status == VerifyStatus.MISSING.value
+    assert vr.items[0].detail == "no 9453 upload"
+    assert vr.items[0].status != VerifyStatus.CANCELLED_OK.value
+
+
+def test_cancel_buy_kr_removed_is_cancelled_ok():
+    """0632 uploaded and domestic BUY reservation gone → CANCELLED_OK."""
+    pre = HtsParseResult(holdings=[_kr_holding("001040.KS", 10)])
+    post = HtsParseResult(
+        holdings=[_kr_holding("001040.KS", 10)],
+        reservations=[],
+        loaded_reservation_markets=["KR"],
+    )
+    vr = verify_execution(
+        _cancel_buy_plan("001040.KS", market="KR", reservation_id="K002"),
+        pre_parse=pre,
+        post_parse=post,
+        asof="2026-12-26",
+    )
+    assert vr.items[0].status == VerifyStatus.CANCELLED_OK.value
+    assert vr.items[0].detail == "buy reservation cancelled"
+
+
+def test_cancel_buy_kr_still_open_is_mismatch():
+    """0632 uploaded and domestic BUY still open → MISMATCH."""
+    pre = HtsParseResult(holdings=[_kr_holding("001040.KS", 10)])
+    post = HtsParseResult(
+        holdings=[_kr_holding("001040.KS", 10)],
+        reservations=[_kr_buy_reservation(status="접수완료")],
+        loaded_reservation_markets=["KR"],
+    )
+    vr = verify_execution(
+        _cancel_buy_plan("001040.KS", market="KR", reservation_id="K002"),
+        pre_parse=pre,
+        post_parse=post,
+        asof="2026-12-26",
+    )
+    assert vr.items[0].status == VerifyStatus.MISMATCH.value
+    assert vr.items[0].detail == "buy reservation still open"
+
+
+def test_cancel_buy_kr_missing_0632_is_missing():
+    """2nd upload without 0632 must not pass a KR cancel-buy."""
+    pre = HtsParseResult(holdings=[_kr_holding("001040.KS", 10)])
+    post = HtsParseResult(
+        holdings=[_kr_holding("001040.KS", 10)],
+        reservations=[],
+        loaded_reservation_markets=["US"],
+    )
+    vr = verify_execution(
+        _cancel_buy_plan("001040.KS", market="KR", reservation_id="K002"),
+        pre_parse=pre,
+        post_parse=post,
+        asof="2026-12-26",
+    )
+    assert vr.items[0].status == VerifyStatus.MISSING.value
+    assert vr.items[0].detail == "no 0632 upload"
+
+
+def test_cancel_buy_legacy_reservations_infer_loaded_market():
+    """Hand-built parse with empty loaded list infers market from reservation rows."""
+    pre = HtsParseResult(holdings=[_us_holding("RCEL", 37)])
+    post = HtsParseResult(
+        holdings=[_us_holding("RCEL", 37)],
+        reservations=[_rcel_buy_reservation(status="취소")],
+    )
+    vr = verify_execution(
+        _cancel_buy_plan("RCEL", market="US", reservation_id="9453-1"),
+        pre_parse=pre,
+        post_parse=post,
+        asof="2026-12-26",
+    )
+    assert vr.items[0].status == VerifyStatus.CANCELLED_OK.value
+
+
+def test_cancel_buy_empty_plan_keeps_sell_buy_items():
+    """Empty cancel_buy_reservations must not change sell/buy verify items."""
+    holding = _kr_holding("003490.KS", 12)
+    pre = HtsParseResult(holdings=[holding])
+    post = HtsParseResult(holdings=[holding], reservations=[])
+    plan = ExecutionPlan(
+        scheduled_sells=[
+            OrderIntent("003490.KS", "SELL", 0, "SCHEDULED", "EXIT_GATE"),
+        ]
+    )
+    vr = verify_execution(plan, pre_parse=pre, post_parse=post)
+    assert len(vr.items) == 1
+    assert vr.items[0].category == "sell"
+    assert vr.items[0].status == VerifyStatus.MISSING.value

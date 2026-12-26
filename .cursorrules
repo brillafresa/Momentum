@@ -16,7 +16,7 @@
 세부 원칙·FMS/백테스트 검증 룰은 `HARNESS_RULES.md`가 원천이며, 본 파일의 하네스 섹션은 요약·강제 규칙이다.
 
 ## 프로젝트 개요
-KRW Momentum Radar(v6.1.12)는 BackTestMomentum v2.1.0 T2 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다.
+KRW Momentum Radar(v6.1.13)는 BackTestMomentum v2.1.0 T2 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다.
 FMS alive_pullback·유니버스 정책 SSOT는 v5 계승이며, 관심종목은 **FREE 단일**(`watchlist_free.csv`)입니다.
 일일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
 
@@ -39,7 +39,7 @@ FMS alive_pullback·유니버스 정책 SSOT는 v5 계승이며, 관심종목은
 1. **FMS (Fast Momentum Score)**: 3M-window **alive_pullback** 비선형 절대 점수 (SEG_* + 잔차 피처)
 2. **거래 적합성 필터**: True Range 기반 치명적 변동성 및 반복적 하방리스크 감지로 부적합 종목 자동 실격 (디버그 로깅 지원, 당일 고가/저가 0인 경우 전일 데이터로 대체)
 3. **실행 콕핏 (v6)**: 4탭 — 오늘의 실행 · 포트폴리오 현황 · 이력·감사·설정 · 배치·연속성. 같은 날 `[정합 및 지시 분석 실행]`을 다시 누르면 지시서 체크를 지우고, 브라우저 새로고침(F5)은 현재 라운드 체크를 유지한다. 지시서 체크는 `on_change`로 저장한 뒤 화면을 한 번만 다시 그린다. 후보 심사 차트 가격은 `_cached_portfolio_prices_krw`로 배치 로드한다. Skip한 후보는 「종목명 · 거부됨」으로 패널에 남고, Skip을 끄면 원래 후보로 돌아온다. Skip하면 차순위 NEW_ENTRY/READMIT 후보가 심사 패널·차트와 매수 지시서에 같이 오른다. 후보 목록은 reason·new_buys·scheduled_buys를 합치고 Skip한 티커는 뺀다. 지시서 최종 확정 뒤에는 후보 심사가 접힌 expander이고 Skip은 잠긴다. 이행 검증 전이고 `portfolio_state_pre.json`이 있으면 `[확정 취소 (다시 검토)]`로 원장을 되돌리고 다시 심사할 수 있다. 신규 후보·거부·예약매수 중 이름이 빠진 티커만 조회해 `symbol_names_cache.json`에 저장하고, 이미 있거나 시도한 티커는 체크 클릭 때 다시 조회하지 않는다. 지시서 매수 줄은 `TICKER(Name)`이다. 매도 지시와 살아 있는 예약매수가 겹치면 지시서 맨 위에 0632/9453 예약매수 취소 체크 줄이 나온다.
-4. **HTS 정합·지시·검증**: 0621/0655/8570/9380/0632/9453 슬롯 · state reconciler · order planner/verifier. 가용현금·평가자산은 0655 D+2 + 0621 외화 자동 RP(이름에 `자동매수형` 또는 코드가 `USDRP`로 시작) 평가. 행 없음·평가 0이면 0655만. 일반 RP·채권·USD 통화행·2563은 보유에서 제외하고 현금에 넣지 않음. UI는 자동 RP 금액이 양수일 때만 포함 문구를 표시.
+4. **HTS 정합·지시·검증**: 0621/0655/8570/9380/0632/9453 슬롯 · state reconciler · order planner/verifier. 2차 검증은 예약매수 취소 줄을 먼저 보고, 해당 0632/9453이 없으면 `MISSING`, 취소·삭제는 `CANCELLED_OK`, 미체결·체결은 `MISMATCH`. 가용현금·평가자산은 0655 D+2 + 0621 외화 자동 RP(이름에 `자동매수형` 또는 코드가 `USDRP`로 시작) 평가. 행 없음·평가 0이면 0655만. 일반 RP·채권·USD 통화행·2563은 보유에서 제외하고 현금에 넣지 않음. UI는 자동 RP 금액이 양수일 때만 포함 문구를 표시.
 5. **일일 배치**: `run_daily_batch.py` — US+KR 스코어 패널 · 레짐 · state 스냅샷 (공백 백필)
 6. **운용 연속성**: `adapters/ops_continuity.py` pack/unpack (ledger·sessions·ops_performance·ops-mutated CSV; uploads/audit/cache 제외)
 7. **동적 관심종목 관리**: FREE 단일 `watchlist_free.csv` 영구 저장·추가/삭제
@@ -71,7 +71,7 @@ Momentum/
 ├── TODO.md                   # 진행 체크리스트 (세션 시작 시 필수)
 ├── CHANGELOG.md              # 버전 변경 이력
 ├── README.md                 # 제품 개요
-├── app.py                    # 메인 Streamlit 4탭 실행 콕핏 (v6.1.12)
+├── app.py                    # 메인 Streamlit 4탭 실행 콕핏 (v6.1.13)
 ├── run_daily_batch.py        # 일일 배치 CLI (US+KR · 레짐 · state 스냅샷)
 ├── run_scan_batch.py         # [deprecated] → run_daily_batch 래퍼 (스케줄러 호환)
 ├── start.bat / run_batch_manual.bat
@@ -259,7 +259,7 @@ Momentum/
 - **Keep a Changelog** 형식 사용
 - 주요 변경사항은 CHANGELOG.md에 기록
 - **버전 일관성 필수**: 버전 변경 시 다음 파일들을 모두 동시에 업데이트해야 함
-  - `app.py`: 파일 헤더 주석 (예: `# KRW Momentum Radar - v6.1.12`)
+  - `app.py`: 파일 헤더 주석 (예: `# KRW Momentum Radar - v6.1.13`)
   - `app.py`: `st.set_page_config(page_title=...)`의 버전
   - `app.py`: `st.title(...)`의 버전
   - `README.md`: 첫 번째 줄의 버전 표시, 버전 히스토리

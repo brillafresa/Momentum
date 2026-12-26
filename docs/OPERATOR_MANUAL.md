@@ -1,4 +1,4 @@
-# KRW Momentum Radar v6.1.12 — 일일 운용 매뉴얼
+# KRW Momentum Radar v6.1.13 — 일일 운용 매뉴얼
 
 운용자가 **매일 아침·장중·저녁에 기계적으로 따라 하기만** 하면 되도록 적은 절차서입니다.  
 알고리즘 수식·코드 설명은 넣지 않습니다.
@@ -175,8 +175,9 @@ venv\Scripts\python.exe scripts\pack_ops_continuity.py unpack 경로\ops_handoff
 2. 콕핏 **「4. 이행 검증」** 에 올리고 **`[이행 검증 실행]`** 을 누릅니다.  
    (업로드 칸 라벨도 위와 같은 `화면번호 + 화면이름`입니다.)
 3. 표의 `status`를 봅니다.  
-   - `EXECUTED` / `RESERVED_OK` / `AUTO_ORDER_OK` → 해당 항목 완료  
-   - `MISSING` / `QTY_MISMATCH` → HTS에서 빠진 주문·수량 확인 후 수정하고, 필요하면 파일을 다시 올려 검증  
+   - `EXECUTED` / `RESERVED_OK` / `AUTO_ORDER_OK` / `CANCELLED_OK` → 해당 항목 완료 (`CANCELLED_OK`는 예약매수 취소OK)  
+   - `MISSING` / `QTY_MISMATCH` / `MISMATCH` → HTS에서 빠진 주문·수량·취소 확인 후 수정하고, 필요하면 파일을 다시 올려 검증  
+   지시서에 **예약매수 취소** 줄이 있으면 2차에도 **0632**(국내) / **9453**(해외)를 올려야 합니다. 해당 파일을 안 올리면 `MISSING`이고, 예약이 아직 접수완료이거나 체결되면 `MISMATCH`입니다. 취소했거나 목록에서 빠졌으면 `CANCELLED_OK`입니다.  
 
 9380 CSV의 감시가는 `USD 17.8500`처럼 통화가 붙어 있어도 숫자로 읽습니다. 지시서의 감시가·주수와 같으면 `AUTO_ORDER_OK`(감시OK)입니다.
 

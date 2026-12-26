@@ -5,6 +5,23 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.1.13] - 2026-12-26
+
+### 수정
+
+- **예약매수 취소 이행 검증**: 2차 업로드에서 지시서의 예약매수 취소 줄을 매도·매수보다 먼저 본다. 해당 시장 0632/9453이 없으면 `MISSING`, 예약이 아직 살아 있거나 체결되면 `MISMATCH`, 취소·삭제되면 `CANCELLED_OK`(취소OK)다. `parse_hts_bundle`은 올린 0632/9453 시장을 `loaded_reservation_markets`에 남기고, 파일을 안 올린 실운용 검증은 통과하지 않는다.
+- **확정 지시서 재복원**: 새로고침 뒤 `preserve_committed_plan`이면 세션 `execution_plan`을 다시 계산한 계획으로 덮지 않는다. 저장된 `verify_result`가 있으면 마지막 이행 검증 표를 다시 보여 준다.
+- **운용 원장·감사**: `CANCELLED_OK`를 이행 OK로 집계하고, `summarize_plan`·commit/verify 기록에 `cancel_buy` 건수와 상세를 남긴다.
+
+### 테스트
+
+- `test_order_planner_and_verifier`: 9453 취소/삭제 `CANCELLED_OK` · 접수완료·체결·주수 증가 `MISMATCH` · 9453 미업로드 `MISSING` · 국내 0632 동일 규칙.
+- `test_audit_report` / `test_ops_performance` / `test_human_labels` / `test_app_v6_smoke`: `CANCELLED_OK` 집계·라벨 · `cancel_buy` 원장 · 확정 계획 재복원.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.13에 맞춤. 예약매수 취소 줄은 2차 검증에서 0632/9453을 다시 올려 확인한다고 운용 매뉴얼에 적음.
+
 ## [6.1.12] - 2026-12-26
 
 ### 수정

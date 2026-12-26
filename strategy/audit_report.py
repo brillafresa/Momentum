@@ -9,7 +9,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, 
 
 PathLike = Union[str, Path]
 
-OK_STATUSES = frozenset({"EXECUTED", "RESERVED_OK", "AUTO_ORDER_OK"})
+OK_STATUSES = frozenset({"EXECUTED", "RESERVED_OK", "AUTO_ORDER_OK", "CANCELLED_OK"})
 BAD_STATUSES = frozenset({"MISSING", "QTY_MISMATCH", "MISMATCH"})
 SLIPPAGE_ALERT_BP = 20.0
 

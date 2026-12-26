@@ -22,7 +22,8 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "포트폴리오 현황" in src
     assert "이력 · 감사 · 설정" in src
     assert "배치 · 연속성" in src
-    assert "v6.1.12" in src
+    assert "v6.1.13" in src
+    assert "v6.1.12" not in src
     assert "v6.1.11" not in src
     assert "v6.1.10" not in src
     assert "v6.1.9" not in src
@@ -84,6 +85,9 @@ def test_app_py_parses_and_no_legacy_sections():
     assert 'key=f"chk_{iid}"' not in src
     assert "verify_execution(" in src
     assert "checked_ids" not in src.split("verify_execution(")[1][:400]
+    assert '"cancel_buy": "예약매수취소"' in src or "'cancel_buy': '예약매수취소'" in src
+    assert "마지막 이행 검증" in src
+    assert "_verify_table_rows" in src
     assert "지시서 최종 확정" in src
     assert "2-b. 지시서 최종 확정" in src
     assert "확정 취소 (다시 검토)" in src
@@ -172,6 +176,10 @@ def test_reconcile_bumps_plan_but_rehydrate_and_commit_do_not():
     assert "plan_seq" not in rehydrate
     assert "market_asof=_decision_market_asof" in rehydrate
     assert "open_reservations=_decision_open_reservations" in rehydrate
+    assert '_plan_from_dict(session.get("execution_plan"))' in rehydrate
+    assert "committed_plan if committed_plan is not None else plan" in rehydrate
+    preserve = rehydrate.split("if preserve_committed_plan:")[1].split("return True")[0]
+    assert 'session["execution_plan"]' not in preserve
     cancel_rebuild = src.split("def _rebuild_preview_after_commit_cancel")[1].split("def ")[0]
     assert "market_asof=_decision_market_asof" in cancel_rebuild
     assert "open_reservations=_decision_open_reservations" in cancel_rebuild
