@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.1.10
+# KRW Momentum Radar - v6.1.11
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -111,7 +111,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.1.10", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.1.11", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -146,7 +146,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.1.10")
+st.title("⚡ KRW Momentum Radar v6.1.11")
 
 
 def _on_detail_nav(sym: str, idx: int) -> None:
@@ -670,6 +670,64 @@ def _format_cancel_buy_reservation_warning(
     )
 
 
+def _cancel_buy_reservation_rows(
+    plan: Any,
+    session: Optional[Mapping[str, Any]] = None,
+) -> List[Dict[str, Any]]:
+    """Conflict rows from the live plan, or disk session if an old plan lacks the field."""
+    rows_raw: Any = None
+    missing_field = False
+    if plan is None:
+        missing_field = True
+    elif isinstance(plan, Mapping):
+        if "cancel_buy_reservations" not in plan:
+            missing_field = True
+        else:
+            rows_raw = plan.get("cancel_buy_reservations")
+    elif hasattr(plan, "cancel_buy_reservations"):
+        rows_raw = getattr(plan, "cancel_buy_reservations")
+    else:
+        missing_field = True
+    if missing_field:
+        disk = _plan_from_dict((session or {}).get("execution_plan"))
+        rows_raw = getattr(disk, "cancel_buy_reservations", None) if disk is not None else []
+    out: List[Dict[str, Any]] = []
+    for item in rows_raw or []:
+        if isinstance(item, Mapping):
+            row = dict(item)
+        elif item:
+            row = {"ticker": str(item)}
+        else:
+            continue
+        row.setdefault("side", "BUY")
+        if not row.get("reason_code"):
+            row["reason_code"] = str(row.get("reservation_id") or "CANCEL_BUY")
+        out.append(row)
+    return out
+
+
+def _format_cancel_buy_checklist_label(
+    row: Mapping[str, Any],
+    *,
+    names: Optional[Mapping[str, str]] = None,
+) -> str:
+    """Checklist sentence: cancel the conflicting BUY reservation, then check."""
+    ticker = str(row.get("ticker") or "").strip()
+    display = _display_ticker(ticker, names=names, data=row)
+    qty_raw = row.get("qty", 0)
+    try:
+        qty_num = float(qty_raw or 0)
+    except (TypeError, ValueError):
+        qty_num = 0.0
+    qty_s = str(int(qty_num)) if abs(qty_num - int(qty_num)) < 1e-9 else f"{qty_num:g}"
+    market = str(row.get("market") or "").strip().upper()
+    if market == "KR" or ticker.endswith((".KS", ".KQ")):
+        screen = "0632 국내주식예약주문내역"
+    else:
+        screen = "9453 해외주식예약주문내역"
+    return f"{screen}에서 {display} 예약매수 {qty_s}주를 취소하세요."
+
+
 def _name_fill_symbols(
     candidates: Optional[Sequence[str]] = None,
     rejected: Optional[Sequence[str]] = None,
@@ -806,6 +864,9 @@ def _format_checklist_label(
     ticker = _display_ticker(ticker_raw, names=names, data=data)
     market = str(data.get("market") or "").strip().upper()
     mkt = "국내" if market == "KR" else ("해외" if market == "US" else "")
+
+    if block == "cancel_buy":
+        return _format_cancel_buy_checklist_label(data, names=names)
 
     if block == "trail":
         action = str(data.get("action") or "").upper()
@@ -1094,7 +1155,7 @@ with tab1:
                 settings=settings,
                 preserve_committed_plan=committed,
             ):
-                if not committed:
+                if not committed and _streamlit_script_running():
                     save_session(STATE_DIR, session)
         except Exception as exc:
             st.caption(f"미리보기 복원 생략: {exc}")
@@ -1263,7 +1324,7 @@ with tab1:
         preview_plan = st.session_state.get("preview_plan") or _plan_from_dict(
             session.get("execution_plan")
         )
-        conflict_n = len(list(getattr(preview_plan, "cancel_buy_reservations", None) or []))
+        conflict_n = len(_cancel_buy_reservation_rows(preview_plan, session))
         if conflict_n <= 0:
             conflict_n = len(list(preview_diag.get("conflicting_buy_reservations") or []))
         if conflict_n > 0:
@@ -1625,13 +1686,18 @@ with tab1:
             ),
         )
         holdings_meta = _holdings_lookup(preview_parsed)
-        cancel_rows = list(getattr(plan, "cancel_buy_reservations", None) or [])
+        cancel_rows = _cancel_buy_reservation_rows(plan, session)
         if cancel_rows:
-            for row in cancel_rows:
-                mapping = dict(row) if isinstance(row, Mapping) else {"ticker": str(row)}
-                st.error(
-                    _format_cancel_buy_reservation_warning(mapping, names=ticker_names)
-                )
+            st.warning(f"예약매수 취소 필요 {len(cancel_rows)}건")
+            session = _render_checklist_block(
+                "⛔ 예약매수 취소",
+                "cancel_buy",
+                cancel_rows,
+                session,
+                checked,
+                names=ticker_names,
+                holdings=holdings_meta,
+            )
         session = _render_checklist_block(
             "🚨 긴급 시장가 매도",
             "emergency",

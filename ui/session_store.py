@@ -118,7 +118,7 @@ def save_settings(state_dir: PathLike, settings: Mapping[str, Any]) -> Path:
 
 
 def checklist_item_id(block: str, item: Mapping[str, Any]) -> str:
-    """Stable id for checklist rows (intent or trailing auto diff)."""
+    """Stable id for checklist rows (intent, trailing auto diff, or cancel-buy)."""
     ticker = str(item.get("ticker") or "")
     side = str(item.get("side") or item.get("action") or "")
     qty = item.get("qty")
@@ -128,7 +128,16 @@ def checklist_item_id(block: str, item: Mapping[str, Any]) -> str:
     trigger = item.get("limit_price")
     if trigger is None:
         trigger = item.get("target_trigger")
-    return f"{block}:{side}:{ticker}:{qty}:{reason}:{trigger}"
+    reservation_id = str(item.get("reservation_id") or "").strip()
+    if block == "cancel_buy":
+        if not side:
+            side = "BUY"
+        if not reason:
+            reason = reservation_id or "CANCEL_BUY"
+    item_id = f"{block}:{side}:{ticker}:{qty}:{reason}:{trigger}"
+    if reservation_id:
+        item_id = f"{item_id}:{reservation_id}"
+    return item_id
 
 
 def checklist_widget_key(plan_seq: Any, item_id: str) -> str:
@@ -156,6 +165,7 @@ def bump_plan_generation(session: MutableMapping[str, Any]) -> MutableMapping[st
 
 
 _PLAN_CHECKLIST_BLOCKS: Sequence[tuple[str, str]] = (
+    ("cancel_buy", "cancel_buy_reservations"),
     ("emergency", "emergency_sells"),
     ("sched_sell", "scheduled_sells"),
     ("sched_buy", "scheduled_buys"),

@@ -5,6 +5,23 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.1.11] - 2026-12-26
+
+### 수정
+
+- **예약매수 취소 지시 줄**: 매도 지시와 살아 있는 0632/9453 매수 예약이 겹치면, 경고만 두지 않고 지시서 체크리스트에 취소 줄을 넣는다. 운용자는 해당 화면에서 예약을 취소한 뒤 다른 지시 줄과 같이 체크한다. 화면에 전량 매도로 보이는 매도 지시와 겹쳐도 줄이 나온다. 항목 id는 `plan_seq`와 같이 유지되고, 새 정합에서 다른 체크와 함께 지워진다. 메모리의 옛 계획 객체에 새 필드가 없으면 저장된 세션 계획의 `cancel_buy_reservations`를 읽는다.
+
+### 테스트
+
+- `test_session_store`: 충돌이 체크리스트 id가 되고 체크가 유지·재정합 시 해제 · 옛 계획에 키가 없으면 취소 id 없음.
+- `test_app_v6_smoke`: v6.1.11 · 국내/해외 취소 지시 문구 · 전량 매도 계획의 디스크 `cancel_buy_reservations`에서 취소 줄을 읽음.
+- `test_reservation_net`: 같은 방향 매도 상계는 유지하고, 남은 매도와 매수 예약 충돌은 계획에 남음 · 37주 전량 매도도 취소 줄 id를 만듦.
+- `test_checklist_labels_ko`: RCEL 37주 전량 매도 문구 · 9453 예약매수 취소 지시 문구.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.11에 맞춤. 예약매수 취소는 지시서 체크 줄로 처리한다고 운용 매뉴얼에 적음.
+
 ## [6.1.10] - 2026-12-26
 
 ### 수정

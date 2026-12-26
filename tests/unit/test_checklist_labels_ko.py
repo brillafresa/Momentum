@@ -130,6 +130,43 @@ def test_force_liq_does_not_hardcode_partial_when_clearing_book():
     assert "일부 수량" not in full.split("—")[-1]
 
 
+def test_rcel_full_37_share_scheduled_sell_sentence():
+    label = _format_checklist_label(
+        "sched_sell",
+        {
+            "ticker": "RCEL",
+            "side": "SELL",
+            "qty": 37,
+            "market": "US",
+            "reason_code": "FORCE_LIQ_G2",
+            "name": "아비타 메디컬",
+            "held_shares": 37,
+        },
+        names={"RCEL": "아비타 메디컬"},
+    )
+    assert label == (
+        "RCEL(아비타 메디컬) 해외 보유 37주 전량(37주)를 "
+        "예약(지정일) 시장가로 매도하세요. — 강제 유동화 2단계로 전량 매도합니다"
+    )
+
+
+def test_cancel_buy_checklist_sentence_uses_screen_ticker_name_qty():
+    from app import _format_cancel_buy_checklist_label
+
+    line = _format_cancel_buy_checklist_label(
+        {
+            "ticker": "RCEL",
+            "market": "US",
+            "qty": 34,
+            "name": "아비타 메디컬",
+        },
+        names={"RCEL": "아비타 메디컬"},
+    )
+    assert line == (
+        "9453 해외주식예약주문내역에서 RCEL(아비타 메디컬) 예약매수 34주를 취소하세요."
+    )
+
+
 def test_scheduled_buy_sentence():
     label = _format_checklist_label(
         "sched_buy",

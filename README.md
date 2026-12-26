@@ -1,8 +1,8 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v6.1.10**은 BackTestMomentum v2.1.0 T2 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
+⚡ **KRW Momentum Radar v6.1.11**은 BackTestMomentum v2.1.0 T2 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
 
-## 주요 기능 (v6.1.10 현재)
+## 주요 기능 (v6.1.11 현재)
 
 레거시 Radar UI(가속 보드·RV 이동맵·사이드바 탐색/스캔)는 v6에서 제거되었습니다.
 현재 제품은 **실행 콕핏**입니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md).
@@ -105,7 +105,11 @@ v5에서 승격된 **3M `alive_pullback` 절대 점수**가 production SSOT입�
 
 ## 📝 버전 히스토리
 
-### v6.1.10 (현재)
+### v6.1.11 (현재)
+
+- **예약매수 취소 지시 줄**: 매도 지시와 예약매수가 겹치면 지시서에 0632/9453 취소 줄이 생기고, 취소한 뒤 체크한다. 전량 매도 지시와 겹쳐도 줄이 나온다.
+
+### v6.1.10
 
 - **매도 지시와 예약매수 충돌**: 보유 종목에 살아 있는 매수 예약이 있는데 매도 지시가 나오면, 매도 결정은 유지하고 예약매수를 먼저 취소하라는 경고를 지시서와 정합 요약에 보여 준다.
 

@@ -10,6 +10,7 @@ from ui.session_store import (
     apply_skip_checkbox,
     bump_plan_generation,
     candidate_review_panel_visible,
+    checklist_ids_for_plan,
     checklist_item_id,
     checklist_widget_key,
     empty_session,
@@ -169,3 +170,106 @@ def test_retain_checked_ids_for_plan_drops_only_vanished_items():
     )
     assert sess["plan_seq"] == 1
     assert sess["checked_ids"] == [keep]
+
+
+def _cancel_buy_item(**kw) -> dict:
+    row = {
+        "ticker": "RCEL",
+        "name": "아비타 메디컬",
+        "market": "US",
+        "side": "BUY",
+        "qty": 34.0,
+        "reservation_id": "850",
+        "reason_code": "850",
+        "sell_reason_code": "FORCE_LIQ_G2",
+        "sell_qty": 37,
+    }
+    row.update(kw)
+    return row
+
+
+def test_cancel_buy_conflict_is_checklist_item_and_check_is_tracked():
+    item = _cancel_buy_item()
+    item_id = checklist_item_id("cancel_buy", item)
+    assert item_id == "cancel_buy:BUY:RCEL:34.0:850:None:850"
+    planner_row = {
+        "ticker": "RCEL",
+        "market": "US",
+        "side": "BUY",
+        "qty": 34.0,
+        "reservation_id": "850",
+        "sell_qty": 37,
+    }
+    assert checklist_item_id("cancel_buy", planner_row) == item_id
+    plan = {
+        "emergency_sells": [],
+        "scheduled_sells": [
+            {
+                "ticker": "RCEL",
+                "side": "SELL",
+                "qty": 37,
+                "reason_code": "FORCE_LIQ_G2",
+            }
+        ],
+        "scheduled_buys": [],
+        "trailing_auto_orders": [],
+        "cancel_buy_reservations": [item],
+    }
+    ids = checklist_ids_for_plan(plan)
+    assert item_id in ids
+    sess = empty_session("2026-12-26")
+    sess["plan_seq"] = 2
+    sess = toggle_checked(sess, item_id, True)
+    assert item_id in sess["checked_ids"]
+    retain_checked_ids_for_plan(sess, plan)
+    assert item_id in sess["checked_ids"]
+    bump_plan_generation(sess)
+    assert sess["checked_ids"] == []
+
+
+def test_old_plan_mapping_without_cancel_buy_key_has_no_cancel_ids():
+    ids = checklist_ids_for_plan(
+        {
+            "emergency_sells": [],
+            "scheduled_sells": [_sched_sell_item()],
+            "scheduled_buys": [],
+            "trailing_auto_orders": [],
+        }
+    )
+    assert all(not item_id.startswith("cancel_buy:") for item_id in ids)
+
+
+def test_old_session_json_without_cancel_buy_field_still_loads(tmp_path: Path):
+    path = session_path(tmp_path, "2026-12-25")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "date": "2026-12-25",
+                "execution_plan": {
+                    "emergency_sells": [],
+                    "scheduled_sells": [
+                        {
+                            "ticker": "RCEL",
+                            "side": "SELL",
+                            "qty": 37,
+                            "urgency": "SCHEDULED",
+                            "reason_code": "FORCE_LIQ_G2",
+                        }
+                    ],
+                    "scheduled_buys": [],
+                    "trailing_auto_orders": [],
+                },
+                "checked_ids": ["sched_sell:SELL:RCEL:37:FORCE_LIQ_G2:None"],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    loaded = load_session(tmp_path, "2026-12-25")
+    plan = loaded.get("execution_plan") or {}
+    assert "cancel_buy_reservations" not in plan
+    assert loaded["checked_ids"] == ["sched_sell:SELL:RCEL:37:FORCE_LIQ_G2:None"]
+    ids = checklist_ids_for_plan(plan)
+    assert all(not item_id.startswith("cancel_buy:") for item_id in ids)
+    assert "sched_sell:SELL:RCEL:37:FORCE_LIQ_G2:None" in ids

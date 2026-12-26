@@ -241,3 +241,48 @@ def test_same_side_sell_reservation_still_nets_without_buy_conflict():
     assert [i.ticker for i in kept] == ["RCEL"]
     conflicts = find_conflicting_buy_reservations(kept, reservations, asof="2026-12-15")
     assert [row["ticker"] for row in conflicts] == ["RCEL"]
+    plan = build_execution_plan(
+        intents,
+        PortfolioState(positions={}),
+        existing_auto_orders=[],
+        open_reservations=reservations,
+        asof="2026-12-15",
+    )
+    assert [i.ticker for i in plan.emergency_sells] == ["RCEL"]
+    assert [i.ticker for i in plan.scheduled_sells] == []
+    assert [row["ticker"] for row in plan.cancel_buy_reservations] == ["RCEL"]
+
+
+def test_full_share_sell_conflicts_with_live_buy_reservation():
+    """A displayed full-share SELL still creates a cancel checklist id."""
+    intents = [
+        OrderIntent(
+            "RCEL",
+            "SELL",
+            37,
+            "SCHEDULED",
+            "FORCE_LIQ_G2",
+            market="US",
+        )
+    ]
+    reservations = [_buy_res("RCEL", qty=34, name="아비타 메디컬", reservation_id="850")]
+    conflicts = find_conflicting_buy_reservations(
+        intents, reservations, asof="2026-12-15"
+    )
+    assert [row["ticker"] for row in conflicts] == ["RCEL"]
+    assert conflicts[0]["sell_qty"] == 37
+    assert conflicts[0]["qty"] == 34.0
+    plan = build_execution_plan(
+        intents,
+        PortfolioState(positions={}),
+        existing_auto_orders=[],
+        open_reservations=reservations,
+        asof="2026-12-15",
+    )
+    assert [i.ticker for i in plan.scheduled_sells] == ["RCEL"]
+    assert plan.scheduled_sells[0].qty == 37
+    assert [row["ticker"] for row in plan.cancel_buy_reservations] == ["RCEL"]
+    from ui.session_store import checklist_ids_for_plan
+
+    ids = checklist_ids_for_plan(plan)
+    assert any(item_id.startswith("cancel_buy:") and ":RCEL:" in item_id for item_id in ids)
