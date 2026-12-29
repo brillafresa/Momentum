@@ -286,3 +286,107 @@ def test_full_share_sell_conflicts_with_live_buy_reservation():
 
     ids = checklist_ids_for_plan(plan)
     assert any(item_id.startswith("cancel_buy:") and ":RCEL:" in item_id for item_id in ids)
+
+
+_AFTER_KR_CLOSE_ASOF = {"KR": "2026-12-28", "US": "2026-12-25"}
+_NEXT_MORNING_ASOF = {"KR": "2026-12-28", "US": "2026-12-28"}
+
+
+def _window_res(
+    ticker: str,
+    *,
+    market: str,
+    side: str = "SELL",
+    target_date: str,
+    status: str = "정상",
+) -> ReservationOrder:
+    return ReservationOrder(
+        ticker=ticker,
+        name=ticker,
+        market=market,
+        side=side,
+        qty=8.0,
+        filled_qty=0.0,
+        status=status,
+        reservation_id="w1",
+        target_date=target_date,
+        is_error=False,
+    )
+
+
+def test_market_asof_none_keeps_same_day_window_open():
+    row = _window_res("293490.KQ", market="KR", target_date="2026-12-28")
+    assert is_open_reservation(row, asof="2026-12-28") is True
+    assert is_open_reservation(row, asof="2026-12-28", market_asof=None) is True
+
+
+def test_kr_close_expires_same_day_0632_and_keeps_next_day_sell():
+    """16:00 KST on 2026-12-28: KR closed day is 2026-12-28."""
+    expired = _window_res("293490.KQ", market="KR", target_date="2026-12-28")
+    assert (
+        is_open_reservation(
+            expired, asof="2026-12-28", market_asof=_AFTER_KR_CLOSE_ASOF
+        )
+        is False
+    )
+    intents = [
+        OrderIntent("293490.KQ", "SELL", 8, "SCHEDULED", "SCHEDULED_LIQ", market="KR")
+    ]
+    kept, suppressed = filter_intents_against_reservations(
+        intents,
+        [expired],
+        asof="2026-12-28",
+        market_asof=_AFTER_KR_CLOSE_ASOF,
+    )
+    assert suppressed == []
+    assert [i.ticker for i in kept] == ["293490.KQ"]
+
+
+def test_new_kr_0632_next_day_stays_open_after_kr_close():
+    live = _window_res("293490.KQ", market="KR", target_date="2026-12-29")
+    assert (
+        is_open_reservation(live, asof="2026-12-28", market_asof=_AFTER_KR_CLOSE_ASOF)
+        is True
+    )
+    intents = [
+        OrderIntent("293490.KQ", "SELL", 8, "SCHEDULED", "SCHEDULED_LIQ", market="KR")
+    ]
+    kept, suppressed = filter_intents_against_reservations(
+        intents,
+        [live],
+        asof="2026-12-28",
+        market_asof=_AFTER_KR_CLOSE_ASOF,
+    )
+    assert [i.ticker for i in suppressed] == ["293490.KQ"]
+    assert kept == []
+
+
+def test_us_9453_dated_kr_close_day_stays_open_while_us_closed_earlier():
+    us = _window_res("VOO", market="US", target_date="2026-12-28")
+    assert (
+        is_open_reservation(us, asof="2026-12-28", market_asof=_AFTER_KR_CLOSE_ASOF)
+        is True
+    )
+
+
+def test_next_morning_expires_us_prior_day_and_keeps_kr_today():
+    us = _window_res("VOO", market="US", target_date="2026-12-28")
+    kr = _window_res("293490.KQ", market="KR", target_date="2026-12-29")
+    assert (
+        is_open_reservation(us, asof="2026-12-29", market_asof=_NEXT_MORNING_ASOF)
+        is False
+    )
+    assert (
+        is_open_reservation(kr, asof="2026-12-29", market_asof=_NEXT_MORNING_ASOF)
+        is True
+    )
+
+
+def test_empty_market_infers_kr_from_ticker_suffix():
+    row = _window_res("293490.KQ", market="", target_date="2026-12-28")
+    assert (
+        is_open_reservation(
+            row, asof="2026-12-28", market_asof=_AFTER_KR_CLOSE_ASOF
+        )
+        is False
+    )

@@ -68,13 +68,15 @@ def build_execution_plan(
     *,
     open_reservations: Optional[Sequence[ReservationOrder]] = None,
     asof: Optional[str] = None,
+    market_asof: Optional[Mapping[str, Any]] = None,
 ) -> ExecutionPlan:
     """Split intents into 4 blocks and diff trailing auto-orders vs 8570/9380.
 
     When ``open_reservations`` (0632/9453) is provided, intents already covered by a
     live reservation of the same side are omitted so overnight unfilled orders are
     not double-booked the next morning. Past ``target_date`` rows (before ``asof``)
-    do not suppress intents.
+    and rows whose market session has already closed (``market_asof``) do not
+    suppress intents.
 
     Kept SELL orders that still have a live BUY reservation on the same ticker are
     listed on ``cancel_buy_reservations`` so the operator can cancel the buy first.
@@ -83,7 +85,7 @@ def build_execution_plan(
     rules = rules or ChampionRules()
     plan = ExecutionPlan()
     kept, _suppressed = filter_intents_against_reservations(
-        intents, open_reservations or [], asof=asof
+        intents, open_reservations or [], asof=asof, market_asof=market_asof
     )
     for it in kept:
         if it.side == Side.SELL.value and it.urgency == OrderUrgency.EMERGENCY.value:
@@ -99,7 +101,7 @@ def build_execution_plan(
 
     kept_sells = list(plan.emergency_sells) + list(plan.scheduled_sells)
     plan.cancel_buy_reservations = find_conflicting_buy_reservations(
-        kept_sells, open_reservations or [], asof=asof
+        kept_sells, open_reservations or [], asof=asof, market_asof=market_asof
     )
 
     # Trailing auto-orders: armed names only

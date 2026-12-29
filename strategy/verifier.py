@@ -104,6 +104,7 @@ def _check_sell(
     reservations: Dict[str, List],
     *,
     asof: Optional[str] = None,
+    market_asof: Optional[Mapping[str, Any]] = None,
 ) -> VerifyItem:
     ticker = intent.ticker
     if post_qty is None:
@@ -139,7 +140,11 @@ def _check_sell(
         )
     # no fill — check live reservation (접수완료/정상 등; 취소·과거 실행일 제외)
     res = reservations.get(ticker) or []
-    sell_res = [r for r in res if r.side == "SELL" and is_open_reservation(r, asof=asof)]
+    sell_res = [
+        r
+        for r in res
+        if r.side == "SELL" and is_open_reservation(r, asof=asof, market_asof=market_asof)
+    ]
     if sell_res:
         return VerifyItem(ticker, "sell", VerifyStatus.RESERVED_OK.value, "reservation present")
     return VerifyItem(ticker, "sell", VerifyStatus.MISSING.value, "no fill / no reservation")
@@ -152,6 +157,7 @@ def _check_buy(
     reservations: Dict[str, List],
     *,
     asof: Optional[str] = None,
+    market_asof: Optional[Mapping[str, Any]] = None,
 ) -> VerifyItem:
     ticker = intent.ticker
     post = 0.0 if post_qty is None else post_qty
@@ -166,7 +172,11 @@ def _check_buy(
             f"expected {intent.qty} got {gained}",
         )
     res = reservations.get(ticker) or []
-    buy_res = [r for r in res if r.side == "BUY" and is_open_reservation(r, asof=asof)]
+    buy_res = [
+        r
+        for r in res
+        if r.side == "BUY" and is_open_reservation(r, asof=asof, market_asof=market_asof)
+    ]
     if buy_res:
         return VerifyItem(ticker, "buy", VerifyStatus.RESERVED_OK.value, "reservation present")
     return VerifyItem(ticker, "buy", VerifyStatus.MISSING.value, "no fill / no reservation")
@@ -256,6 +266,7 @@ def _check_cancel_buy(
     post_qty: Optional[float],
     post_parse: Optional[HtsParseResult],
     asof: Optional[str] = None,
+    market_asof: Optional[Mapping[str, Any]] = None,
 ) -> VerifyItem:
     """Verify that a live BUY reservation was cancelled on the 2nd upload.
 
@@ -287,7 +298,9 @@ def _check_cancel_buy(
         inspect = buy_rows
 
     for item in inspect:
-        if item is not None and is_open_reservation(item, asof=asof):
+        if item is not None and is_open_reservation(
+            item, asof=asof, market_asof=market_asof
+        ):
             return VerifyItem(
                 ticker,
                 "cancel_buy",
@@ -321,6 +334,7 @@ def verify_execution(
     pre_parse: HtsParseResult,
     post_parse: Optional[HtsParseResult] = None,
     asof: Optional[str] = None,
+    market_asof: Optional[Mapping[str, Any]] = None,
 ) -> VerifyResult:
     """Compare plan vs optional 2nd-pass parse (0621 required in post for fills)."""
     result = VerifyResult()
@@ -343,6 +357,7 @@ def verify_execution(
                 post_qty=post_shares(ticker),
                 post_parse=post_parse,
                 asof=asof,
+                market_asof=market_asof,
             )
         )
 
@@ -354,6 +369,7 @@ def verify_execution(
                 post_shares(intent.ticker),
                 reservations,
                 asof=asof,
+                market_asof=market_asof,
             )
         )
 
@@ -365,6 +381,7 @@ def verify_execution(
                 post_shares(intent.ticker),
                 reservations,
                 asof=asof,
+                market_asof=market_asof,
             )
         )
 

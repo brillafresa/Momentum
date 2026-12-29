@@ -347,6 +347,7 @@ def run_daily_decision(
     dry_run: bool = True,
     asof: str = "",
     market_asof: Optional[Mapping[str, Any]] = None,
+    reservation_market_asof: Optional[Mapping[str, Any]] = None,
     open_reservations: Optional[Sequence[Any]] = None,
 ) -> DecisionResult:
     """Run BTM Steps 1–5 and return intents + next_state (no disk I/O)."""
@@ -372,11 +373,16 @@ def run_daily_decision(
     diagnostics["effective_cap_krw"] = cap
 
     cur_asof = _norm_asof(asof)
+    res_market_asof = (
+        reservation_market_asof if reservation_market_asof is not None else market_asof
+    )
     reserved_sells: Set[str] = set()
     reserved_buys: Set[str] = set()
     if open_reservations:
         for ticker, side in open_reservation_keys(
-            list(open_reservations), asof=cur_asof or None
+            list(open_reservations),
+            asof=cur_asof or None,
+            market_asof=res_market_asof,
         ):
             if side == "SELL":
                 reserved_sells.add(ticker)
@@ -968,6 +974,7 @@ def run_daily_decision(
         sell_intents,
         list(open_reservations or []),
         asof=cur_asof or None,
+        market_asof=res_market_asof,
     )
     seen_conflict: Set[str] = set()
     conflict_tickers: List[str] = []

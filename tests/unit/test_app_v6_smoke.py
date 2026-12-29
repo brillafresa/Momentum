@@ -22,7 +22,8 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "포트폴리오 현황" in src
     assert "이력 · 감사 · 설정" in src
     assert "배치 · 연속성" in src
-    assert "v6.1.13" in src
+    assert "v6.1.14" in src
+    assert "v6.1.13" not in src
     assert "v6.1.12" not in src
     assert "v6.1.11" not in src
     assert "v6.1.10" not in src
@@ -36,6 +37,7 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "v6.1.2" not in src
     assert "market_asof" in src
     assert "_decision_market_asof" in src
+    assert "_reservation_market_asof" in src
     assert "외화자동RP" in src
     assert "auto_rp_cash_krw" in src
     assert "prior_snapshot" in src
@@ -175,6 +177,8 @@ def test_reconcile_bumps_plan_but_rehydrate_and_commit_do_not():
     assert "checked_ids" not in rehydrate
     assert "plan_seq" not in rehydrate
     assert "market_asof=_decision_market_asof" in rehydrate
+    assert "reservation_market_asof" in rehydrate
+    assert "_reservation_market_asof" in rehydrate
     assert "open_reservations=_decision_open_reservations" in rehydrate
     assert '_plan_from_dict(session.get("execution_plan"))' in rehydrate
     assert "committed_plan if committed_plan is not None else plan" in rehydrate
@@ -182,6 +186,8 @@ def test_reconcile_bumps_plan_but_rehydrate_and_commit_do_not():
     assert 'session["execution_plan"]' not in preserve
     cancel_rebuild = src.split("def _rebuild_preview_after_commit_cancel")[1].split("def ")[0]
     assert "market_asof=_decision_market_asof" in cancel_rebuild
+    assert "reservation_market_asof" in cancel_rebuild
+    assert "_reservation_market_asof" in cancel_rebuild
     assert "open_reservations=_decision_open_reservations" in cancel_rebuild
 
     reconcile = src.split('st.subheader("1. HTS 1차 업로드 & 정합")')[1].split(
@@ -190,6 +196,8 @@ def test_reconcile_bumps_plan_but_rehydrate_and_commit_do_not():
     assert "bump_plan_generation(session)" in reconcile
     assert "_clear_checklist_widget_keys()" in reconcile
     assert "market_asof=_decision_market_asof" in reconcile
+    assert "reservation_market_asof=_reservation_market_asof(meta)" in reconcile
+    assert "market_asof=res_asof" in reconcile
     assert "open_reservations=_decision_open_reservations" in reconcile
     summary = src.split('hs = session.get("hts_summary") or {}')[1].split(
         'st.subheader("2. 신규 · 재편입 후보 심사")'
@@ -209,6 +217,7 @@ def test_reconcile_bumps_plan_but_rehydrate_and_commit_do_not():
     )[0]
     assert "bump_plan_generation" not in skip
     assert "market_asof=_decision_market_asof" in skip
+    assert "reservation_market_asof=_reservation_market_asof(meta)" in skip
     assert "open_reservations=_decision_open_reservations" in skip
     assert "retain_checked_ids_for_plan" in skip
     assert "_clear_stale_checklist_widget_keys" in skip
@@ -229,6 +238,7 @@ def test_reconcile_bumps_plan_but_rehydrate_and_commit_do_not():
     assert "bump_plan_generation" not in commit
     assert "checked_ids" not in commit
     assert "market_asof=_decision_market_asof" in commit
+    assert "reservation_market_asof=_reservation_market_asof(meta)" in commit
     assert "open_reservations=_decision_open_reservations" in commit
     assert "확정 취소 (다시 검토)" in commit
     assert "cancel_committed_instruction" in commit
@@ -337,6 +347,21 @@ def test_cancel_buy_reservation_warning_copy():
     )
     assert [row["ticker"] for row in rows] == ["RCEL"]
     assert rows[0]["qty"] == 34.0
+
+
+def test_reservation_market_asof_morning_empty_meta_uses_prior_session(monkeypatch):
+    """08:30 with empty meta must not expire today's reservation via calendar today."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    import app as app_mod
+
+    monkeypatch.setattr(app_mod, "_load_json", lambda path: {})
+    now = datetime(2026, 12, 29, 8, 30, tzinfo=ZoneInfo("Asia/Seoul"))
+    got = app_mod._reservation_market_asof({}, now_kst=now)
+    assert got["KR"] != "2026-12-29"
+    assert got["US"] != "2026-12-29"
+    assert got == {"KR": "2026-12-28", "US": "2026-12-28"}
 
 
 def test_ui_charts_fig_smoke():

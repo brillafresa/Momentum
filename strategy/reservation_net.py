@@ -28,15 +28,30 @@ def _date_prefix(raw: object) -> Optional[str]:
     return text or None
 
 
+def _reservation_market(row: ReservationOrder) -> str:
+    """Normalize the row market to KR or US, inferring from the ticker suffix."""
+    market = str(getattr(row, "market", "") or "").strip().upper()
+    if market in {"KR", "US"}:
+        return market
+    ticker = str(getattr(row, "ticker", "") or "").strip().upper()
+    if ticker.endswith(".KS") or ticker.endswith(".KQ"):
+        return "KR"
+    return "US"
+
+
 def is_open_reservation(
     row: ReservationOrder,
     *,
     asof: Optional[str] = None,
+    market_asof: Optional[Mapping[str, Any]] = None,
 ) -> bool:
     """True when the row should suppress a matching new intent / count as reserved.
 
     ``asof`` (YYYY-MM-DD): reservations whose execution ``target_date`` is strictly
     before asof are treated as past / stale and do not stay open.
+    ``market_asof`` (``KR``/``US`` closed session dates): after that market's
+    close, a reservation whose ``target_date`` is on or before the closed day
+    is expired. ``market_asof=None`` keeps the calendar-only contract.
     """
     if bool(getattr(row, "is_error", False)):
         return False
@@ -49,10 +64,15 @@ def is_open_reservation(
     # still live (e.g. 정상 / 접수완료), treat as open so we never double-book.
     if qty > 0 and (qty - filled) <= 1e-9:
         return False
+    target = _date_prefix(getattr(row, "target_date", None))
     if asof:
         asof_day = _date_prefix(asof)
-        target = _date_prefix(getattr(row, "target_date", None))
         if asof_day and target and target < asof_day:
+            return False
+    if market_asof:
+        market = _reservation_market(row)
+        closed_day = _date_prefix(market_asof.get(market))
+        if closed_day and target and target <= closed_day:
             return False
     if status and status not in _OPEN_STATUS_EXACT:
         # Unknown non-closed label: still conservative — keep as open.
@@ -64,11 +84,12 @@ def open_reservation_keys(
     reservations: Sequence[ReservationOrder],
     *,
     asof: Optional[str] = None,
+    market_asof: Optional[Mapping[str, Any]] = None,
 ) -> Set[Tuple[str, str]]:
     """Return ``{(ticker, SIDE)}`` for open reservations."""
     out: Set[Tuple[str, str]] = set()
     for row in reservations:
-        if not is_open_reservation(row, asof=asof):
+        if not is_open_reservation(row, asof=asof, market_asof=market_asof):
             continue
         ticker = str(getattr(row, "ticker", "") or "").strip()
         side = str(getattr(row, "side", "") or "").strip().upper()
@@ -83,12 +104,13 @@ def filter_intents_against_reservations(
     reservations: Sequence[ReservationOrder],
     *,
     asof: Optional[str] = None,
+    market_asof: Optional[Mapping[str, Any]] = None,
 ) -> Tuple[List[OrderIntent], List[OrderIntent]]:
     """Drop intents already covered by an open reservation of the same side.
 
     Returns ``(kept, suppressed)``.
     """
-    covered = open_reservation_keys(reservations, asof=asof)
+    covered = open_reservation_keys(reservations, asof=asof, market_asof=market_asof)
     if not covered:
         return list(intents), []
     kept: List[OrderIntent] = []
@@ -122,10 +144,11 @@ def find_conflicting_buy_reservations(
     reservations: Sequence[ReservationOrder],
     *,
     asof: Optional[str] = None,
+    market_asof: Optional[Mapping[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """Match SELL intents to live BUY reservations on the same ticker.
 
-    Cancelled, filled, error, or ``target_date`` < ``asof`` BUY rows do not match.
+    Cancelled, filled, error, calendar-stale, or market-closed BUY rows do not match.
     Same-side netting is unchanged; this helper only reports opposite-side conflicts.
     """
     sell_by_ticker: Dict[str, Any] = {}
@@ -142,7 +165,7 @@ def find_conflicting_buy_reservations(
     out: List[Dict[str, Any]] = []
     seen: Set[Tuple[str, str, str]] = set()
     for row in reservations or []:
-        if not is_open_reservation(row, asof=asof):
+        if not is_open_reservation(row, asof=asof, market_asof=market_asof):
             continue
         side = str(getattr(row, "side", "") or "").strip().upper()
         if side != "BUY":

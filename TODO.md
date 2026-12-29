@@ -1,13 +1,20 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-26** (KST) · 제품 버전 **v6.1.13**
+> 최종 갱신: **2026-12-29** (KST) · 제품 버전 **v6.1.14**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-29 — v6.1.14 장 마감 뒤 예약 만료
+
+- [x] 0632/9453 실행 종료일이 시장 마감일 이하이면 open이 아님 · 다음 매도 상계·분할 경과일·2차 `RESERVED_OK` 오판 수정
+- [x] `_reservation_market_asof`는 배치 meta와 완료 세션의 늦은 날 · 아침 빈 meta는 달력 오늘로 되돌리지 않음
+- [x] pytest 621 passed / 1 skipped · `check_momentum_sync --strict-fms` IN SYNC
+- [x] SemVer patch v6.1.14 · 운용 CSV/원장 미수정 · 커밋·푸시 없음
 
 ### 2026-12-26 — v6.1.13 예약매수 취소 이행 검증
 

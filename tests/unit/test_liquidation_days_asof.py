@@ -176,6 +176,100 @@ def test_live_sell_reservation_does_not_increment():
     assert pos.last_liq_asof == "2026-12-23"
 
 
+def test_expired_kr_sell_reservation_after_close_advances_days():
+    """After KR close, a same-day 0632 window must not freeze liquidation days."""
+    rules = ChampionRules(liquidation_days=20)
+    state = PortfolioState(
+        positions={
+            "293490.KQ": _out_pos(
+                "293490.KQ",
+                market="KR",
+                shares=108,
+                liquidation_start_shares=156,
+                liquidation_start_val_krw=1_689_480.0,
+                liquidation_days_passed=15,
+                last_liq_asof="2026-12-24",
+            )
+        }
+    )
+    snap = _snap({"293490.KQ": _hold_row(Close_KRW=10_000.0, Close=10_000.0)})
+    expired = ReservationOrder(
+        ticker="293490.KQ",
+        name="카카오게임즈",
+        market="KR",
+        side="SELL",
+        qty=8.0,
+        filled_qty=0.0,
+        status="정상",
+        reservation_id="r1",
+        target_date="2026-12-28",
+        is_error=False,
+    )
+    res = run_daily_decision(
+        state,
+        100_000_000,
+        50_000_000,
+        snap,
+        {"KR": "NORMAL", "US": "NORMAL"},
+        [],
+        rules=rules,
+        asof="2026-12-28",
+        market_asof={"KR": "2026-12-28", "US": "2026-12-25"},
+        reservation_market_asof={"KR": "2026-12-28", "US": "2026-12-25"},
+        open_reservations=[expired],
+    )
+    pos = res.next_state.positions["293490.KQ"]
+    assert pos.liquidation_days_passed == 16
+    assert pos.last_liq_asof == "2026-12-28"
+    assert _sell_qty(res, "293490.KQ") > 0
+
+
+def test_next_day_kr_sell_reservation_still_freezes_days_after_close():
+    rules = ChampionRules(liquidation_days=20)
+    state = PortfolioState(
+        positions={
+            "293490.KQ": _out_pos(
+                "293490.KQ",
+                market="KR",
+                shares=108,
+                liquidation_start_shares=156,
+                liquidation_start_val_krw=1_689_480.0,
+                liquidation_days_passed=15,
+                last_liq_asof="2026-12-24",
+            )
+        }
+    )
+    snap = _snap({"293490.KQ": _hold_row(Close_KRW=10_000.0, Close=10_000.0)})
+    live = ReservationOrder(
+        ticker="293490.KQ",
+        name="카카오게임즈",
+        market="KR",
+        side="SELL",
+        qty=8.0,
+        filled_qty=0.0,
+        status="정상",
+        reservation_id="r2",
+        target_date="2026-12-29",
+        is_error=False,
+    )
+    res = run_daily_decision(
+        state,
+        100_000_000,
+        50_000_000,
+        snap,
+        {"KR": "NORMAL", "US": "NORMAL"},
+        [],
+        rules=rules,
+        asof="2026-12-28",
+        market_asof={"KR": "2026-12-28", "US": "2026-12-25"},
+        reservation_market_asof={"KR": "2026-12-28", "US": "2026-12-25"},
+        open_reservations=[live],
+    )
+    pos = res.next_state.positions["293490.KQ"]
+    assert pos.liquidation_days_passed == 15
+    assert pos.last_liq_asof == "2026-12-24"
+
+
 def test_day18_confirm_then_same_asof_recall_stays_slice():
     rules = ChampionRules(liquidation_days=20)
     state = PortfolioState(

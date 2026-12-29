@@ -1037,3 +1037,90 @@ def test_cancel_buy_empty_plan_keeps_sell_buy_items():
     assert len(vr.items) == 1
     assert vr.items[0].category == "sell"
     assert vr.items[0].status == VerifyStatus.MISSING.value
+
+
+def _kr_sell_res(ticker: str, target_date: str) -> ReservationOrder:
+    return ReservationOrder(
+        ticker=ticker,
+        name=ticker,
+        market="KR",
+        side="SELL",
+        qty=2.0,
+        filled_qty=0.0,
+        status="정상",
+        reservation_id="k1",
+        target_date=target_date,
+        is_error=False,
+    )
+
+
+def test_verify_expired_kr_0632_after_close_is_missing_not_reserved_ok():
+    """After KR close, a leftover 2026-12-28 0632 row must not count as reserved."""
+    ticker = "035900.KQ"
+    pre = HtsParseResult(holdings=[_kr_holding(ticker, 25)])
+    post = HtsParseResult(
+        holdings=[_kr_holding(ticker, 25)],
+        reservations=[_kr_sell_res(ticker, "2026-12-28")],
+        loaded_reservation_markets=["KR"],
+    )
+    plan = ExecutionPlan(
+        scheduled_sells=[
+            OrderIntent(ticker, "SELL", 2, "SCHEDULED", "SCHEDULED_LIQ", market="KR"),
+        ]
+    )
+    vr = verify_execution(
+        plan,
+        pre_parse=pre,
+        post_parse=post,
+        asof="2026-12-28",
+        market_asof={"KR": "2026-12-28", "US": "2026-12-25"},
+    )
+    assert vr.items[0].status == VerifyStatus.MISSING.value
+    assert vr.items[0].status != VerifyStatus.RESERVED_OK.value
+
+
+def test_verify_new_kr_0632_after_close_is_reserved_ok():
+    ticker = "035900.KQ"
+    pre = HtsParseResult(holdings=[_kr_holding(ticker, 25)])
+    post = HtsParseResult(
+        holdings=[_kr_holding(ticker, 25)],
+        reservations=[_kr_sell_res(ticker, "2026-12-29")],
+        loaded_reservation_markets=["KR"],
+    )
+    plan = ExecutionPlan(
+        scheduled_sells=[
+            OrderIntent(ticker, "SELL", 2, "SCHEDULED", "SCHEDULED_LIQ", market="KR"),
+        ]
+    )
+    vr = verify_execution(
+        plan,
+        pre_parse=pre,
+        post_parse=post,
+        asof="2026-12-28",
+        market_asof={"KR": "2026-12-28", "US": "2026-12-25"},
+    )
+    assert vr.items[0].status == VerifyStatus.RESERVED_OK.value
+
+
+def test_build_plan_after_kr_close_does_not_net_expired_sell():
+    intents = [
+        OrderIntent("035900.KQ", "SELL", 2, "SCHEDULED", "SCHEDULED_LIQ", market="KR")
+    ]
+    plan = build_execution_plan(
+        intents,
+        PortfolioState(positions={}),
+        existing_auto_orders=[],
+        open_reservations=[_kr_sell_res("035900.KQ", "2026-12-28")],
+        asof="2026-12-28",
+        market_asof={"KR": "2026-12-28", "US": "2026-12-25"},
+    )
+    assert [i.ticker for i in plan.scheduled_sells] == ["035900.KQ"]
+    live_plan = build_execution_plan(
+        intents,
+        PortfolioState(positions={}),
+        existing_auto_orders=[],
+        open_reservations=[_kr_sell_res("035900.KQ", "2026-12-29")],
+        asof="2026-12-28",
+        market_asof={"KR": "2026-12-28", "US": "2026-12-25"},
+    )
+    assert live_plan.scheduled_sells == []

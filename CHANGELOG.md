@@ -5,6 +5,20 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.1.14] - 2026-12-29
+
+### 수정
+
+- **장 마감 뒤 예약 만료**: 0632/9453 실행 종료일이 해당 시장의 마감일 이하이면 예약을 더 이상 살아 있는 주문으로 보지 않는다. 한국 장 마감 뒤에도 당일 0632가 다음 매도 지시를 상계하고 분할 경과일을 멈추며, 2차 검증이 만료 행으로 `RESERVED_OK`를 내던 문제를 고친다. 캘린더 `asof`의 `target < today` 가드는 유지하고, `market_asof`가 없으면 이전과 같이 동작한다. 콕핏의 예약 기준일은 배치 meta와 직전 완료 세션 중 늦은 날을 쓰며, 아침 08:30·빈 meta에서 달력 오늘로 되돌리지 않는다. 새 예약은 실행일이 마감일보다 뒤일 때만 살아 있다.
+
+### 테스트
+
+- `test_reservation_net` / `test_liquidation_days_asof` / `test_order_planner_and_verifier` / `test_app_v6_smoke`: 16:00 KST 당일 0632 만료 · 익일 0632 유지 · 같은 시각 US 9453 유지 · 다음 날 아침 US 만료·KR 유지 · 만료 행만 있으면 검증 `MISSING` · 08:30 빈 meta는 직전 완료 세션.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.14에 맞춤. 장 마감 뒤에는 그 시장 당일 예약 창이 끝난 주문으로 본다고 운용 매뉴얼에 적음.
+
 ## [6.1.13] - 2026-12-26
 
 ### 수정

@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.1.13
+# KRW Momentum Radar - v6.1.14
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -36,6 +36,7 @@ from strategy.ops_performance import (
     list_ledger_months,
     pack_ops_performance_range,
 )
+from strategy.completed_bars import last_completed_session_date
 from strategy.order_planner import build_execution_plan, round_tick
 from strategy.reservation_net import filter_intents_against_reservations
 from strategy.rules import ChampionRules
@@ -111,7 +112,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.1.13", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.1.14", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -146,7 +147,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.1.13")
+st.title("⚡ KRW Momentum Radar v6.1.14")
 
 
 def _on_detail_nav(sym: str, idx: int) -> None:
@@ -333,7 +334,13 @@ def _fallback_reserve_paths(day: str) -> tuple[Optional[Path], Optional[Path]]:
     return kr, us
 
 
-def _build_plan(decision, parsed, *, asof: Optional[str] = None) -> ExecutionPlan:
+def _build_plan(
+    decision,
+    parsed,
+    *,
+    asof: Optional[str] = None,
+    market_asof: Optional[Mapping[str, Any]] = None,
+) -> ExecutionPlan:
     """Build plan with open 0632/9453 reservations netted out."""
     day = asof or getattr(decision.next_state, "asof", None) or ""
     return build_execution_plan(
@@ -343,6 +350,7 @@ def _build_plan(decision, parsed, *, asof: Optional[str] = None) -> ExecutionPla
         rules=ChampionRules(),
         open_reservations=list(getattr(parsed, "reservations", None) or []),
         asof=day or None,
+        market_asof=market_asof,
     )
 
 
@@ -359,6 +367,39 @@ def _decision_market_asof(today: str, meta: Optional[Mapping[str, Any]] = None) 
     kr = str(src.get("kr_asof_date") or "").strip() or today
     us = str(src.get("us_asof_date") or "").strip() or today
     return {"KR": kr, "US": us}
+
+
+def _valid_session_date(raw: object) -> str:
+    """Return YYYY-MM-DD when ``raw`` looks like a session date, else empty."""
+    text = str(raw or "").strip()
+    if len(text) >= 10 and text[4] in "-/.":
+        return text[:10].replace("/", "-").replace(".", "-")
+    return ""
+
+
+def _reservation_market_asof(
+    meta: Optional[Mapping[str, Any]] = None,
+    *,
+    now_kst: Optional[datetime] = None,
+) -> Dict[str, str]:
+    """KR/US closed-session dates used to expire 0632/9453 rows after the close.
+
+    Never falls back to calendar today. Morning 08:30 with empty meta keeps
+    today's reservation open because the last completed session is the prior day.
+    """
+    completed = {
+        "KR": last_completed_session_date("KR", now_kst).isoformat(),
+        "US": last_completed_session_date("US", now_kst).isoformat(),
+    }
+    src = dict(meta) if meta is not None else {}
+    if meta is None or not src:
+        src = _load_json(STATE_DIR / "latest_meta.json")
+    out: Dict[str, str] = {}
+    for market, meta_key in (("KR", "kr_asof_date"), ("US", "us_asof_date")):
+        meta_day = _valid_session_date(src.get(meta_key))
+        closed = completed[market]
+        out[market] = max(meta_day, closed) if meta_day else closed
+    return out
 
 
 def _decision_open_reservations(parsed: Any) -> list:
@@ -412,6 +453,8 @@ def _rehydrate_preview_from_disk(
         asof=day,
     )
     live_gates = _live_gates(gates)
+    meta = _load_json(STATE_DIR / "latest_meta.json")
+    res_asof = _reservation_market_asof(meta)
     decision = run_daily_decision(
         recon,
         parsed.equity_krw,
@@ -423,9 +466,10 @@ def _rehydrate_preview_from_disk(
         dry_run=True,
         asof=day,
         market_asof=_decision_market_asof(day),
+        reservation_market_asof=res_asof,
         open_reservations=_decision_open_reservations(parsed),
     )
-    plan = _build_plan(decision, parsed, asof=day)
+    plan = _build_plan(decision, parsed, asof=day, market_asof=res_asof)
     st.session_state["preview_parse"] = parsed
     st.session_state["preview_decision"] = decision
     st.session_state["reconciled_state"] = recon
@@ -488,6 +532,8 @@ def _rebuild_preview_after_commit_cancel(
         asof=day,
     )
     live_gates = _live_gates(gates)
+    meta = _load_json(STATE_DIR / "latest_meta.json")
+    res_asof = _reservation_market_asof(meta)
     decision = run_daily_decision(
         recon,
         parsed.equity_krw,
@@ -499,9 +545,10 @@ def _rebuild_preview_after_commit_cancel(
         dry_run=True,
         asof=day,
         market_asof=_decision_market_asof(day),
+        reservation_market_asof=res_asof,
         open_reservations=_decision_open_reservations(parsed),
     )
-    plan = _build_plan(decision, parsed, asof=day)
+    plan = _build_plan(decision, parsed, asof=day, market_asof=res_asof)
     st.session_state["preview_parse"] = parsed
     st.session_state["preview_decision"] = decision
     st.session_state["preview_plan"] = plan
@@ -1283,11 +1330,16 @@ with tab1:
                 dry_run=True,
                 asof=today,
                 market_asof=_decision_market_asof(today, meta),
+                reservation_market_asof=_reservation_market_asof(meta),
                 open_reservations=_decision_open_reservations(parsed),
             )
-            plan = _build_plan(decision, parsed, asof=today)
+            res_asof = _reservation_market_asof(meta)
+            plan = _build_plan(decision, parsed, asof=today, market_asof=res_asof)
             _kept, suppressed = filter_intents_against_reservations(
-                decision.intents, parsed.reservations, asof=today
+                decision.intents,
+                parsed.reservations,
+                asof=today,
+                market_asof=res_asof,
             )
             session["hts_summary"] = {
                 "equity_krw": parsed.equity_krw,
@@ -1521,9 +1573,15 @@ with tab1:
                         dry_run=True,
                         asof=today,
                         market_asof=_decision_market_asof(today, meta),
+                        reservation_market_asof=_reservation_market_asof(meta),
                         open_reservations=_decision_open_reservations(parsed),
                     )
-                    plan = _build_plan(decision, parsed, asof=today)
+                    plan = _build_plan(
+                        decision,
+                        parsed,
+                        asof=today,
+                        market_asof=_reservation_market_asof(meta),
+                    )
                     session["gates"] = live_gates
                     # Same decision/plan for disk session and Streamlit preview so
                     # the review list, charts, and buy instructions stay aligned
@@ -1612,9 +1670,15 @@ with tab1:
             dry_run=False,
             asof=today,
             market_asof=_decision_market_asof(today, meta),
+            reservation_market_asof=_reservation_market_asof(meta),
             open_reservations=_decision_open_reservations(parsed),
         )
-        plan = _build_plan(decision, parsed, asof=today)
+        plan = _build_plan(
+            decision,
+            parsed,
+            asof=today,
+            market_asof=_reservation_market_asof(meta),
+        )
         session["gates"] = live_gates
         save_portfolio_state(decision.next_state, STATE_DIR / "portfolio_state.json")
         run_id = next_run_id(AUDIT_DIR, today)
@@ -1820,7 +1884,11 @@ with tab1:
                     ignored_tickers=tuple(settings.get("ignored_tickers") or ["2563"]),
                 )
                 vr = verify_execution(
-                    plan, pre_parse=pre, post_parse=post, asof=today
+                    plan,
+                    pre_parse=pre,
+                    post_parse=post,
+                    asof=today,
+                    market_asof=_reservation_market_asof(meta),
                 )
                 session["verify_result"] = vr.to_dict()
                 save_session(STATE_DIR, session)
