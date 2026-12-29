@@ -22,7 +22,12 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "포트폴리오 현황" in src
     assert "이력 · 감사 · 설정" in src
     assert "배치 · 연속성" in src
-    assert "v6.1.14" in src
+    assert "v6.1.15" in src
+    assert "v6.1.14" not in src
+    recon_calls = src.split("recon = reconcile_state(")[1:]
+    assert len(recon_calls) == 3
+    for call in recon_calls:
+        assert "market_asof=_decision_market_asof(" in call.split("live_gates")[0].split("session_gates")[0]
     assert "v6.1.13" not in src
     assert "v6.1.12" not in src
     assert "v6.1.11" not in src

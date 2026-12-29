@@ -1,7 +1,7 @@
 """v6.1.8 T2 daily decision engine (BTM Steps 1–5, no rescue).
 
 Operates on ``PortfolioState`` + batch snapshot DataFrame. Never writes files.
-First trailing fire matches the frozen v2.0.0 path. After a confirmed trail,
+Trailing arms on today's MED3. After a confirmed trail,
 ``prev_hwm`` stores that day's fire HWM and rearm requires a strict MED3 breakout.
 Open BUY reservations occupy IN slots. Force circulation runs at most once per
 decision as-of unless a KR or US market as-of strictly advances.
@@ -35,7 +35,9 @@ from strategy.reservation_net import find_conflicting_buy_reservations, open_res
 from strategy.rules import ChampionRules
 from strategy.trailing import (
     apply_confirmed_trail_fill,
+    effective_post_entry_med3,
     refresh_trail_after_hold,
+    snapshot_row_asof,
     t2_legacy_locked,
     trail_can_fire,
 )
@@ -238,6 +240,30 @@ def _market_asof_for(
         if raw:
             return _norm_asof(raw)
     return _norm_asof(asof)
+
+
+def _entry_placeholder(
+    ticker: str,
+    entry_date: str,
+    market_asof: Optional[Mapping[str, Any]],
+    cur_asof: str,
+) -> PositionState:
+    """IN placeholder for a new entry; closes up to ``entry_market_asof`` are pre-entry."""
+    placeholder_pos = PositionState(
+        ticker=ticker,
+        market=_infer_market(ticker),
+        slot_status=SlotStatus.IN.value,
+        shares=0,
+        avg_price=0.0,
+        entry_date=entry_date,
+        trailing_disarmed=False,
+        post_entry_closes=[],
+    )
+    if market_asof is not None:
+        placeholder_pos.entry_market_asof = (
+            _market_asof_for(placeholder_pos, ticker, market_asof, cur_asof) or None
+        )
+    return placeholder_pos
 
 
 def _meta_asof(meta: Mapping[str, Any], key: str) -> str:
@@ -474,9 +500,20 @@ def run_daily_decision(
             del next_state.positions[ticker]
             continue
 
-        # Trailing: first fire uses HWM >= avg*1.10; T2 rearm uses MED3 vs prev_hwm.
+        # Trailing: arm on today's MED3 >= avg*1.10; T2 rearm uses MED3 vs prev_hwm.
+        eff_med3 = med3
+        if pos.post_entry_closes is not None:
+            eff_med3 = effective_post_entry_med3(
+                pos,
+                med3,
+                close=close,
+                row_asof=snapshot_row_asof(row, pos, market_asof),
+            )
+            if eff_med3 is None:
+                pos.trailing_armed = False
+                continue
         act_pct = float(rules.trail_activation_pct)
-        armed = trail_can_fire(pos, med3=med3, avg=avg, act_pct=act_pct)
+        armed = trail_can_fire(pos, med3=eff_med3, avg=avg, act_pct=act_pct)
         hwm = float(pos.highest_3d_median or 0.0)
         fired_today = False
         if armed and low is not None and hwm > 0:
@@ -502,14 +539,14 @@ def run_daily_decision(
                     hard_stopped.add(ticker)
                     del next_state.positions[ticker]
                     continue
-                apply_confirmed_trail_fill(pos, hwm, med3)
+                apply_confirmed_trail_fill(pos, hwm, eff_med3)
                 pos.shares = int(pos.shares) - qty
         # Raise HWM after the fire check. Same-day refill is not allowed.
         if ticker in next_state.positions and not fired_today:
             if t2_legacy_locked(pos):
                 pos.trailing_armed = False
             else:
-                refresh_trail_after_hold(pos, med3=med3, avg=avg, act_pct=act_pct)
+                refresh_trail_after_hold(pos, med3=eff_med3, avg=avg, act_pct=act_pct)
 
     # ----- Step 2: trend exit + IN buy sizing -----
     buy_capital_needed = 0.0
@@ -899,6 +936,18 @@ def run_daily_decision(
                 if mkt_asof:
                     pos.last_liq_asof = mkt_asof
 
+    # Unfilled placeholders carried over: move the pre-entry cutoff forward.
+    if market_asof is not None:
+        for ticker, pos in next_state.positions.items():
+            if int(pos.shares or 0) > 0:
+                continue
+            current = _market_asof_for(pos, ticker, market_asof, cur_asof)
+            previous = _norm_asof(pos.entry_market_asof)
+            if current and (not previous or current > previous):
+                pos.entry_market_asof = current
+            if pos.post_entry_closes is None:
+                pos.post_entry_closes = []
+
     seen_buy: Set[str] = set()
     for ticker in potential_buys + new_buys:
         if ticker in seen_buy or ticker in blocked_from_buy or ticker in hard_stopped:
@@ -936,25 +985,15 @@ def run_daily_decision(
         )
         # seed new entries into next_state as IN placeholders (shares unchanged until fill)
         if ticker not in next_state.positions:
-            next_state.positions[ticker] = PositionState(
-                ticker=ticker,
-                market=_infer_market(ticker),
-                slot_status=SlotStatus.IN.value,
-                shares=0,
-                avg_price=0.0,
-                entry_date=next_state.asof or asof,
+            next_state.positions[ticker] = _entry_placeholder(
+                ticker, next_state.asof or asof, market_asof, cur_asof
             )
 
     # Unfilled reserved buys keep an IN placeholder so they occupy a slot overnight.
     for ticker in pending_entry_buys:
         if ticker not in next_state.positions:
-            next_state.positions[ticker] = PositionState(
-                ticker=ticker,
-                market=_infer_market(ticker),
-                slot_status=SlotStatus.IN.value,
-                shares=0,
-                avg_price=0.0,
-                entry_date=next_state.asof or asof,
+            next_state.positions[ticker] = _entry_placeholder(
+                ticker, next_state.asof or asof, market_asof, cur_asof
             )
 
     # HOLD defaults

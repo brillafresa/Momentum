@@ -1,13 +1,22 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-29** (KST) · 제품 버전 **v6.1.14**
+> 최종 갱신: **2026-12-29** (KST) · 제품 버전 **v6.1.15**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-29 — v6.1.15 당일 MED3 무장 · 매수 후 종가
+
+- [x] 트레일링 무장을 매일 당일 MED3 ≥ 평단×1.10으로 재평가 · T2 돌파 대기는 `trailing_disarmed`로 분리
+- [x] 신규 체결 종목은 `entry_market_asof` 이후 완료 종가만 `post_entry_closes`에 누적 · 기존 보유는 스냅샷 MED3 유지
+- [x] 옛 JSON의 미체결 플레이스홀더는 빈 `post_entry_closes`로 전환 · 남은 미체결 플레이스홀더는 `entry_market_asof` 전진
+- [x] `reconcile_state(market_asof=...)` · 콕핏 세 호출부 연결
+- [x] pytest 646 passed / 1 skipped · `check_momentum_sync --strict-fms` IN SYNC
+- [x] SemVer patch v6.1.15 · 운용 CSV/원장 미수정 · 커밋·푸시 없음
 
 ### 2026-12-29 — v6.1.14 장 마감 뒤 예약 만료
 

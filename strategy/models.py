@@ -101,6 +101,16 @@ class PositionState:
     liquidation_days_passed: int = 0
     last_liq_asof: Optional[str] = None
     prev_hwm: Optional[float] = None
+    trailing_disarmed: Optional[bool] = None
+    entry_market_asof: Optional[str] = None
+    post_entry_closes: Optional[List[Dict[str, Any]]] = None
+
+    def __post_init__(self) -> None:
+        """Resolve an unset T2 disarm flag from the legacy sold/armed pair."""
+        if self.trailing_disarmed is None:
+            self.trailing_disarmed = bool(self.trailing_sold and not self.trailing_armed)
+        else:
+            self.trailing_disarmed = bool(self.trailing_disarmed)
 
     @property
     def is_in(self) -> bool:
@@ -126,6 +136,25 @@ class PositionState:
             raw_asof = data.get("last_liq_asof")
             text = str(raw_asof).strip() if raw_asof is not None else ""
             data["last_liq_asof"] = text or None
+        if data.get("trailing_disarmed") is None:
+            data["trailing_disarmed"] = bool(
+                data.get("trailing_sold") and not data.get("trailing_armed")
+            )
+        else:
+            data["trailing_disarmed"] = bool(data["trailing_disarmed"])
+        raw_entry = data.get("entry_market_asof")
+        entry_text = str(raw_entry).strip() if raw_entry is not None else ""
+        data["entry_market_asof"] = entry_text or None
+        raw_closes = data.get("post_entry_closes")
+        if "post_entry_closes" not in raw and (_coerce_optional_float(data.get("shares", 0)) or 0) <= 0:
+            # Legacy unfilled placeholder: start collecting post-entry closes.
+            data["post_entry_closes"] = []
+        elif isinstance(raw_closes, (list, tuple)):
+            data["post_entry_closes"] = [
+                dict(item) for item in raw_closes if isinstance(item, dict)
+            ]
+        else:
+            data["post_entry_closes"] = None
         return cls(**data)
 
 

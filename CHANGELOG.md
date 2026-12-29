@@ -5,6 +5,23 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.1.15] - 2026-12-29
+
+### 수정
+
+- **당일 MED3 무장 재평가**: 트레일링 무장을 저장된 HWM 대신 매일 당일 MED3 ≥ 평단×1.10으로 판정한다. 고점이 +10%~+18.3% 구간에서 완만히 눌려도 감시주문이 남던 BTM v2.1.0과의 차이를 없앤다. HWM은 계속 최고 MED3를 유지한다.
+- **T2 돌파 대기 분리**: `PositionState.trailing_disarmed`를 추가해 BTM `TrailRearmState.disarmed`와 맞춘다. 재무장 뒤 MED3가 일시 하락했다 회복하면 `prev_hwm`을 다시 넘지 않아도 무장된다. 옛 JSON은 `trailing_sold`이고 비무장이면 True로 읽는다.
+- **신규 체결 종목의 매수 후 MED3**: 신규 편입 플레이스홀더에 `entry_market_asof`와 빈 `post_entry_closes`를 둔다. 체결 뒤에는 그 날짜 이후 완료 raw 종가만 최근 3건까지 쌓아 MED3를 계산하고, 체결 당일 종가 확정 전에는 무장·HWM 갱신을 하지 않는다. 운용 중 플레이스홀더 없이 새로 들어온 종목도 그 시점 종가 1개부터 시작한다. 기존 보유 종목과 빈 원장 부트스트랩은 스냅샷 MED3를 유지한다. 옛 JSON의 미체결 플레이스홀더(`shares == 0`)는 빈 `post_entry_closes`로 읽고, 원장에 남은 미체결 플레이스홀더는 `market_asof`가 있으면 `entry_market_asof`를 현재 시장 완료일로 전진시킨다.
+- `reconcile_state`에 선택 인자 `market_asof`를 추가하고 콕핏의 세 호출부에서 `_decision_market_asof`를 넘긴다. 놓친 트레일 판정의 전일 무장도 전일 MED3를 우선 쓴다.
+
+### 테스트
+
+- `test_t2_trailing_rearm` / `test_state_reconciler` / `test_live_btm_parity` / `test_app_v6_smoke`: MED3 하락 시 DELETE·회복 시 REGISTER · T2 재무장 뒤 일시 하락과 회복 · KR/US 신규 체결의 매수 후 MED3 · 같은 날 재정합 중복 없음 · 옛 원장 하위 호환 · 옛 미체결 플레이스홀더 전환 · 다일 미체결 기준일 전진 · 발화 시 매수 후 MED3로 HWM 리셋 · 새 필드 직렬화.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.15에 맞춤. 운용 매뉴얼에 당일 MED3 무장 재평가와 신규 체결 종목의 매수 후 종가 누적을 적음.
+
 ## [6.1.14] - 2026-12-29
 
 ### 수정

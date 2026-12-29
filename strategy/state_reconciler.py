@@ -12,9 +12,12 @@ from strategy.models import PortfolioState, PositionState, SlotStatus
 from strategy.rules import ChampionRules
 from strategy.trailing import (
     apply_confirmed_trail_fill,
+    effective_post_entry_med3,
     is_trail_armed,
     refresh_trail_after_hold,
+    snapshot_row_asof,
     t2_legacy_locked,
+    track_hwm_from_med3,
     trail_can_fire,
 )
 
@@ -85,6 +88,24 @@ def _infer_market(ticker: str) -> str:
     return "US"
 
 
+def _effective_med3(
+    pos: PositionState,
+    row: Optional[pd.Series],
+    snapshot_med3: float,
+    market_asof: Optional[Mapping[str, Any]],
+) -> Optional[float]:
+    """Snapshot MED3 for legacy holdings; post-entry MED3 for new fills."""
+    if pos.post_entry_closes is None:
+        return snapshot_med3
+    close = row.get("Close") if row is not None else None
+    return effective_post_entry_med3(
+        pos,
+        snapshot_med3,
+        close=close,
+        row_asof=snapshot_row_asof(row, pos, market_asof),
+    )
+
+
 def reconcile_state(
     *,
     on_share_holdings: Mapping[str, Mapping[str, Any]],
@@ -93,15 +114,18 @@ def reconcile_state(
     prior_snapshot: Optional[pd.DataFrame] = None,
     rules: Optional[ChampionRules] = None,
     asof: str = "",
+    market_asof: Optional[Mapping[str, Any]] = None,
 ) -> PortfolioState:
     """Sync ledger with physical on-share holdings.
 
     ``on_share_holdings`` maps ticker → {shares, avg_price, cost_basis_krw, name?, market?}.
+    ``market_asof`` dates a snapshot row that has no ``AsOf_Date``.
 
     Steps:
       1. Drop vanished tickers (clear trailing lock via deletion).
-      2. Auto-init missing on-shares as IN; HWM=MED3 else Close.
-      3. Sync shares/avg/cost; raise HWM from MED3 (T2 keeps tracking while disarmed).
+      2. Auto-init missing on-shares as IN. An empty prior ledger uses HWM=MED3
+         else Close; a live ledger starts new fills on post-entry closes only.
+      3. Sync shares/avg/cost; raise HWM from MED3 and arm on today's MED3.
       4. Missed trailing: armed yesterday and prior Low <= HWM*0.93 →
          shares down ⇒ store prev_hwm, trailing_sold, HWM=MED3; unchanged ⇒ missed_trailing.
          Sold without prev_hwm stays locked and is never backfilled.
@@ -150,22 +174,36 @@ def reconcile_state(
                 missed_trailing=False,
                 entry_date=asof,
                 prev_hwm=None,
+                trailing_disarmed=False,
             )
+            if prior_state.positions:
+                pos.post_entry_closes = []
+                eff_med3 = _effective_med3(pos, row, med3, market_asof)
+                pos.highest_3d_median = float(eff_med3) if eff_med3 is not None else 0.0
+                pos.trailing_armed = eff_med3 is not None and _is_armed(eff_med3, avg)
             next_state.positions[ticker] = pos
             continue
 
         pos = next_state.positions[ticker]
         prev_shares = int(pos.shares)
         prior_hwm = float(pos.highest_3d_median or 0.0)
+        prior_row = _snapshot_row(prior_snapshot, ticker)
+        if pos.post_entry_closes is not None:
+            prior_basis = effective_post_entry_med3(pos, None) or 0.0
+        else:
+            prior_med3 = _finite(
+                prior_row.get("MED3") if prior_row is not None else None,
+                default=float("nan"),
+            )
+            prior_basis = prior_med3 if prior_med3 > 0 else prior_hwm
         if t2_legacy_locked(pos):
             was_armed = False
         elif pos.trailing_sold:
-            was_armed = bool(pos.trailing_armed) and _is_armed(prior_hwm, avg)
+            was_armed = bool(pos.trailing_armed) and _is_armed(prior_basis, avg)
         else:
-            was_armed = _is_armed(prior_hwm, avg)
+            was_armed = _is_armed(prior_basis, avg)
 
         # Missed trailing detection uses prior_snapshot Low vs prior HWM
-        prior_row = _snapshot_row(prior_snapshot, ticker)
         prior_low = _finite(
             prior_row.get("Low") if prior_row is not None else None, default=float("nan")
         )
@@ -177,14 +215,6 @@ def reconcile_state(
             and prior_low <= fired_level + 1e-12
         )
 
-        confirmed_fill = False
-        if missed_condition:
-            if shares < prev_shares:
-                apply_confirmed_trail_fill(pos, prior_hwm, med3)
-                confirmed_fill = True
-            else:
-                pos.missed_trailing = True
-
         # Sync physical fields
         pos.shares = shares
         pos.avg_price = avg
@@ -193,18 +223,28 @@ def reconcile_state(
             pos.name = name
         pos.market = market
 
+        eff_med3 = _effective_med3(pos, row, med3, market_asof)
+
+        confirmed_fill = False
+        if missed_condition:
+            if shares < prev_shares:
+                apply_confirmed_trail_fill(pos, prior_hwm, eff_med3)
+                confirmed_fill = True
+            else:
+                pos.missed_trailing = True
+
         if t2_legacy_locked(pos):
             # Do not invent prev_hwm from the current HWM.
             pos.trailing_armed = False
+            pos.trailing_disarmed = True
         elif confirmed_fill:
             pos.trailing_armed = False
         elif pos.trailing_sold:
-            trail_can_fire(pos, med3=med3, avg=avg, act_pct=act)
-            refresh_trail_after_hold(pos, med3=med3, avg=avg, act_pct=act)
+            trail_can_fire(pos, med3=eff_med3, avg=avg, act_pct=act)
+            refresh_trail_after_hold(pos, med3=eff_med3, avg=avg, act_pct=act)
         else:
-            if med3 > float(pos.highest_3d_median or 0.0):
-                pos.highest_3d_median = med3
-            pos.trailing_armed = _is_armed(float(pos.highest_3d_median or 0.0), avg)
+            track_hwm_from_med3(pos, eff_med3)
+            pos.trailing_armed = eff_med3 is not None and _is_armed(eff_med3, avg)
 
         next_state.positions[ticker] = pos
 

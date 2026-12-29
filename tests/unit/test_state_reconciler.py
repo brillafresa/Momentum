@@ -148,3 +148,212 @@ def test_load_save_roundtrip(tmp_path: Path):
     assert loaded.asof == "2026-12-12"
     assert loaded.positions["AAA"].shares == 1
     assert json.loads(path.read_text(encoding="utf-8"))["asof"] == "2026-12-12"
+
+
+def _placeholder(ticker: str, market: str, entry_asof: str) -> PositionState:
+    return PositionState(
+        ticker=ticker,
+        market=market,
+        shares=0,
+        entry_date=entry_asof,
+        entry_market_asof=entry_asof,
+        post_entry_closes=[],
+    )
+
+
+def _fill(ticker: str, market: str) -> dict:
+    return {ticker: {"shares": 10, "avg_price": 100.0, "cost_basis_krw": 1000.0, "market": market}}
+
+
+def _bar(ticker: str, asof: str, close: float, med3: float) -> pd.DataFrame:
+    return pd.DataFrame.from_dict(
+        {ticker: {"AsOf_Date": asof, "Close": close, "Low": close, "MED3": med3}},
+        orient="index",
+    )
+
+
+def test_kr_placeholder_fill_uses_only_post_entry_closes():
+    t = "005930.KS"
+    state = PortfolioState(positions={t: _placeholder(t, "KR", "2026-12-29")})
+    holdings = _fill(t, "KR")
+
+    state = reconcile_state(
+        on_share_holdings=holdings, prior_state=state,
+        snapshot=_bar(t, "2026-12-29", 120.0, 120.0), asof="2026-12-30",
+    )
+    pos = state.positions[t]
+    assert pos.shares == 10
+    assert pos.post_entry_closes == []
+    assert pos.highest_3d_median == 0.0
+    assert pos.trailing_armed is False
+
+    for asof, close, expected, n in (
+        ("2026-12-30", 102.0, 102.0, 1),
+        ("2026-12-31", 106.0, 104.0, 2),
+        ("2027-01-04", 112.0, 106.0, 3),
+    ):
+        snap = _bar(t, asof, close, 115.0)
+        state = reconcile_state(on_share_holdings=holdings, prior_state=state, snapshot=snap)
+        again = reconcile_state(on_share_holdings=holdings, prior_state=state, snapshot=snap)
+        pos = again.positions[t]
+        assert len(pos.post_entry_closes) == n
+        assert pos.post_entry_closes == state.positions[t].post_entry_closes
+        assert pos.highest_3d_median == expected
+        assert pos.trailing_armed is False
+        state = again
+
+
+def test_us_overnight_fill_uses_only_fill_day_close():
+    state = PortfolioState(positions={"AAA": _placeholder("AAA", "US", "2026-12-28")})
+    out = reconcile_state(
+        on_share_holdings=_fill("AAA", "US"),
+        prior_state=state,
+        snapshot=_bar("AAA", "2026-12-29", 101.0, 118.0),
+        asof="2026-12-30",
+        market_asof={"KR": "2026-12-29", "US": "2026-12-29"},
+    )
+    pos = out.positions["AAA"]
+    assert pos.post_entry_closes == [{"asof": "2026-12-29", "close": 101.0}]
+    assert pos.highest_3d_median == 101.0
+    assert pos.trailing_armed is False
+
+
+def test_market_asof_dates_rows_without_asof_date():
+    state = PortfolioState(positions={"AAA": _placeholder("AAA", "US", "2026-12-28")})
+    snap = _snap(AAA={"MED3": 118.0, "Close": 103.0, "Low": 102.0})
+    stale = reconcile_state(
+        on_share_holdings=_fill("AAA", "US"), prior_state=state, snapshot=snap,
+        market_asof={"KR": "2026-12-29", "US": "2026-12-28"},
+    )
+    assert stale.positions["AAA"].post_entry_closes == []
+    fresh = reconcile_state(
+        on_share_holdings=_fill("AAA", "US"), prior_state=state, snapshot=snap,
+        market_asof={"KR": "2026-12-29", "US": "2026-12-29"},
+    )
+    assert fresh.positions["AAA"].post_entry_closes == [{"asof": "2026-12-29", "close": 103.0}]
+
+
+def test_unfilled_placeholder_does_not_collect_closes():
+    state = PortfolioState(positions={"AAA": _placeholder("AAA", "US", "2026-12-28")})
+    out = reconcile_state(
+        on_share_holdings={"AAA": {"shares": 0, "avg_price": 0.0}},
+        prior_state=state,
+        snapshot=_bar("AAA", "2026-12-29", 120.0, 120.0),
+    )
+    assert out.positions["AAA"].post_entry_closes == []
+    assert out.positions["AAA"].highest_3d_median == 0.0
+
+
+def test_new_ticker_in_live_ledger_starts_post_entry_closes():
+    prior = PortfolioState(positions={"BBB": PositionState(ticker="BBB", shares=3, avg_price=50.0)})
+    holdings = {**_fill("AAA", "US"), "BBB": {"shares": 3, "avg_price": 50.0}}
+    snap = pd.concat([_bar("AAA", "2026-12-29", 101.0, 120.0), _bar("BBB", "2026-12-29", 50.0, 50.0)])
+    out = reconcile_state(on_share_holdings=holdings, prior_state=prior, snapshot=snap)
+    pos = out.positions["AAA"]
+    assert pos.post_entry_closes == [{"asof": "2026-12-29", "close": 101.0}]
+    assert pos.highest_3d_median == 101.0
+    assert pos.trailing_armed is False
+    assert out.positions["BBB"].post_entry_closes is None
+
+    missing = reconcile_state(on_share_holdings=_fill("AAA", "US"), prior_state=prior)
+    assert missing.positions["AAA"].post_entry_closes == []
+    assert missing.positions["AAA"].highest_3d_median == 0.0
+    assert missing.positions["AAA"].trailing_armed is False
+
+    boot = reconcile_state(
+        on_share_holdings=_fill("AAA", "US"), prior_state=PortfolioState(), snapshot=snap
+    )
+    assert boot.positions["AAA"].post_entry_closes is None
+    assert boot.positions["AAA"].highest_3d_median == 120.0
+
+
+def test_reconciler_arms_on_current_med3_and_keeps_hwm():
+    prior = PortfolioState(
+        positions={"AAA": PositionState(
+            ticker="AAA", shares=10, avg_price=100.0, highest_3d_median=115.0, trailing_armed=True,
+        )}
+    )
+    out = reconcile_state(
+        on_share_holdings=_fill("AAA", "US"), prior_state=prior,
+        snapshot=_bar("AAA", "2026-12-29", 108.0, 108.0),
+    )
+    pos = out.positions["AAA"]
+    assert pos.highest_3d_median == 115.0
+    assert pos.trailing_armed is False
+    assert pos.trailing_disarmed is False
+
+
+def test_missed_trailing_uses_prior_med3_with_hwm_fallback():
+    prior = PortfolioState(
+        positions={"AAA": PositionState(
+            ticker="AAA", shares=10, avg_price=100.0, highest_3d_median=115.0,
+        )}
+    )
+    snap = _snap(AAA={"MED3": 108.0, "Close": 108.0, "Low": 107.0})
+    holdings = _fill("AAA", "US")
+    out = reconcile_state(
+        on_share_holdings=holdings, prior_state=prior, snapshot=snap,
+        prior_snapshot=_snap(AAA={"Low": 106.0, "MED3": 108.0}),
+    )
+    assert out.positions["AAA"].missed_trailing is False
+    fallback = reconcile_state(
+        on_share_holdings=holdings, prior_state=prior, snapshot=snap,
+        prior_snapshot=_snap(AAA={"Low": 106.0}),
+    )
+    assert fallback.positions["AAA"].missed_trailing is True
+
+
+def test_reconciler_t2_dip_and_recovery_keeps_rearmed_state():
+    prior = PortfolioState(
+        positions={"AAA": PositionState(
+            ticker="AAA", shares=10, avg_price=100.0, highest_3d_median=115.0,
+            trailing_sold=True, prev_hwm=120.0,
+        )}
+    )
+    assert prior.positions["AAA"].trailing_disarmed is True
+    state = prior
+    for med3, armed in ((125.0, True), (108.0, False), (112.0, True)):
+        state = reconcile_state(
+            on_share_holdings=_fill("AAA", "US"), prior_state=state,
+            snapshot=_snap(AAA={"MED3": med3, "Close": med3, "Low": med3}),
+        )
+        pos = state.positions["AAA"]
+        assert pos.trailing_armed is armed
+        assert pos.trailing_disarmed is False
+
+
+def test_reconciler_t2_uses_post_entry_med3():
+    prior = PortfolioState(
+        positions={"AAA": PositionState(
+            ticker="AAA", shares=10, avg_price=100.0, highest_3d_median=115.0,
+            trailing_sold=True, prev_hwm=120.0, entry_market_asof="2026-12-28",
+            post_entry_closes=[{"asof": "2026-12-29", "close": 112.0}],
+        )}
+    )
+    out = reconcile_state(
+        on_share_holdings=_fill("AAA", "US"), prior_state=prior,
+        snapshot=_bar("AAA", "2026-12-30", 114.0, 130.0),
+    )
+    pos = out.positions["AAA"]
+    assert pos.trailing_armed is False
+    assert pos.trailing_disarmed is True
+    assert pos.highest_3d_median == 115.0
+
+
+def test_new_fields_survive_roundtrip_and_copy(tmp_path: Path):
+    pos = PositionState(
+        ticker="AAA", shares=6, avg_price=100.0, trailing_sold=True, trailing_armed=False,
+        prev_hwm=120.0, trailing_disarmed=False, entry_market_asof="2026-12-28",
+        post_entry_closes=[{"asof": "2026-12-29", "close": 101.0}],
+    )
+    empty = _placeholder("BBB", "US", "2026-12-28")
+    state = PortfolioState(asof="2026-12-30", positions={"AAA": pos, "BBB": empty})
+    path = tmp_path / "portfolio_state.json"
+    save_portfolio_state(state, path)
+    loaded = load_portfolio_state(path)
+    assert loaded.positions["AAA"] == pos
+    assert loaded.positions["BBB"].post_entry_closes == []
+    copied = state.copy()
+    copied.positions["AAA"].post_entry_closes[0]["close"] = 1.0
+    assert pos.post_entry_closes[0]["close"] == 101.0
+    assert copied.positions["AAA"].trailing_disarmed is False

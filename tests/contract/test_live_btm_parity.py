@@ -1,5 +1,5 @@
 """Offline live-path contracts for v6.0.11 parity fixes, v6.1.0 T2 rearm,
-and v6.1.1 raw-Close decision MED3/EMA.
+v6.1.1 raw-Close decision MED3/EMA, and v6.1.15 MED3 arming and post-entry closes.
 
 These checks do not call the network or ``run_daily_batch``.
 """
@@ -17,11 +17,18 @@ from core.indicators import ema, rolling_close_median
 from run_daily_batch import _voo_krw_series, build_snapshot_frame, upsert_breadth_history
 from strategy.decision_engine import run_daily_decision
 from strategy.hts_parser import parse_0621
-from strategy.models import PortfolioState, PositionState, ReasonCode, SlotStatus
+from strategy.models import (
+    AutoWatchOrder,
+    PortfolioState,
+    PositionState,
+    ReasonCode,
+    SlotStatus,
+)
 from strategy.order_planner import build_execution_plan
 from strategy.regime import RegimeState, evaluate_breadth_from_universe
 from strategy.rules import ChampionRules
-from strategy.state_reconciler import load_portfolio_state
+from strategy.state_reconciler import load_portfolio_state, reconcile_state
+from strategy.trailing import effective_post_entry_med3, trail_can_fire
 
 
 def _mom(symbols: list[str]) -> pd.DataFrame:
@@ -383,3 +390,99 @@ def test_t2_hard_stop_still_frees_slot_same_day():
     )
     assert "AAA" not in res.next_state.positions
     assert res.reason_by_ticker["AAA"] == ReasonCode.EXIT_HARD_STOP.value
+
+
+def _decide(state: PortfolioState, snap: pd.DataFrame, asof: str, **kw):
+    return run_daily_decision(
+        state, 100_000_000, 50_000_000, snap, {"US": "NORMAL", "KR": "NORMAL"}, [],
+        asof=asof, **kw,
+    )
+
+
+def test_trailing_activation_uses_current_med3_not_stale_hwm_alone():
+    """BTM v2.1.0 ChampionStrategyEngine._trailing_is_active: arm on MED3 >= avg*1.10."""
+    state = PortfolioState(
+        positions={
+            "AAA": PositionState(
+                ticker="AAA", shares=10, avg_price=100.0, cost_basis_krw=1000.0,
+                highest_3d_median=115.0, trailing_armed=True,
+            )
+        }
+    )
+    watch = AutoWatchOrder(
+        ticker="AAA", name="AAA", market="US", side="SELL", status="감시중",
+        qty=4, qty_is_pct=False, trigger_price=106.95, reg_no="U1",
+    )
+    dip = _decide(state, _t2_snap(Close=108.0, Low=106.0, MED3=108.0, Close_KRW=108.0), "2026-12-29")
+    pos = dip.next_state.positions["AAA"]
+    assert pos.trailing_armed is False
+    assert pos.trailing_sold is False
+    assert [i for i in dip.intents if i.note == "trailing_stop"] == []
+    plan = build_execution_plan(dip.intents, dip.next_state, [watch])
+    assert [d.action for d in plan.trailing_auto_orders] == ["DELETE"]
+
+    up = _decide(dip.next_state, _t2_snap(Close=111.0, Low=110.0, MED3=111.0, Close_KRW=111.0), "2026-12-30")
+    held = up.next_state.positions["AAA"]
+    assert held.trailing_armed is True
+    assert held.highest_3d_median == 115.0
+    plan2 = build_execution_plan(up.intents, up.next_state, [])
+    assert [d.action for d in plan2.trailing_auto_orders] == ["REGISTER"]
+
+
+def test_t2_lifecycle_matches_btm_rearm_state():
+    """Mirror of BTM TrailingRearmStrategyEngine._trailing_is_active."""
+    pos = PositionState(
+        ticker="AAA", shares=6, avg_price=100.0, highest_3d_median=115.0,
+        trailing_sold=True, trailing_disarmed=True, prev_hwm=120.0,
+    )
+    btm_disarmed = True
+    for med3 in (118.0, 120.0, 125.0, 108.0, 112.0, 109.99, 110.5):
+        plus10 = med3 >= 100.0 * 1.10
+        if btm_disarmed and med3 > 120.0 and plus10:
+            btm_disarmed = False
+        expected = (not btm_disarmed) and plus10
+        assert trail_can_fire(pos, med3=med3, avg=100.0, act_pct=0.10) is expected
+        assert pos.trailing_disarmed is btm_disarmed
+
+
+def test_post_entry_med3_matches_btm_prior_day_window():
+    """Post-entry MED3 follows BTM prior_day_3d_median(on_or_after=first_entry)."""
+    idx = pd.bdate_range("2026-12-22", periods=9)
+    closes = pd.Series([130.0, 128.0, 126.0, 102.0, 106.0, 112.0, 109.0, 115.0, 111.0], index=idx)
+    entry = 3
+    pos = PositionState(
+        ticker="AAA", shares=10, avg_price=100.0,
+        entry_market_asof=idx[entry - 1].date().isoformat(), post_entry_closes=[],
+    )
+    for i in range(entry - 1, len(closes)):
+        window = closes.iloc[entry:i + 1].iloc[-3:]
+        expected = None if window.empty else float(window.median())
+        got = effective_post_entry_med3(
+            pos, 999.0, close=float(closes.iloc[i]), row_asof=idx[i].date()
+        )
+        assert got == expected
+    assert got == pytest_approx(float(rolling_close_median(closes, 3).iloc[-1]))
+
+
+def test_new_entry_flow_excludes_pre_entry_closes():
+    """Placeholder → reconcile → decision keeps pre-entry closes out of trailing."""
+    seed = _t2_snap(FMS=12.0, Close=120.0, Low=119.0, MED3=120.0, Close_KRW=120.0,
+                    AsOf_Date=date(2026, 12, 28))
+    first = _decide(PortfolioState(), seed, "2026-12-29",
+                    market_asof={"KR": "2026-12-28", "US": "2026-12-28"})
+    placeholder = first.next_state.positions["AAA"]
+    assert placeholder.entry_market_asof == "2026-12-28"
+    assert placeholder.post_entry_closes == []
+
+    holdings = {"AAA": {"shares": 10, "avg_price": 100.0, "cost_basis_krw": 1000.0}}
+    snap = _t2_snap(Close=102.0, Low=101.0, MED3=118.0, Close_KRW=102.0,
+                    AsOf_Date=date(2026, 12, 29))
+    mkt = {"KR": "2026-12-29", "US": "2026-12-29"}
+    recon = reconcile_state(
+        on_share_holdings=holdings, prior_state=first.next_state, snapshot=snap,
+        asof="2026-12-30", market_asof=mkt,
+    )
+    out = _decide(recon, snap, "2026-12-30", market_asof=mkt).next_state.positions["AAA"]
+    assert out.post_entry_closes == [{"asof": "2026-12-29", "close": 102.0}]
+    assert out.highest_3d_median == 102.0
+    assert out.trailing_armed is False

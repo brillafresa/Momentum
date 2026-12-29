@@ -3,15 +3,30 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
 
 from strategy.decision_engine import run_daily_decision
-from strategy.models import PortfolioState, PositionState, ReasonCode, SlotStatus
+from strategy.models import (
+    AutoWatchOrder,
+    PortfolioState,
+    PositionState,
+    ReasonCode,
+    ReservationOrder,
+    SlotStatus,
+)
 from strategy.order_planner import build_execution_plan
 from strategy.state_reconciler import load_portfolio_state, reconcile_state
-from strategy.trailing import t2_rearm_ready
+from strategy.trailing import (
+    apply_confirmed_trail_fill,
+    effective_post_entry_med3,
+    record_post_entry_close,
+    refresh_trail_after_hold,
+    t2_rearm_ready,
+    trail_can_fire,
+)
 
 
 def _snap(rows: dict) -> pd.DataFrame:
@@ -348,3 +363,301 @@ def test_reconciler_does_not_backfill_legacy_sold_hwm():
     assert pos.trailing_sold is True
     assert pos.trailing_armed is False
     assert pos.highest_3d_median == 266500.0
+
+
+def _decide(state: PortfolioState, snap: pd.DataFrame, asof: str, **kw):
+    return run_daily_decision(
+        state, 100_000_000, 50_000_000, snap, {"US": "NORMAL", "KR": "NORMAL"}, [],
+        asof=asof, **kw,
+    )
+
+
+def _watch(ticker: str = "AAA", trigger: float = 106.95) -> AutoWatchOrder:
+    return AutoWatchOrder(
+        ticker=ticker,
+        name=ticker,
+        market="US",
+        side="SELL",
+        status="감시중",
+        qty=4,
+        qty_is_pct=False,
+        trigger_price=trigger,
+        reg_no="R1",
+    )
+
+
+def _actions(state: PortfolioState, existing=()) -> list:
+    plan = build_execution_plan([], state, list(existing))
+    return [d.action for d in plan.trailing_auto_orders if d.ticker == "AAA"]
+
+
+def test_med3_dip_disarms_and_recovery_rearms_with_same_hwm():
+    state = PortfolioState(positions={"AAA": _pos(highest_3d_median=115.0)})
+    dip = _snap({"AAA": _row(Close=108.0, Low=106.0, MED3=108.0, Close_KRW=108.0)})
+    res = _decide(state, dip, "2026-12-29")
+    pos = res.next_state.positions["AAA"]
+    assert pos.trailing_armed is False
+    assert pos.trailing_disarmed is False
+    assert pos.trailing_sold is False
+    assert pos.highest_3d_median == 115.0
+    assert [i for i in res.intents if i.note == "trailing_stop"] == []
+    assert _actions(res.next_state, [_watch()]) == ["DELETE"]
+
+    up = _snap({"AAA": _row(Close=111.0, Low=110.0, MED3=111.0, Close_KRW=111.0)})
+    res2 = _decide(res.next_state, up, "2026-12-30")
+    held = res2.next_state.positions["AAA"]
+    assert held.trailing_armed is True
+    assert held.highest_3d_median == 115.0
+    assert _actions(res2.next_state) == ["REGISTER"]
+
+
+def test_missing_med3_does_not_arm():
+    pos = _pos()
+    assert trail_can_fire(pos, med3=None, avg=100.0, act_pct=0.10) is False
+    assert pos.trailing_armed is False
+    pos.trailing_armed = True
+    refresh_trail_after_hold(pos, med3=None, avg=100.0, act_pct=0.10)
+    assert pos.trailing_armed is False
+    assert pos.highest_3d_median == 120.0
+
+
+def test_t2_rearmed_dip_recovers_without_second_breakout():
+    state = PortfolioState(
+        positions={
+            "AAA": _pos(
+                shares=6,
+                highest_3d_median=115.0,
+                trailing_armed=False,
+                trailing_sold=True,
+                trailing_disarmed=True,
+                prev_hwm=120.0,
+            )
+        }
+    )
+    # Low stays above HWM*0.93 on the recovery day so the re-armed state is observable.
+    steps = [(125.0, 125.0, True), (108.0, 108.0, False), (112.0, 117.0, True)]
+    for i, (med3, low, armed) in enumerate(steps):
+        snap = _snap({"AAA": _row(Close=med3, Low=low, MED3=med3, Close_KRW=med3)})
+        res = _decide(state, snap, f"2026-12-{28 + i}")
+        pos = res.next_state.positions["AAA"]
+        assert pos.trailing_armed is armed
+        assert pos.trailing_disarmed is False
+        assert pos.trailing_sold is True
+        assert pos.prev_hwm == 120.0
+        assert pos.highest_3d_median == 125.0
+        state = res.next_state
+
+
+def test_confirmed_fill_sets_disarmed_and_blocks_same_day_rearm():
+    pos = _pos()
+    apply_confirmed_trail_fill(pos, 120.0, 115.0)
+    assert pos.trailing_disarmed is True
+    refresh_trail_after_hold(pos, med3=130.0, avg=100.0, act_pct=0.10)
+    assert pos.trailing_armed is False
+    assert pos.trailing_disarmed is True
+    assert pos.highest_3d_median == 115.0
+
+
+def test_post_entry_med3_helper_windows_and_guards():
+    legacy = _pos()
+    assert effective_post_entry_med3(legacy, 118.0, close=90.0, row_asof="2026-12-30") == 118.0
+    assert legacy.post_entry_closes is None
+
+    pos = _pos(entry_market_asof="2026-12-29", post_entry_closes=[])
+    assert effective_post_entry_med3(pos, 120.0, close=120.0, row_asof="2026-12-29") is None
+    assert record_post_entry_close(pos, float("nan"), "2026-12-30") is False
+    assert record_post_entry_close(pos, 100.0, None) is False
+    assert effective_post_entry_med3(pos, 120.0, close=102.0, row_asof=date(2026, 12, 30)) == 102.0
+    assert effective_post_entry_med3(pos, 120.0, close=106.0, row_asof="2026-12-31") == 104.0
+    assert effective_post_entry_med3(pos, 120.0, close=112.0, row_asof="2027-01-04") == 106.0
+    assert effective_post_entry_med3(pos, 120.0, close=120.0, row_asof="2027-01-05") == 112.0
+    assert [c["asof"] for c in pos.post_entry_closes] == ["2026-12-31", "2027-01-04", "2027-01-05"]
+
+    placeholder = _pos(shares=0, entry_market_asof="2026-12-29", post_entry_closes=[])
+    assert record_post_entry_close(placeholder, 100.0, "2026-12-30") is False
+    assert placeholder.post_entry_closes == []
+
+
+def test_decision_uses_post_entry_med3():
+    state = PortfolioState(
+        positions={
+            "AAA": _pos(
+                highest_3d_median=0.0,
+                trailing_armed=True,
+                entry_market_asof="2026-12-29",
+                post_entry_closes=[],
+            )
+        }
+    )
+    pre = _snap({"AAA": _row(Close=120.0, Low=119.0, MED3=120.0, AsOf_Date="2026-12-29")})
+    res = _decide(state, pre, "2026-12-30")
+    pos = res.next_state.positions["AAA"]
+    assert pos.highest_3d_median == 0.0
+    assert pos.trailing_armed is False
+    assert pos.post_entry_closes == []
+
+    post = _snap({"AAA": _row(Close=102.0, Low=101.0, MED3=115.0, AsOf_Date="2026-12-30")})
+    res2 = _decide(res.next_state, post, "2026-12-31")
+    held = res2.next_state.positions["AAA"]
+    assert held.highest_3d_median == 102.0
+    assert held.trailing_armed is False
+    assert held.post_entry_closes == [{"asof": "2026-12-30", "close": 102.0}]
+    assert state.positions["AAA"].post_entry_closes == []
+
+
+def test_entry_placeholders_store_market_asof():
+    snap = _snap({"005930.KS": _row(FMS=12.0), "NEW": _row(FMS=11.0)})
+    reservation = ReservationOrder(
+        ticker="PEND",
+        name="PEND",
+        market="US",
+        side="BUY",
+        qty=5.0,
+        filled_qty=0.0,
+        status="정상",
+        reservation_id="b1",
+        target_date="2026-12-30",
+        is_error=False,
+    )
+    res = _decide(
+        PortfolioState(),
+        snap,
+        "2026-12-30",
+        market_asof={"KR": "2026-12-29", "US": "2026-12-28"},
+        open_reservations=[reservation],
+    )
+    positions = res.next_state.positions
+    assert positions["005930.KS"].entry_market_asof == "2026-12-29"
+    assert positions["NEW"].entry_market_asof == "2026-12-28"
+    assert positions["PEND"].entry_market_asof == "2026-12-28"
+    for pos in positions.values():
+        assert pos.shares == 0
+        assert pos.post_entry_closes == []
+        assert pos.trailing_disarmed is False
+
+    bare = _decide(PortfolioState(), snap, "2026-12-30").next_state.positions["NEW"]
+    assert bare.entry_market_asof is None
+    assert bare.post_entry_closes == []
+
+
+def test_old_ledger_without_new_fields_migrates(tmp_path: Path):
+    base = {
+        "market": "US",
+        "slot_status": "IN",
+        "shares": 10,
+        "avg_price": 100.0,
+        "cost_basis_krw": 1000.0,
+        "entry_date": "2026-12-13",
+    }
+    raw = {
+        "asof": "2026-12-28",
+        "positions": {
+            "AAA": {**base, "ticker": "AAA", "highest_3d_median": 115.0,
+                    "trailing_armed": True, "trailing_sold": False},
+            "T2": {**base, "ticker": "T2", "highest_3d_median": 115.0,
+                   "trailing_armed": False, "trailing_sold": True, "prev_hwm": 120.0},
+            "RE": {**base, "ticker": "RE", "highest_3d_median": 125.0,
+                   "trailing_armed": True, "trailing_sold": True, "prev_hwm": 120.0},
+            "OLD": {**base, "ticker": "OLD", "highest_3d_median": 120.0,
+                    "trailing_armed": False, "trailing_sold": True},
+        },
+    }
+    path = tmp_path / "portfolio_state.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    loaded = load_portfolio_state(path)
+    for pos in loaded.positions.values():
+        assert pos.entry_market_asof is None
+        assert pos.post_entry_closes is None
+    assert loaded.positions["AAA"].trailing_disarmed is False
+    assert loaded.positions["T2"].trailing_disarmed is True
+    assert loaded.positions["RE"].trailing_disarmed is False
+    assert loaded.positions["OLD"].trailing_disarmed is True
+
+    row = _row(Close=112.0, Low=118.0, MED3=118.0, Close_KRW=112.0, AsOf_Date="2026-12-28")
+    snap = _snap({t: dict(row) for t in loaded.positions})
+    out = _decide(loaded, snap, "2026-12-29").next_state.positions
+    assert out["AAA"].highest_3d_median == 118.0
+    assert out["AAA"].trailing_armed is True
+    assert out["AAA"].post_entry_closes is None
+    assert out["T2"].trailing_armed is False
+    assert out["T2"].trailing_disarmed is True
+    assert out["RE"].trailing_armed is True
+    assert out["OLD"].trailing_armed is False
+    assert out["OLD"].highest_3d_median == 120.0
+
+
+def test_old_ledger_placeholder_starts_empty_post_entry_closes(tmp_path: Path):
+    raw = {
+        "asof": "2026-12-28",
+        "positions": {
+            "HELD": {"ticker": "HELD", "shares": 5, "avg_price": 100.0, "entry_date": "2026-12-24"},
+            "PEND": {"ticker": "PEND", "shares": 0, "avg_price": 0.0, "entry_date": "2026-12-28"},
+        },
+    }
+    path = tmp_path / "portfolio_state.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    loaded = load_portfolio_state(path)
+    assert loaded.positions["HELD"].post_entry_closes is None
+    assert loaded.positions["HELD"].entry_market_asof is None
+    assert loaded.positions["PEND"].post_entry_closes == []
+    assert loaded.positions["PEND"].entry_market_asof is None
+
+
+def test_carried_placeholder_advances_entry_market_asof():
+    t = "005930.KS"
+    seed = _snap({t: _row(FMS=12.0, Close=120.0, Low=119.0, MED3=120.0, Close_KRW=120.0,
+                          AsOf_Date="2026-12-28")})
+    first = _decide(PortfolioState(), seed, "2026-12-29",
+                    market_asof={"KR": "2026-12-28", "US": "2026-12-28"})
+    assert first.next_state.positions[t].entry_market_asof == "2026-12-28"
+
+    reservation = ReservationOrder(
+        ticker=t, name=t, market="KR", side="BUY", qty=5.0, filled_qty=0.0,
+        status="정상", reservation_id="k1", target_date="2026-12-30", is_error=False,
+    )
+    nxt = _snap({t: _row(FMS=12.0, Close=121.0, Low=120.0, MED3=120.0, Close_KRW=121.0,
+                         AsOf_Date="2026-12-29")})
+    mkt = {"KR": "2026-12-29", "US": "2026-12-29"}
+    second = _decide(first.next_state, nxt, "2026-12-30", market_asof=mkt,
+                     open_reservations=[reservation])
+    placeholder = second.next_state.positions[t]
+    assert placeholder.shares == 0
+    assert placeholder.entry_market_asof == "2026-12-29"
+    assert placeholder.post_entry_closes == []
+
+    stale = _decide(second.next_state, nxt, "2026-12-30",
+                    market_asof={"KR": "2026-12-28", "US": "2026-12-28"})
+    assert stale.next_state.positions[t].entry_market_asof == "2026-12-29"
+
+    filled = reconcile_state(
+        on_share_holdings={t: {"shares": 5, "avg_price": 100.0, "cost_basis_krw": 500.0, "market": "KR"}},
+        prior_state=second.next_state, snapshot=nxt, asof="2026-12-30", market_asof=mkt,
+    ).positions[t]
+    assert filled.post_entry_closes == []
+    assert filled.highest_3d_median == 0.0
+    assert filled.trailing_armed is False
+
+    legacy = PortfolioState(positions={t: PositionState(ticker=t, market="KR", shares=0)})
+    fixed = _decide(legacy, nxt, "2026-12-30", market_asof=mkt).next_state.positions[t]
+    assert fixed.entry_market_asof == "2026-12-29"
+    assert fixed.post_entry_closes == []
+
+
+def test_post_entry_trail_fill_resets_hwm_to_eff_med3():
+    state = PortfolioState(
+        positions={
+            "AAA": _pos(
+                highest_3d_median=125.0,
+                entry_market_asof="2026-12-28",
+                post_entry_closes=[{"asof": "2026-12-29", "close": 116.0}],
+            )
+        }
+    )
+    snap = _snap({"AAA": _row(Close=114.0, Low=110.0, MED3=130.0, Close_KRW=114.0,
+                              AsOf_Date="2026-12-30")})
+    res = _decide(state, snap, "2026-12-31")
+    pos = res.next_state.positions["AAA"]
+    assert [i for i in res.intents if i.note == "trailing_stop"]
+    assert pos.prev_hwm == 125.0
+    assert pos.highest_3d_median == 115.0
+    assert pos.trailing_disarmed is True
