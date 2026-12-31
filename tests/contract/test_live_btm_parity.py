@@ -1,5 +1,6 @@
 """Offline live-path contracts for v6.0.11 parity fixes, v6.1.0 T2 rearm,
-v6.1.1 raw-Close decision MED3/EMA, and v6.1.15 MED3 arming and post-entry closes.
+v6.1.1 raw-Close decision MED3/EMA, v6.1.15 MED3 arming and post-entry closes,
+and v6.1.16 prior-HWM fire check.
 
 These checks do not call the network or ``run_daily_batch``.
 """
@@ -443,6 +444,7 @@ def test_t2_lifecycle_matches_btm_rearm_state():
         expected = (not btm_disarmed) and plus10
         assert trail_can_fire(pos, med3=med3, avg=100.0, act_pct=0.10) is expected
         assert pos.trailing_disarmed is btm_disarmed
+        assert pos.highest_3d_median == 115.0
 
 
 def test_post_entry_med3_matches_btm_prior_day_window():

@@ -1,8 +1,8 @@
 # KRW Momentum Radar
 
-⚡ **KRW Momentum Radar v6.1.15**은 BackTestMomentum v2.1.0 T2 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
+⚡ **KRW Momentum Radar v6.1.16**은 BackTestMomentum v2.1.0 T2 챔피언 규칙을 따르는 **4탭 실행 콕핏**(HTS 정합 · 지시 · 검증/감사 · 배치/연속성)입니다. FMS alive_pullback SSOT는 v5와 동일합니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md)를 따릅니다.
 
-## 주요 기능 (v6.1.15 현재)
+## 주요 기능 (v6.1.16 현재)
 
 레거시 Radar UI(가속 보드·RV 이동맵·사이드바 탐색/스캔)는 v6에서 제거되었습니다.
 현재 제품은 **실행 콕핏**입니다. 매일 절차는 [`docs/OPERATOR_MANUAL.md`](docs/OPERATOR_MANUAL.md).
@@ -18,7 +18,7 @@
 
 ### 전략 · 배치 · 연속성
 
-- **챔피언 규칙**: `strategy/` 순수 엔진 (레짐 게이트 · HTS 슬롯 검증 · 예약 상계 · 주문 계획/검증). v6.1.0부터 T2 재무장: 부분 트레일 체결 뒤 `prev_hwm`을 저장하고, MED3가 그 값을 **넘고** 평단 대비 +10%일 때만 다시 무장. `trailing_sold`는 전량 청산 전까지 추가매수를 막음. v6.1.15부터 무장은 매일 당일 MED3로 재평가하고, 신규 체결 종목은 매수 뒤 종가만 MED3에 씀
+- **챔피언 규칙**: `strategy/` 순수 엔진 (레짐 게이트 · HTS 슬롯 검증 · 예약 상계 · 주문 계획/검증). v6.1.0부터 T2 재무장: 부분 트레일 체결 뒤 `prev_hwm`을 저장하고, MED3가 그 값을 **넘고** 평단 대비 +10%일 때만 다시 무장. `trailing_sold`는 전량 청산 전까지 추가매수를 막음. v6.1.15부터 무장은 매일 당일 MED3로 재평가하고, 신규 체결 종목은 매수 뒤 종가만 MED3에 씀. v6.1.16부터 당일 Low는 직전 HWM × 0.93과 비교하고, HWM은 그 검사 뒤에만 당일 MED3로 올림
 - **HTS 가용현금 (v6.1.2)**: 0655 D+2에 0621 외화 자동 RP(이름에 `자동매수형` 또는 코드가 `USDRP`로 시작) 평가금액을 더해 가용현금·평가자산으로 씀. 행이 없거나 평가가 0이면 0655만 사용. 일반 RP·채권·USD 통화행·2563은 보유에서 제외하고 현금에 넣지 않음. 정합 요약은 자동 RP 금액이 양수일 때만 `(외화자동RP +N원 포함)` 표시
 - **일일 배치**: `run_daily_batch.py` / `run_batch_manual.bat` — US+KR FMS 패널 · breadth · `state/` 스냅샷 (`latest_meta.json`)
 - **운용 성과 원장**: `state/ops_performance/YYYY-MM.jsonl` (확정·확정 취소·검증 시 append; continuity ZIP 포함)
@@ -105,7 +105,12 @@ v5에서 승격된 **3M `alive_pullback` 절대 점수**가 production SSOT입�
 
 ## 📝 버전 히스토리
 
-### v6.1.15 (현재)
+### v6.1.16 (현재)
+
+- **트레일링 놓침 선후**: 당일 저가는 직전 고점(HWM)×0.93과만 비교한다. 고점은 그 검사가 끝난 뒤에만 당일 MED3로 올린다. 정합 단계에서 고점을 먼저 올려 실제로는 직전 감시가를 터치하지 않았는데 긴급매도가 나가던 경우를 막는다.
+- **Skip 자동 해제**: 같은 날 Skip해 둔 후보는 해당 시장 완료 기준일이 전진하면 그 시장만 Skip이 풀린다. 다른 시장 Skip은 그대로다.
+
+### v6.1.15
 
 - **당일 MED3 무장 재평가**: 첫 트레일 전과 T2 재무장 뒤 모두 매일 당일 MED3 ≥ 평단×1.10으로 무장을 판정한다. 하락하면 감시주문이 삭제되고, 회복하면 기존 고점으로 다시 등록된다. T2 돌파 대기는 `trailing_disarmed`에 따로 저장한다.
 - **신규 체결 종목의 매수 후 MED3**: 신규 편입 플레이스홀더에 `entry_market_asof`를 남기고, 체결 뒤에는 그 이후 완료 종가만 `post_entry_closes`에 쌓아 MED3를 계산한다. 기존 보유 종목은 스냅샷 MED3를 유지하고, 옛 원장의 미체결 플레이스홀더도 매수 후 종가부터 쌓는다.

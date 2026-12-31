@@ -8,10 +8,15 @@ from strategy.decision_engine import run_daily_decision
 from strategy.models import PortfolioState, PositionState, ReasonCode, SlotStatus
 from strategy.order_planner import build_execution_plan
 from ui.session_store import (
+    apply_rejected_asof_release,
     apply_skip_checkbox,
     candidate_review_panel_visible,
+    empty_session,
     entry_candidates_from_decision,
+    load_session,
     rejected_tickers_for_review_panel,
+    save_session,
+    snapshot_rejected_market_asof,
 )
 
 
@@ -241,3 +246,30 @@ def test_merge_includes_scheduled_buy_missing_from_reason_and_diagnostics():
     )
     assert "ONLYPLAN" not in skipped
     assert "READPLAN" in skipped
+
+
+def test_kr_skip_releases_when_kr_asof_advances_us_skip_stays():
+    session = empty_session("2026-12-30")
+    session["rejected_tickers"] = ["053800.KQ", "AAPL"]
+    session["rejected_market_asof"] = snapshot_rejected_market_asof(
+        {"KR": "2026-12-30", "US": "2026-12-30"}
+    )
+    changed = apply_rejected_asof_release(
+        session, {"KR": "2026-12-31", "US": "2026-12-30"}
+    )
+    assert changed is True
+    assert session["rejected_tickers"] == ["AAPL"]
+    assert session["rejected_market_asof"] == {"KR": "2026-12-31", "US": "2026-12-30"}
+
+
+def test_old_session_skip_without_asof_is_not_auto_released(tmp_path):
+    session = empty_session("2026-12-30")
+    session["rejected_tickers"] = ["053800.KQ", "AAPL"]
+    save_session(tmp_path, session)
+    loaded = load_session(tmp_path, "2026-12-30")
+    loaded.pop("rejected_market_asof", None)
+    changed = apply_rejected_asof_release(
+        loaded, {"KR": "2026-12-31", "US": "2026-12-31"}
+    )
+    assert changed is False
+    assert loaded["rejected_tickers"] == ["053800.KQ", "AAPL"]

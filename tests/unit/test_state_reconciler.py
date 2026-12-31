@@ -61,6 +61,34 @@ def test_drop_vanished_clears_trailing_lock():
     assert "BBB" in state.positions
 
 
+def test_defer_hwm_raise_keeps_prior_hwm_for_decision():
+    prior = PortfolioState(
+        positions={
+            "AAA": PositionState(
+                ticker="AAA",
+                shares=10,
+                avg_price=100.0,
+                cost_basis_krw=1000.0,
+                highest_3d_median=105.0,
+                trailing_armed=True,
+                trailing_sold=False,
+            )
+        }
+    )
+    holdings = {"AAA": {"shares": 10, "avg_price": 100.0, "cost_basis_krw": 1000.0}}
+    snap = _snap(AAA={"MED3": 112.0, "Close": 111.0, "Low": 110.0})
+    state = reconcile_state(
+        on_share_holdings=holdings,
+        prior_state=prior,
+        snapshot=snap,
+        defer_hwm_raise=True,
+    )
+    pos = state.positions["AAA"]
+    assert pos.highest_3d_median == 105.0
+    assert pos.trailing_armed is True
+    assert pos.shares == 10
+
+
 def test_hwm_raises_when_not_fired():
     prior = PortfolioState(
         positions={

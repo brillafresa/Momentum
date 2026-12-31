@@ -22,12 +22,14 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "포트폴리오 현황" in src
     assert "이력 · 감사 · 설정" in src
     assert "배치 · 연속성" in src
-    assert "v6.1.15" in src
-    assert "v6.1.14" not in src
+    assert "v6.1.16" in src
+    assert "v6.1.15" not in src
     recon_calls = src.split("recon = reconcile_state(")[1:]
     assert len(recon_calls) == 3
     for call in recon_calls:
-        assert "market_asof=_decision_market_asof(" in call.split("live_gates")[0].split("session_gates")[0]
+        chunk = call.split("live_gates")[0].split("session_gates")[0]
+        assert "market_asof=_decision_market_asof(" in chunk
+        assert "defer_hwm_raise=True" in chunk
     assert "v6.1.13" not in src
     assert "v6.1.12" not in src
     assert "v6.1.11" not in src
@@ -222,6 +224,8 @@ def test_reconcile_bumps_plan_but_rehydrate_and_commit_do_not():
     )[0]
     assert "bump_plan_generation" not in skip
     assert "market_asof=_decision_market_asof" in skip
+    assert "rejected_market_asof" in skip
+    assert "_sync_rejected_to_market_asof" in src
     assert "reservation_market_asof=_reservation_market_asof(meta)" in skip
     assert "open_reservations=_decision_open_reservations" in skip
     assert "retain_checked_ids_for_plan" in skip

@@ -513,8 +513,9 @@ def run_daily_decision(
                 pos.trailing_armed = False
                 continue
         act_pct = float(rules.trail_activation_pct)
-        armed = trail_can_fire(pos, med3=eff_med3, avg=avg, act_pct=act_pct)
+        # Fire check uses the prior-session HWM. HWM rises only after this check.
         hwm = float(pos.highest_3d_median or 0.0)
+        armed = trail_can_fire(pos, med3=eff_med3, avg=avg, act_pct=act_pct)
         fired_today = False
         if armed and low is not None and hwm > 0:
             fire_level = hwm * (1.0 - float(rules.trail_drop_pct))

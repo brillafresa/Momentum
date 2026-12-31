@@ -1,4 +1,4 @@
-"""T2 trailing rearm helpers (v6.1.0, MED3 arming and post-entry closes v6.1.15).
+"""T2 trailing rearm helpers (v6.1.0, MED3 arming v6.1.15, prior-HWM fire v6.1.16).
 
 Pure; no I/O.
 """
@@ -109,12 +109,13 @@ def trail_can_fire(
     avg: float,
     act_pct: float,
 ) -> bool:
-    """Decide whether today's trail can fire, updating arm/HWM for T2 life.
+    """Decide whether today's trail can fire. Does not raise HWM.
 
     Arming is re-evaluated on today's MED3, before the first fire and after a
-    T2 breakout. A dip below +10% only clears ``trailing_armed``. While
-    ``trailing_disarmed`` waits for a breakout, HWM keeps tracking MED3. A sold
-    position with no ``prev_hwm`` stays locked.
+    T2 breakout. A dip below +10% only clears ``trailing_armed``. T2 rearm is
+    ``MED3 > prev_hwm`` and MED3 still +10% vs avg; the Low check uses the
+    prior HWM. HWM tracking is left to ``refresh_trail_after_hold`` after that
+    check. A sold position with no ``prev_hwm`` stays locked.
     """
     if t2_legacy_locked(pos):
         pos.trailing_armed = False
@@ -122,7 +123,6 @@ def trail_can_fire(
         return False
 
     if pos.trailing_disarmed:
-        track_hwm_from_med3(pos, med3)
         if t2_rearm_ready(med3, pos.prev_hwm, avg, act_pct):
             pos.trailing_disarmed = False
             pos.trailing_armed = True
@@ -142,13 +142,17 @@ def refresh_trail_after_hold(
     avg: float,
     act_pct: float,
 ) -> None:
-    """Post-fire-check HWM raise and MED3 arming. Skip same-day rearm after a fill."""
+    """Post-fire-check HWM raise and MED3 arming. Skip same-day rearm after a fill.
+
+    While T2 is still waiting for a breakout, HWM keeps tracking MED3. The Low
+    check has already used the prior HWM.
+    """
     if t2_legacy_locked(pos):
         pos.trailing_armed = False
         return
+    track_hwm_from_med3(pos, med3)
     if pos.trailing_disarmed:
         return
-    track_hwm_from_med3(pos, med3)
     pos.trailing_armed = _med3_armed(med3, avg, act_pct)
 
 

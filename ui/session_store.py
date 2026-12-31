@@ -42,6 +42,7 @@ def empty_session(date: str) -> Dict[str, Any]:
             "ignored": [],
         },
         "rejected_tickers": [],
+        "rejected_market_asof": None,
         "committed": False,
         "run_id": None,
         "gates": {"US": "NORMAL", "KR": "NORMAL"},
@@ -75,6 +76,18 @@ def load_session(state_dir: PathLike, date: str) -> Dict[str, Any]:
                 base["plan_seq"] = int(raw.get("plan_seq") or 0)
             except (TypeError, ValueError):
                 base["plan_seq"] = 0
+        # Old session JSON without rejected_market_asof stays None.
+        if "rejected_market_asof" not in raw:
+            base["rejected_market_asof"] = None
+        else:
+            stored = raw.get("rejected_market_asof")
+            if isinstance(stored, Mapping):
+                base["rejected_market_asof"] = {
+                    "KR": str(stored.get("KR") or "").strip() or None,
+                    "US": str(stored.get("US") or "").strip() or None,
+                }
+            else:
+                base["rejected_market_asof"] = None
     return base
 
 
@@ -333,3 +346,81 @@ def apply_skip_checkbox(
     if (not skipped) and name in out:
         out.remove(name)
     return out
+
+
+def ticker_review_market(ticker: str) -> str:
+    """KR for ``.KS``/``.KQ`` tickers; everything else is treated as US."""
+    t = str(ticker or "").strip().upper()
+    if t.endswith((".KS", ".KQ")):
+        return "KR"
+    return "US"
+
+
+def _session_asof_date(value: Any) -> str:
+    """Normalize a market as-of value to YYYY-MM-DD; missing stays empty."""
+    text = str(value or "").strip()
+    if len(text) >= 10 and text[:4].isdigit() and text[4] in "-/.":
+        return text[:10].replace("/", "-").replace(".", "-")
+    return ""
+
+
+def snapshot_rejected_market_asof(
+    market_asof: Optional[Mapping[str, Any]],
+) -> Optional[Dict[str, str]]:
+    """Copy KR/US completed-session dates used to date a Skip."""
+    if not isinstance(market_asof, Mapping):
+        return None
+    kr = _session_asof_date(market_asof.get("KR"))
+    us = _session_asof_date(market_asof.get("US"))
+    if not kr and not us:
+        return None
+    return {"KR": kr, "US": us}
+
+
+def release_rejected_tickers_for_asof(
+    rejected_tickers: Optional[Sequence[str]],
+    stored_market_asof: Optional[Mapping[str, Any]],
+    current_market_asof: Optional[Mapping[str, Any]],
+) -> List[str]:
+    """Drop Skip rows whose market completed-session date has advanced.
+
+    A missing stored as-of (old session JSON) leaves every Skip in place.
+    The other market's Skip list is unchanged.
+    """
+    kept = [str(t).strip() for t in (rejected_tickers or []) if str(t).strip()]
+    if not isinstance(stored_market_asof, Mapping):
+        return kept
+    current = current_market_asof if isinstance(current_market_asof, Mapping) else {}
+    out: List[str] = []
+    seen = set()
+    for ticker in kept:
+        if ticker in seen:
+            continue
+        seen.add(ticker)
+        market = ticker_review_market(ticker)
+        stored = _session_asof_date(stored_market_asof.get(market))
+        now = _session_asof_date(current.get(market))
+        if stored and now and now > stored:
+            continue
+        out.append(ticker)
+    return out
+
+
+def apply_rejected_asof_release(
+    session: MutableMapping[str, Any],
+    current_market_asof: Optional[Mapping[str, Any]],
+) -> bool:
+    """Clear advanced-market Skips on ``session``. Returns True when the list changed."""
+    before = [str(t).strip() for t in (session.get("rejected_tickers") or []) if str(t).strip()]
+    after = release_rejected_tickers_for_asof(
+        before,
+        session.get("rejected_market_asof"),
+        current_market_asof,
+    )
+    if after == before:
+        return False
+    session["rejected_tickers"] = after
+    snap = snapshot_rejected_market_asof(current_market_asof)
+    if snap is not None:
+        session["rejected_market_asof"] = snap
+    return True

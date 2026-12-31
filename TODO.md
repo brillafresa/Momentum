@@ -1,13 +1,21 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-29** (KST) · 제품 버전 **v6.1.15**
+> 최종 갱신: **2026-12-31** (KST) · 제품 버전 **v6.1.16**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-31 — v6.1.16 사전 HWM 발화 검사 · Skip asof 해제
+
+- [x] 당일 Low는 직전 HWM×0.93과 비교 · 정합 `defer_hwm_raise=True` · HWM은 발화 검사 뒤에만 상승
+- [x] `trail_can_fire`는 T2 재무장 시에도 HWM을 먼저 올리지 않음
+- [x] Skip 시 `rejected_market_asof` 기록 · 해당 시장 완료일 전진 시 그 시장 Skip만 해제 · 구 세션 하위 호환
+- [x] pytest 654 passed / 1 skipped · `check_momentum_sync --strict-fms` IN SYNC
+- [x] SemVer patch v6.1.16 · 운용 CSV/원장 미수정 · 커밋·푸시 없음
 
 ### 2026-12-29 — v6.1.15 당일 MED3 무장 · 매수 후 종가
 

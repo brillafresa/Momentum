@@ -273,3 +273,27 @@ def test_old_session_json_without_cancel_buy_field_still_loads(tmp_path: Path):
     ids = checklist_ids_for_plan(plan)
     assert all(not item_id.startswith("cancel_buy:") for item_id in ids)
     assert "sched_sell:SELL:RCEL:37:FORCE_LIQ_G2:None" in ids
+
+
+def test_empty_session_has_rejected_market_asof_none():
+    sess = empty_session("2026-12-31")
+    assert sess["rejected_market_asof"] is None
+    assert sess["rejected_tickers"] == []
+
+
+def test_old_session_json_without_rejected_market_asof_loads_as_none(tmp_path: Path):
+    path = session_path(tmp_path, "2026-12-30")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "date": "2026-12-30",
+                "rejected_tickers": ["053800.KQ", "AAPL"],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    loaded = load_session(tmp_path, "2026-12-30")
+    assert loaded["rejected_tickers"] == ["053800.KQ", "AAPL"]
+    assert loaded["rejected_market_asof"] is None

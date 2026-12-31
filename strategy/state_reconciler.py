@@ -115,17 +115,21 @@ def reconcile_state(
     rules: Optional[ChampionRules] = None,
     asof: str = "",
     market_asof: Optional[Mapping[str, Any]] = None,
+    defer_hwm_raise: bool = False,
 ) -> PortfolioState:
     """Sync ledger with physical on-share holdings.
 
     ``on_share_holdings`` maps ticker → {shares, avg_price, cost_basis_krw, name?, market?}.
     ``market_asof`` dates a snapshot row that has no ``AsOf_Date``.
+    ``defer_hwm_raise`` leaves existing holdings' HWM and MED3 arming unchanged
+    so the decision engine can check today's Low against the prior HWM.
 
     Steps:
       1. Drop vanished tickers (clear trailing lock via deletion).
       2. Auto-init missing on-shares as IN. An empty prior ledger uses HWM=MED3
          else Close; a live ledger starts new fills on post-entry closes only.
-      3. Sync shares/avg/cost; raise HWM from MED3 and arm on today's MED3.
+      3. Sync shares/avg/cost. Unless ``defer_hwm_raise``, raise HWM from MED3
+         and arm on today's MED3.
       4. Missed trailing: armed yesterday and prior Low <= HWM*0.93 →
          shares down ⇒ store prev_hwm, trailing_sold, HWM=MED3; unchanged ⇒ missed_trailing.
          Sold without prev_hwm stays locked and is never backfilled.
@@ -239,6 +243,9 @@ def reconcile_state(
             pos.trailing_disarmed = True
         elif confirmed_fill:
             pos.trailing_armed = False
+        elif defer_hwm_raise:
+            # Keep prior HWM / arm state for the decision-engine Low check.
+            pass
         elif pos.trailing_sold:
             trail_can_fire(pos, med3=eff_med3, avg=avg, act_pct=act)
             refresh_trail_after_hold(pos, med3=eff_med3, avg=avg, act_pct=act)

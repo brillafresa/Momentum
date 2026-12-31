@@ -455,7 +455,9 @@ def test_confirmed_fill_sets_disarmed_and_blocks_same_day_rearm():
     refresh_trail_after_hold(pos, med3=130.0, avg=100.0, act_pct=0.10)
     assert pos.trailing_armed is False
     assert pos.trailing_disarmed is True
-    assert pos.highest_3d_median == 115.0
+    # Decision engine skips this helper on the fill day. A later hold day
+    # still tracks HWM while T2 waits for a breakout.
+    assert pos.highest_3d_median == 130.0
 
 
 def test_post_entry_med3_helper_windows_and_guards():
@@ -661,3 +663,131 @@ def test_post_entry_trail_fill_resets_hwm_to_eff_med3():
     assert pos.prev_hwm == 125.0
     assert pos.highest_3d_median == 115.0
     assert pos.trailing_disarmed is True
+
+
+def _ahnlab_prior() -> PortfolioState:
+    return PortfolioState(
+        positions={
+            "053800.KQ": PositionState(
+                ticker="053800.KQ",
+                name="안랩",
+                market="KR",
+                slot_status=SlotStatus.IN.value,
+                shares=2,
+                avg_price=148621.0,
+                cost_basis_krw=297242.0,
+                highest_3d_median=379500.0,
+                trailing_armed=True,
+                trailing_sold=True,
+                trailing_disarmed=False,
+                prev_hwm=370000.0,
+            )
+        }
+    )
+
+
+def _ahnlab_holdings() -> dict:
+    return {
+        "053800.KQ": {
+            "shares": 2,
+            "avg_price": 148621.0,
+            "cost_basis_krw": 297242.0,
+            "name": "안랩",
+            "market": "KR",
+        }
+    }
+
+
+def _ahnlab_snap(*, low: float) -> pd.DataFrame:
+    return _snap(
+        {
+            "053800.KQ": _row(
+                FMS=8.0,
+                Close=383000.0,
+                Low=low,
+                MED3=383000.0,
+                Close_KRW=383000.0,
+                EMA20=360000.0,
+                EMA50=340000.0,
+                AsOf_Date="2026-12-30",
+            )
+        }
+    )
+
+
+def test_ahnlab_same_day_hwm_raise_does_not_false_fire_missed_trail():
+    """12-30 Low 354500 stayed above prior stop 352935 even after MED3 383000."""
+    prior = _ahnlab_prior()
+    snap = _ahnlab_snap(low=354500.0)
+    recon = reconcile_state(
+        on_share_holdings=_ahnlab_holdings(),
+        prior_state=prior,
+        snapshot=snap,
+        asof="2026-12-31",
+        market_asof={"KR": "2026-12-30", "US": "2026-12-30"},
+        defer_hwm_raise=True,
+    )
+    assert recon.positions["053800.KQ"].highest_3d_median == 379500.0
+    res = _decide(recon, snap, "2026-12-31", market_asof={"KR": "2026-12-30", "US": "2026-12-30"})
+    sells = [i for i in res.intents if i.ticker == "053800.KQ" and i.note == "trailing_stop"]
+    assert sells == []
+    assert res.reason_by_ticker.get("053800.KQ") != ReasonCode.EXIT_MISSED_TRAILING.value
+    held = res.next_state.positions["053800.KQ"]
+    assert held.highest_3d_median == 383000.0
+    assert held.trailing_armed is True
+    assert held.trailing_sold is True
+    assert held.trailing_disarmed is False
+
+
+def test_ahnlab_low_at_prior_stop_still_emits_missed_trail():
+    prior = _ahnlab_prior()
+    snap = _ahnlab_snap(low=352500.0)
+    recon = reconcile_state(
+        on_share_holdings=_ahnlab_holdings(),
+        prior_state=prior,
+        snapshot=snap,
+        asof="2026-12-31",
+        market_asof={"KR": "2026-12-30", "US": "2026-12-30"},
+        defer_hwm_raise=True,
+    )
+    res = _decide(recon, snap, "2026-12-31", market_asof={"KR": "2026-12-30", "US": "2026-12-30"})
+    sells = [i for i in res.intents if i.ticker == "053800.KQ" and i.note == "trailing_stop"]
+    assert sells
+    assert res.reason_by_ticker.get("053800.KQ") == ReasonCode.EXIT_MISSED_TRAILING.value
+
+
+def test_t2_rearm_checks_prior_hwm_before_raising():
+    """Rearm day Low above prior stop must not fire against the new MED3 HWM."""
+    pos = _pos(
+        shares=6,
+        highest_3d_median=115.0,
+        trailing_armed=False,
+        trailing_sold=True,
+        trailing_disarmed=True,
+        prev_hwm=120.0,
+    )
+    assert trail_can_fire(pos, med3=125.0, avg=100.0, act_pct=0.10) is True
+    assert pos.highest_3d_median == 115.0
+    assert pos.trailing_disarmed is False
+
+    state = PortfolioState(positions={"AAA": _pos(
+        shares=6,
+        highest_3d_median=115.0,
+        trailing_armed=False,
+        trailing_sold=True,
+        trailing_disarmed=True,
+        prev_hwm=120.0,
+    )})
+    snap = _snap({"AAA": _row(Close=125.0, Low=110.0, MED3=125.0, Close_KRW=125.0)})
+    res = _decide(state, snap, "2026-12-13")
+    held = res.next_state.positions["AAA"]
+    assert [i for i in res.intents if i.note == "trailing_stop"] == []
+    assert held.trailing_armed is True
+    assert held.highest_3d_median == 125.0
+
+    fire = _snap({"AAA": _row(Close=125.0, Low=106.0, MED3=125.0, Close_KRW=125.0)})
+    res2 = _decide(state, fire, "2026-12-13")
+    sells = [i for i in res2.intents if i.ticker == "AAA" and i.note == "trailing_stop"]
+    assert sells
+    assert res2.reason_by_ticker.get("AAA") == ReasonCode.EXIT_MISSED_TRAILING.value
+    assert res2.next_state.positions["AAA"].prev_hwm == 115.0

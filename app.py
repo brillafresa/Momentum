@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.1.15
+# KRW Momentum Radar - v6.1.16
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -88,6 +88,7 @@ from ui.commit_cancel import (
     portfolio_state_pre_path,
 )
 from ui.session_store import (
+    apply_rejected_asof_release,
     apply_skip_checkbox,
     bump_plan_generation,
     candidate_review_panel_visible,
@@ -101,6 +102,7 @@ from ui.session_store import (
     retain_checked_ids_for_plan,
     save_session,
     save_settings,
+    snapshot_rejected_market_asof,
     toggle_checked,
 )
 from adapters.ops_continuity import pack_continuity, unpack_continuity_bytes
@@ -112,7 +114,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.1.15", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.1.16", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -147,7 +149,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.1.15")
+st.title("⚡ KRW Momentum Radar v6.1.16")
 
 
 def _on_detail_nav(sym: str, idx: int) -> None:
@@ -362,6 +364,15 @@ def _live_gates(regime_gates: Mapping[str, Any]) -> Dict[str, Any]:
     return dict(regime_gates or {})
 
 
+def _sync_rejected_to_market_asof(
+    session: Dict[str, Any],
+    today: str,
+    meta: Optional[Mapping[str, Any]] = None,
+) -> bool:
+    """Drop Skips whose KR or US completed-session date has advanced."""
+    return apply_rejected_asof_release(session, _decision_market_asof(today, meta))
+
+
 def _decision_market_asof(today: str, meta: Optional[Mapping[str, Any]] = None) -> Dict[str, str]:
     """KR/US as-of dates for liquidation day counting; fallback is calendar today."""
     src = dict(meta or {})
@@ -448,6 +459,7 @@ def _rehydrate_preview_from_disk(
     # misread a partial sell as a trailing fill; overnight fills are handled
     # by 0621 reconcile.
     meta = _load_json(STATE_DIR / "latest_meta.json")
+    _sync_rejected_to_market_asof(session, day, meta)
     recon = reconcile_state(
         on_share_holdings=holdings_from_parse(parsed.holdings),
         prior_state=prior,
@@ -456,6 +468,7 @@ def _rehydrate_preview_from_disk(
         rules=ChampionRules(),
         asof=day,
         market_asof=_decision_market_asof(day, meta),
+        defer_hwm_raise=True,
     )
     live_gates = _live_gates(gates)
     res_asof = _reservation_market_asof(meta)
@@ -528,6 +541,7 @@ def _rebuild_preview_after_commit_cancel(
 
     prior = load_portfolio_state(STATE_DIR / "portfolio_state.json")
     meta = _load_json(STATE_DIR / "latest_meta.json")
+    _sync_rejected_to_market_asof(session, day, meta)
     recon = reconcile_state(
         on_share_holdings=holdings_from_parse(parsed.holdings),
         prior_state=prior,
@@ -536,6 +550,7 @@ def _rebuild_preview_after_commit_cancel(
         rules=ChampionRules(),
         asof=day,
         market_asof=_decision_market_asof(day, meta),
+        defer_hwm_raise=True,
     )
     live_gates = _live_gates(gates)
     res_asof = _reservation_market_asof(meta)
@@ -1228,6 +1243,9 @@ tab1, tab2, tab3, tab4 = st.tabs(
 with tab1:
     # Browser refresh clears st.session_state; rebuild preview from saved uploads.
     # After commit, still restore morning 0621/0655 so 2nd-upload verify has a 1차 baseline.
+    if not session.get("committed"):
+        if _sync_rejected_to_market_asof(session, today, meta) and _streamlit_script_running():
+            save_session(STATE_DIR, session)
     if (session.get("hts_summary") or {}).get("n_holdings") or session.get("committed"):
         try:
             committed = bool(session.get("committed"))
@@ -1315,6 +1333,7 @@ with tab1:
             # can misread a partial sell as a trailing fill; overnight fills
             # are handled by 0621 reconcile.
             prior_snap = None
+            _sync_rejected_to_market_asof(session, today, meta)
             recon = reconcile_state(
                 on_share_holdings=holdings_from_parse(parsed.holdings),
                 prior_state=prior,
@@ -1323,6 +1342,7 @@ with tab1:
                 rules=ChampionRules(),
                 asof=today,
                 market_asof=_decision_market_asof(today, meta),
+                defer_hwm_raise=True,
             )
             session_gates = _live_gates(gates)
             decision = run_daily_decision(
@@ -1564,10 +1584,15 @@ with tab1:
                 session.get("rejected_tickers") or []
             ):
                 session["rejected_tickers"] = rejected
+                session["rejected_market_asof"] = snapshot_rejected_market_asof(
+                    _decision_market_asof(today, meta)
+                )
                 recon = st.session_state.get("reconciled_state") or port
                 parsed = st.session_state.get("preview_parse")
                 if parsed is not None and not ctx["snapshot"].empty:
                     live_gates = _live_gates(gates)
+                    _sync_rejected_to_market_asof(session, today, meta)
+                    rejected = list(session.get("rejected_tickers") or [])
                     decision = run_daily_decision(
                         recon,
                         parsed.equity_krw,

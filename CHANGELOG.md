@@ -5,6 +5,22 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.1.16] - 2026-12-31
+
+### 수정
+
+- **트레일링 놓침 선후 역전**: 당일 Low는 직전 세션 HWM × 0.93과만 비교한다. 정합은 `defer_hwm_raise=True`로 사전 HWM을 남기고, `trail_can_fire`는 발화 가능 여부만 판정한다. HWM 상승과 당일 MED3 무장 갱신은 발화 검사 뒤 `refresh_trail_after_hold`에서만 한다. T2 재무장도 `MED3 > prev_hwm`만 보고, 당일 MED3로 HWM을 먼저 올린 뒤 Low를 검사하지 않는다.
+- **Skip 자동 해제**: 후보 Skip 때 당시 KR/US 완료일(`rejected_market_asof`)을 세션에 남긴다. 같은 날 오후 배치로 해당 시장 완료일이 전진하면 그 시장 Skip만 풀고, 다른 시장 Skip은 유지한다. 옛 세션 JSON에 필드가 없으면 None으로 읽는다.
+
+### 테스트
+
+- `test_t2_trailing_rearm`: 안랩 053800.KQ 12-30 수치(HWM 379500, Low 354500, MED3 383000)에서 `EXIT_MISSED_TRAILING`이 없고 HWM이 383000으로 오름 · Low 352500이면 정상 발화 · T2 재무장 당일에도 사전 HWM으로 Low를 검사.
+- `test_candidate_skip_panel` / `test_session_store` / `test_app_v6_smoke` / `test_state_reconciler` / `test_live_btm_parity`: KR asof 전진 시 KR Skip만 해제 · 구 세션 하위 호환 · 콕핏 정합 세 호출부 `defer_hwm_raise=True` · `trail_can_fire`가 HWM을 올리지 않음.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.16에 맞춤. 운용 매뉴얼에 사전 HWM 발화 검사와 시장 완료일 전진 시 Skip 해제를 적음.
+
 ## [6.1.15] - 2026-12-29
 
 ### 수정
