@@ -234,3 +234,39 @@ def test_trailing_register_sentence():
     assert "198,500" in label
     assert "e+" not in label.lower()
     assert "e-" not in label.lower()
+
+
+def test_rp_sell_checklist_sentence_with_and_without_usd():
+    with_usd = _format_checklist_label(
+        "rp_sell",
+        {
+            "ticker": "USDRP838",
+            "side": "SELL",
+            "qty": 0,
+            "reason_code": "RP_LIQUIDATE",
+            "target_value_krw": 1_200_000.0,
+            "note": "estimated_usd=857.142857",
+            "market": "US",
+        },
+    )
+    assert with_usd == (
+        "외화 자동매수형 RP(USDRP838)를 약 1,200,000원(약 $857.14) 매도하세요. "
+        "— 시장가 예약매수(10% 버퍼 포함) 예수금 확보"
+    )
+    krw_only = _format_checklist_label(
+        "rp_sell",
+        {
+            "ticker": "USDRP838",
+            "side": "SELL",
+            "qty": 0,
+            "reason_code": "RP_LIQUIDATE",
+            "target_value_krw": 1_200_000.0,
+            "note": "",
+            "market": "US",
+        },
+    )
+    assert krw_only == (
+        "외화 자동매수형 RP(USDRP838)를 약 1,200,000원 매도하세요. "
+        "— 시장가 예약매수(10% 버퍼 포함) 예수금 확보"
+    )
+    assert "$" not in krw_only

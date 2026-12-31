@@ -5,6 +5,21 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.1.18] - 2026-12-31
+
+### 추가
+
+- **외화 자동 RP 매도 지시**: 계좌는 원화+달러 통합증거금이다. 파서의 `available_cash_krw`는 0655 D+2 순수 현금에 0621 자동 RP 평가를 더한 값이므로, 순수 현금은 `available_cash_krw - auto_rp_cash_krw`이다(0655가 음수여도 그대로 뺀다). 당일 매수 지시와 살아 있는 미체결 매수 예약(취소 지시 건 제외) 합에 시장가 버퍼 10%를 곱한 필요 현금이 순수 현금보다 크고 자동 RP가 남아 있으면, 지시서에 `rp_sells` 매도 줄을 넣는다. 매도액은 부족분과 RP 평가 중 작은 값이다. USD 환산은 0621 유효 환율 또는 스냅샷 USDKRW가 있을 때만 붙인다. Skip으로 계획을 다시 만들면 RP 매도액도 다시 계산된다. 매수 지시가 없어도 살아 있는 매수 예약만으로 부족하면 줄이 나온다.
+- **RP 매도 이행 검증**: 2차 0621의 자동 RP 평가가 지시액의 95% 이상 줄었거나 잔액이 0이면 `EXECUTED`. 일부만 줄면 `QTY_MISMATCH`. 변동이 없으면 `MISSING`. 아침 파서가 없으면 확정 때 저장한 `pre_auto_rp_cash_krw`로 감소액을 비교한다. 옛 세션 JSON에 `rp_sells`가 없으면 빈 목록으로 읽는다.
+
+### 테스트
+
+- `test_order_planner_and_verifier` / `test_session_store` / `test_checklist_labels_ko` / `test_app_v6_smoke`: 순수 현금 충분·부족·RP 캡·RP 없음 · 취소 예정 매수 예약 제외 · 미체결 매수만으로 RP 매도 · 검증 체결/일부/무변동 · 구 세션 하위 호환 · 체크리스트에서 RP 매도가 매수보다 앞.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.18에 맞춤. 운용 매뉴얼에 RP 매도 줄 위치와 2차 검증을 적음.
+
 ## [6.1.17] - 2026-12-31
 
 ### 수정

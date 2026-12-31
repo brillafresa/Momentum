@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Mapping, Optional
 
+from strategy.hts_parser import auto_rp_cash_krw_from_ignored
 from strategy.models import (
     AutoOrderAction,
     ExecutionPlan,
@@ -16,6 +17,8 @@ from strategy.models import (
     VerifyStatus,
 )
 from strategy.reservation_net import is_open_reservation
+
+RP_DROP_TOLERANCE = 0.95
 
 
 def _holdings_qty(parsed: HtsParseResult) -> Dict[str, float]:
@@ -390,6 +393,76 @@ def _check_cancel_buy(
     )
 
 
+def parse_auto_rp_cash_krw(parsed: Optional[HtsParseResult]) -> float:
+    """Auto RP KRW from a parse: ``auto_rp_cash_krw``, else ignored 0621 rows."""
+    if parsed is None:
+        return 0.0
+    direct = float(getattr(parsed, "auto_rp_cash_krw", 0.0) or 0.0)
+    if direct > 0:
+        return direct
+    ignored = auto_rp_cash_krw_from_ignored(
+        getattr(parsed, "ignored_holdings", None) or []
+    )
+    if ignored > 0:
+        return float(ignored)
+    return direct
+
+
+def resolve_pre_auto_rp_cash_krw(
+    pre_parse: Optional[HtsParseResult],
+    fallback: Optional[float] = None,
+) -> float:
+    """Morning auto RP for 2nd-upload verify.
+
+    Prefer the live/rehydrated parse. A qty-only ``pre_holdings`` rebuild has
+    no RP rows, so the committed ``pre_auto_rp_cash_krw`` snapshot is the fallback.
+    """
+    parsed_val = parse_auto_rp_cash_krw(pre_parse)
+    if parsed_val > 0:
+        return parsed_val
+    if fallback is None:
+        return parsed_val
+    try:
+        return float(fallback)
+    except (TypeError, ValueError):
+        return parsed_val
+
+
+def _check_rp_sell(
+    intent: OrderIntent,
+    *,
+    pre_rp_krw: float,
+    post_parse: Optional[HtsParseResult],
+) -> VerifyItem:
+    """Verify overnight auto RP dropped by the planned KRW sell amount."""
+    ticker = str(intent.ticker or "")
+    sell_krw = float(intent.target_value_krw or 0.0)
+    if post_parse is None:
+        return VerifyItem(ticker, "rp_sell", VerifyStatus.MISSING.value, "no post parse")
+    post_rp_krw = parse_auto_rp_cash_krw(post_parse)
+    dropped_krw = float(pre_rp_krw) - float(post_rp_krw)
+    if dropped_krw >= sell_krw * RP_DROP_TOLERANCE or post_rp_krw <= 0:
+        return VerifyItem(
+            ticker,
+            "rp_sell",
+            VerifyStatus.EXECUTED.value,
+            f"RP dropped {dropped_krw:,.0f} KRW",
+        )
+    if dropped_krw > 0:
+        return VerifyItem(
+            ticker,
+            "rp_sell",
+            VerifyStatus.QTY_MISMATCH.value,
+            f"expected ~{sell_krw:,.0f} KRW, dropped {dropped_krw:,.0f} KRW",
+        )
+    return VerifyItem(
+        ticker,
+        "rp_sell",
+        VerifyStatus.MISSING.value,
+        "RP balance unchanged",
+    )
+
+
 def verify_execution(
     plan: ExecutionPlan,
     *,
@@ -397,6 +470,7 @@ def verify_execution(
     post_parse: Optional[HtsParseResult] = None,
     asof: Optional[str] = None,
     market_asof: Optional[Mapping[str, Any]] = None,
+    pre_auto_rp_cash_krw: Optional[float] = None,
 ) -> VerifyResult:
     """Compare plan vs optional 2nd-pass parse (0621 required in post for fills)."""
     result = VerifyResult()
@@ -421,6 +495,12 @@ def verify_execution(
                 asof=asof,
                 market_asof=market_asof,
             )
+        )
+
+    pre_rp_krw = resolve_pre_auto_rp_cash_krw(pre_parse, pre_auto_rp_cash_krw)
+    for intent in list(getattr(plan, "rp_sells", None) or []):
+        result.items.append(
+            _check_rp_sell(intent, pre_rp_krw=pre_rp_krw, post_parse=post_parse)
         )
 
     for intent in list(plan.emergency_sells) + list(plan.scheduled_sells):

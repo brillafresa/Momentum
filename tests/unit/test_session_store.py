@@ -35,6 +35,7 @@ def test_session_roundtrip_and_checkbox(tmp_path: Path):
     assert loaded["rejected_tickers"] == ["AAA"]
     assert loaded["committed"] is False
     assert loaded["pre_holdings"] is None
+    assert loaded["pre_auto_rp_cash_krw"] is None
     sess["pre_holdings"] = {"035900.KQ": 25.0, "122870.KQ": 2.0}
     save_session(tmp_path, sess)
     again_pre = load_session(tmp_path, "2026-12-13")
@@ -297,3 +298,43 @@ def test_old_session_json_without_rejected_market_asof_loads_as_none(tmp_path: P
     loaded = load_session(tmp_path, "2026-12-30")
     assert loaded["rejected_tickers"] == ["053800.KQ", "AAPL"]
     assert loaded["rejected_market_asof"] is None
+    assert loaded["pre_auto_rp_cash_krw"] is None
+
+
+def test_rp_sell_checklist_id_precedes_sched_buy_and_survives_retain():
+    rp_item = {
+        "ticker": "USDRP838",
+        "side": "SELL",
+        "qty": 0,
+        "reason_code": "RP_LIQUIDATE",
+        "target_value_krw": 1_200_000.0,
+        "market": "US",
+    }
+    buy_item = {
+        "ticker": "AAA",
+        "side": "BUY",
+        "qty": 3,
+        "reason_code": "NEW_ENTRY",
+    }
+    rp_id = checklist_item_id("rp_sell", rp_item)
+    buy_id = checklist_item_id("sched_buy", buy_item)
+    plan = {
+        "cancel_buy_reservations": [],
+        "rp_sells": [rp_item],
+        "emergency_sells": [],
+        "scheduled_sells": [],
+        "scheduled_buys": [buy_item],
+        "trailing_auto_orders": [],
+    }
+    ids = checklist_ids_for_plan(plan)
+    assert ids.index(rp_id) < ids.index(buy_id)
+    sess = empty_session("2026-12-31")
+    sess["plan_seq"] = 3
+    sess = toggle_checked(sess, rp_id, True)
+    sess = toggle_checked(sess, buy_id, True)
+    retain_checked_ids_for_plan(sess, plan)
+    assert rp_id in sess["checked_ids"]
+    assert buy_id in sess["checked_ids"]
+    committed = dict(plan)
+    retain_checked_ids_for_plan(sess, committed)
+    assert rp_id in sess["checked_ids"]

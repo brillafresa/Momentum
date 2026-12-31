@@ -22,7 +22,8 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "포트폴리오 현황" in src
     assert "이력 · 감사 · 설정" in src
     assert "배치 · 연속성" in src
-    assert "v6.1.17" in src
+    assert "v6.1.18" in src
+    assert "v6.1.17" not in src
     assert "v6.1.16" not in src
     assert "v6.1.15" not in src
     recon_calls = src.split("recon = reconcile_state(")[1:]
@@ -166,6 +167,10 @@ def test_app_py_parses_and_no_legacy_sections():
     assert '"cancel_buy"' in checklist_src or "'cancel_buy'" in checklist_src
     assert "예약매수 취소" in checklist_src
     assert "예약매수 취소 필요" not in checklist_src
+    assert "_rp_sell_rows" in checklist_src
+    assert '"rp_sell"' in checklist_src or "'rp_sell'" in checklist_src
+    assert "외화 자동 RP 매도" in checklist_src
+    assert "pre_auto_rp_cash_krw" in src
     assert "9453 해외주식예약주문내역" in src
     assert "0632 국내주식예약주문내역" in src
     assert "예약매수" in src and "주를 취소하세요." in src
@@ -279,6 +284,7 @@ def test_plan_from_dict_old_session_without_cancel_buy_key():
     )
     assert loaded is not None
     assert loaded.cancel_buy_reservations == []
+    assert loaded.rp_sells == []
 
 
 def test_cancel_buy_reservation_warning_copy():

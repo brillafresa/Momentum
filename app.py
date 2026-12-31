@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.1.17
+# KRW Momentum Radar - v6.1.18
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -114,7 +114,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.1.17", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.1.18", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -149,7 +149,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.1.17")
+st.title("⚡ KRW Momentum Radar v6.1.18")
 
 
 def _on_detail_nav(sym: str, idx: int) -> None:
@@ -259,6 +259,7 @@ def _plan_from_dict(raw: Optional[Dict[str, Any]]) -> Optional[ExecutionPlan]:
         scheduled_buys=intents("scheduled_buys"),
         trailing_auto_orders=autos,
         cancel_buy_reservations=conflicts,
+        rp_sells=intents("rp_sells"),
     )
 
 
@@ -269,6 +270,7 @@ def _verify_table_rows(items: Any) -> List[Dict[str, str]]:
         "buy": "매수",
         "auto": "감시",
         "cancel_buy": "예약매수취소",
+        "rp_sell": "외화RP매도",
     }
     rows: List[Dict[str, str]] = []
     for item in items or []:
@@ -345,6 +347,7 @@ def _build_plan(
     *,
     asof: Optional[str] = None,
     market_asof: Optional[Mapping[str, Any]] = None,
+    snapshot: Any = None,
 ) -> ExecutionPlan:
     """Build plan with open 0632/9453 reservations netted out."""
     day = asof or getattr(decision.next_state, "asof", None) or ""
@@ -356,6 +359,11 @@ def _build_plan(
         open_reservations=list(getattr(parsed, "reservations", None) or []),
         asof=day or None,
         market_asof=market_asof,
+        available_cash_krw=float(getattr(parsed, "available_cash_krw", 0.0) or 0.0),
+        auto_rp_cash_krw=float(getattr(parsed, "auto_rp_cash_krw", 0.0) or 0.0),
+        ignored_holdings=list(getattr(parsed, "ignored_holdings", None) or []),
+        snapshot=snapshot,
+        holdings=list(getattr(parsed, "holdings", None) or []),
     )
 
 
@@ -486,7 +494,7 @@ def _rehydrate_preview_from_disk(
         reservation_market_asof=res_asof,
         open_reservations=_decision_open_reservations(parsed),
     )
-    plan = _build_plan(decision, parsed, asof=day, market_asof=res_asof)
+    plan = _build_plan(decision, parsed, asof=day, market_asof=res_asof, snapshot=snap)
     st.session_state["preview_parse"] = parsed
     st.session_state["preview_decision"] = decision
     st.session_state["reconciled_state"] = recon
@@ -568,7 +576,7 @@ def _rebuild_preview_after_commit_cancel(
         reservation_market_asof=res_asof,
         open_reservations=_decision_open_reservations(parsed),
     )
-    plan = _build_plan(decision, parsed, asof=day, market_asof=res_asof)
+    plan = _build_plan(decision, parsed, asof=day, market_asof=res_asof, snapshot=snap)
     st.session_state["preview_parse"] = parsed
     st.session_state["preview_decision"] = decision
     st.session_state["preview_plan"] = plan
@@ -805,6 +813,63 @@ def _cancel_buy_reservation_rows(
     return out
 
 
+def _rp_sell_rows(
+    plan: Any,
+    session: Optional[Mapping[str, Any]] = None,
+) -> List[Any]:
+    """RP sell intents from the live plan, or disk session if an old plan lacks the field."""
+    missing_field = False
+    rows_raw: Any = None
+    if plan is None:
+        missing_field = True
+    elif isinstance(plan, Mapping):
+        if "rp_sells" not in plan:
+            missing_field = True
+        else:
+            rows_raw = plan.get("rp_sells")
+    elif hasattr(plan, "rp_sells"):
+        rows_raw = getattr(plan, "rp_sells")
+    else:
+        missing_field = True
+    if missing_field:
+        disk = _plan_from_dict((session or {}).get("execution_plan"))
+        rows_raw = getattr(disk, "rp_sells", None) if disk is not None else []
+    return list(rows_raw or [])
+
+
+def _estimated_usd_from_note(note: Any) -> Optional[float]:
+    """Parse ``estimated_usd=...`` from an RP sell note."""
+    text = str(note or "").strip()
+    prefix = "estimated_usd="
+    if not text.startswith(prefix):
+        return None
+    try:
+        value = float(text[len(prefix) :])
+    except (TypeError, ValueError):
+        return None
+    if value != value or value <= 0:
+        return None
+    return value
+
+
+def _format_rp_sell_checklist_label(data: Mapping[str, Any]) -> str:
+    """Operator sentence: sell overnight auto foreign RP for buy cash."""
+    code = str(data.get("ticker") or "").strip() or "USDRP838"
+    try:
+        sell_krw = float(data.get("target_value_krw") or 0.0)
+    except (TypeError, ValueError):
+        sell_krw = 0.0
+    usd = _estimated_usd_from_note(data.get("note"))
+    if usd is not None:
+        amount = f"약 {sell_krw:,.0f}원(약 ${usd:,.2f})"
+    else:
+        amount = f"약 {sell_krw:,.0f}원"
+    return (
+        f"외화 자동매수형 RP({code})를 {amount} 매도하세요. "
+        f"— 시장가 예약매수(10% 버퍼 포함) 예수금 확보"
+    )
+
+
 def _format_cancel_buy_checklist_label(
     row: Mapping[str, Any],
     *,
@@ -966,6 +1031,9 @@ def _format_checklist_label(
 
     if block == "cancel_buy":
         return _format_cancel_buy_checklist_label(data, names=names)
+
+    if block == "rp_sell":
+        return _format_rp_sell_checklist_label(data)
 
     if block == "trail":
         action = str(data.get("action") or "").upper()
@@ -1360,7 +1428,13 @@ with tab1:
                 open_reservations=_decision_open_reservations(parsed),
             )
             res_asof = _reservation_market_asof(meta)
-            plan = _build_plan(decision, parsed, asof=today, market_asof=res_asof)
+            plan = _build_plan(
+                decision,
+                parsed,
+                asof=today,
+                market_asof=res_asof,
+                snapshot=snap if not snap.empty else None,
+            )
             _kept, suppressed = filter_intents_against_reservations(
                 decision.intents,
                 parsed.reservations,
@@ -1612,6 +1686,7 @@ with tab1:
                         parsed,
                         asof=today,
                         market_asof=_reservation_market_asof(meta),
+                        snapshot=ctx["snapshot"],
                     )
                     session["gates"] = live_gates
                     # Same decision/plan for disk session and Streamlit preview so
@@ -1709,6 +1784,7 @@ with tab1:
             parsed,
             asof=today,
             market_asof=_reservation_market_asof(meta),
+            snapshot=ctx["snapshot"],
         )
         session["gates"] = live_gates
         save_portfolio_state(decision.next_state, STATE_DIR / "portfolio_state.json")
@@ -1779,6 +1855,9 @@ with tab1:
         session["execution_plan"] = plan.to_dict()
         session["reason_by_ticker"] = decision.reason_by_ticker
         session["pre_holdings"] = holdings_qty_snapshot(parsed)
+        session["pre_auto_rp_cash_krw"] = float(
+            getattr(parsed, "auto_rp_cash_krw", 0.0) or 0.0
+        )
         save_session(STATE_DIR, session)
         st.session_state["preview_plan"] = plan
         st.success(f"확정 · run{run_id}")
@@ -1811,6 +1890,17 @@ with tab1:
                 "⛔ 예약매수 취소",
                 "cancel_buy",
                 cancel_rows,
+                session,
+                checked,
+                names=ticker_names,
+                holdings=holdings_meta,
+            )
+        rp_rows = _rp_sell_rows(plan, session)
+        if rp_rows:
+            session = _render_checklist_block(
+                "💵 외화 자동 RP 매도",
+                "rp_sell",
+                rp_rows,
                 session,
                 checked,
                 names=ticker_names,
@@ -1920,6 +2010,7 @@ with tab1:
                     post_parse=post,
                     asof=today,
                     market_asof=_reservation_market_asof(meta),
+                    pre_auto_rp_cash_krw=session.get("pre_auto_rp_cash_krw"),
                 )
                 session["verify_result"] = vr.to_dict()
                 save_session(STATE_DIR, session)

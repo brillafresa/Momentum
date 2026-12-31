@@ -54,6 +54,7 @@ def empty_session(date: str) -> Dict[str, Any]:
         "plan_seq": 0,
         "verify_result": None,
         "pre_holdings": None,
+        "pre_auto_rp_cash_krw": None,
         "settings_overrides": {"ignored_tickers": list(DEFAULT_IGNORED)},
     }
 
@@ -147,6 +148,13 @@ def checklist_item_id(block: str, item: Mapping[str, Any]) -> str:
             side = "BUY"
         if not reason:
             reason = reservation_id or "CANCEL_BUY"
+    if block == "rp_sell":
+        if not side:
+            side = "SELL"
+        if not reason:
+            reason = "RP_LIQUIDATE"
+        if trigger is None:
+            trigger = item.get("target_value_krw")
     item_id = f"{block}:{side}:{ticker}:{qty}:{reason}:{trigger}"
     if reservation_id:
         item_id = f"{item_id}:{reservation_id}"
@@ -179,6 +187,7 @@ def bump_plan_generation(session: MutableMapping[str, Any]) -> MutableMapping[st
 
 _PLAN_CHECKLIST_BLOCKS: Sequence[tuple[str, str]] = (
     ("cancel_buy", "cancel_buy_reservations"),
+    ("rp_sell", "rp_sells"),
     ("emergency", "emergency_sells"),
     ("sched_sell", "scheduled_sells"),
     ("sched_buy", "scheduled_buys"),

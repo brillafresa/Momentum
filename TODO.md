@@ -1,13 +1,20 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-31** (KST) · 제품 버전 **v6.1.17**
+> 최종 갱신: **2026-12-31** (KST) · 제품 버전 **v6.1.18**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-31 — v6.1.18 외화 자동 RP 매도 · 매수 예수금 확보
+
+- [x] `available_cash_krw`는 0655 D+2 + 자동 RP · 순수 현금은 그 차이 · 매수+미체결 매수 예약에 10% 버퍼 · 부족하고 RP가 있으면 `rp_sells`
+- [x] 체크리스트 순서 예약매수 취소 → RP 매도 → 긴급매도 → 예약매도 → 예약매수 → 감시주문 · Skip 재계산 · 2차 검증 EXECUTED/QTY_MISMATCH/MISSING · `pre_auto_rp_cash_krw` 보존
+- [x] pytest 678 passed / 1 skipped · `check_momentum_sync --strict-fms` IN SYNC
+- [x] SemVer patch v6.1.18 · 운용 CSV/원장 미수정 · 커밋·푸시 없음
 
 ### 2026-12-31 — v6.1.17 예약 가격유형·수량 · 감시주문 조건 검증
 

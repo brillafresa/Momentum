@@ -51,6 +51,7 @@ class ReasonCode(str, Enum):
     FORCE_LIQ_G2 = "FORCE_LIQ_G2"
     HOLD = "HOLD"
     SCHEDULED_LIQ = "SCHEDULED_LIQ"
+    RP_LIQUIDATE = "RP_LIQUIDATE"
 
 
 class Side(str, Enum):
@@ -296,6 +297,7 @@ class ExecutionPlan:
     scheduled_buys: List[OrderIntent] = field(default_factory=list)
     trailing_auto_orders: List[TrailingAutoDiff] = field(default_factory=list)
     cancel_buy_reservations: List[Dict[str, Any]] = field(default_factory=list)
+    rp_sells: List[OrderIntent] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -306,6 +308,7 @@ class ExecutionPlan:
             "cancel_buy_reservations": [
                 _cancel_buy_reservation_row(x) for x in self.cancel_buy_reservations
             ],
+            "rp_sells": [asdict(x) for x in self.rp_sells],
         }
 
 

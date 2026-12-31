@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from strategy.decision_engine import run_daily_decision
 
@@ -1372,3 +1373,302 @@ def test_verify_auto_market_unset_conditions_is_ok():
     post = HtsParseResult(holdings=[], auto_orders=[_trail_auto()])
     item = verify_execution(_trail_plan(), pre_parse=HtsParseResult(), post_parse=post).items[0]
     assert item.status == VerifyStatus.AUTO_ORDER_OK.value
+
+
+def _empty_state() -> PortfolioState:
+    return PortfolioState()
+
+
+def _auto_rp_ignored(amount: float, code: str = "USDRP838") -> list:
+    return [
+        {
+            "name": "외화예탁금 자동매수형(RP)(USD)",
+            "code": code,
+            "reason": "rp",
+            "eval_amount_krw": float(amount),
+            "is_auto_rp": True,
+        }
+    ]
+
+
+def _rp_parse(auto_rp: float, *, cash_0655: float = 0.0) -> HtsParseResult:
+    auto = float(auto_rp)
+    return HtsParseResult(
+        holdings=[],
+        available_cash_krw=float(cash_0655) + auto,
+        auto_rp_cash_krw=auto,
+        ignored_holdings=_auto_rp_ignored(auto) if auto else [],
+    )
+
+
+def _buy_intent(ticker: str = "NEW", tv: float = 5_000_000.0, qty: int = 10) -> OrderIntent:
+    return OrderIntent(
+        ticker=ticker,
+        side="BUY",
+        qty=qty,
+        urgency="SCHEDULED",
+        reason_code="NEW_ENTRY",
+        target_value_krw=tv,
+        market="US",
+    )
+
+
+def test_rp_sell_omitted_when_pure_cash_covers_buffered_buys():
+    auto_rp = 2_000_000.0
+    cash_0655 = 10_000_000.0
+    plan = build_execution_plan(
+        [_buy_intent(tv=5_000_000.0)],
+        _empty_state(),
+        [],
+        available_cash_krw=cash_0655 + auto_rp,
+        auto_rp_cash_krw=auto_rp,
+        ignored_holdings=_auto_rp_ignored(auto_rp),
+        fx_rate=1400.0,
+    )
+    assert plan.scheduled_buys
+    assert plan.rp_sells == []
+
+
+def test_rp_sell_equals_shortfall_when_rp_covers_buffer():
+    auto_rp = 5_000_000.0
+    cash_0655 = 1_000_000.0
+    planned = 5_000_000.0
+    plan = build_execution_plan(
+        [_buy_intent(tv=planned)],
+        _empty_state(),
+        [],
+        available_cash_krw=cash_0655 + auto_rp,
+        auto_rp_cash_krw=auto_rp,
+        ignored_holdings=_auto_rp_ignored(auto_rp),
+        fx_rate=1400.0,
+    )
+    required = planned * 1.10
+    shortfall = required - cash_0655
+    assert len(plan.rp_sells) == 1
+    intent = plan.rp_sells[0]
+    assert intent.ticker == "USDRP838"
+    assert intent.side == "SELL"
+    assert intent.urgency == "EMERGENCY"
+    assert intent.reason_code == "RP_LIQUIDATE"
+    assert intent.market == "US"
+    assert intent.target_value_krw == pytest.approx(shortfall)
+    assert "estimated_usd=" in (intent.note or "")
+
+
+def test_rp_sell_capped_at_auto_rp_balance():
+    auto_rp = 1_000_000.0
+    cash_0655 = 1_000_000.0
+    plan = build_execution_plan(
+        [_buy_intent(tv=5_000_000.0)],
+        _empty_state(),
+        [],
+        available_cash_krw=cash_0655 + auto_rp,
+        auto_rp_cash_krw=auto_rp,
+        ignored_holdings=_auto_rp_ignored(auto_rp),
+    )
+    assert len(plan.rp_sells) == 1
+    assert plan.rp_sells[0].target_value_krw == pytest.approx(auto_rp)
+    assert plan.rp_sells[0].note == ""
+
+
+def test_rp_sell_omitted_when_auto_rp_is_zero_or_missing():
+    plan_zero = build_execution_plan(
+        [_buy_intent(tv=5_000_000.0)],
+        _empty_state(),
+        [],
+        available_cash_krw=1_000_000.0,
+        auto_rp_cash_krw=0.0,
+        ignored_holdings=[],
+    )
+    assert plan_zero.rp_sells == []
+    plan_missing = build_execution_plan(
+        [_buy_intent(tv=5_000_000.0)],
+        _empty_state(),
+        [],
+        available_cash_krw=1_000_000.0,
+    )
+    assert plan_missing.rp_sells == []
+
+
+def test_rp_sell_from_open_buy_reservation_without_scheduled_buys():
+    auto_rp = 3_000_000.0
+    cash_0655 = 500_000.0
+    reservation = ReservationOrder(
+        ticker="PRCT",
+        name="PRCT",
+        market="US",
+        side="BUY",
+        qty=10.0,
+        filled_qty=0.0,
+        status="정상",
+        reservation_id="9615",
+        target_date="2026-12-31",
+        is_error=False,
+        raw={"예약단가": "100.0", "원화주문금액": "0"},
+    )
+    plan = build_execution_plan(
+        [],
+        _empty_state(),
+        [],
+        open_reservations=[reservation],
+        asof="2026-12-31",
+        available_cash_krw=cash_0655 + auto_rp,
+        auto_rp_cash_krw=auto_rp,
+        ignored_holdings=_auto_rp_ignored(auto_rp),
+        fx_rate=1400.0,
+    )
+    open_krw = 10.0 * 100.0 * 1400.0
+    required = open_krw * 1.10
+    shortfall = required - cash_0655
+    assert plan.scheduled_buys == []
+    assert len(plan.rp_sells) == 1
+    assert plan.rp_sells[0].target_value_krw == pytest.approx(min(shortfall, auto_rp))
+
+
+def test_cancel_buy_reservations_excluded_from_open_buy_krw():
+    auto_rp = 5_000_000.0
+    cash_0655 = 100_000.0
+    reservation = _rcel_buy_reservation(
+        qty=10.0,
+        raw={"원화주문금액": "4,000,000", "예약단가": "0"},
+        target_date="2026-12-31",
+    )
+    plan = build_execution_plan(
+        [OrderIntent("RCEL", "SELL", 10, "EMERGENCY", "EXIT_HARD_STOP", market="US")],
+        _held_state(),
+        [],
+        open_reservations=[reservation],
+        asof="2026-12-31",
+        available_cash_krw=cash_0655 + auto_rp,
+        auto_rp_cash_krw=auto_rp,
+        ignored_holdings=_auto_rp_ignored(auto_rp),
+    )
+    assert [row["ticker"] for row in plan.cancel_buy_reservations] == ["RCEL"]
+    # Cancelled live buy is not counted, and there is no remaining buy notional.
+    assert plan.rp_sells == []
+
+
+def test_rp_sell_recomputed_when_scheduled_buy_changes():
+    auto_rp = 5_000_000.0
+    cash_0655 = 1_000_000.0
+    first = build_execution_plan(
+        [_buy_intent("AAA", tv=5_000_000.0)],
+        _empty_state(),
+        [],
+        available_cash_krw=cash_0655 + auto_rp,
+        auto_rp_cash_krw=auto_rp,
+        ignored_holdings=_auto_rp_ignored(auto_rp),
+        fx_rate=1400.0,
+    )
+    second = build_execution_plan(
+        [_buy_intent("BBB", tv=2_000_000.0)],
+        _empty_state(),
+        [],
+        available_cash_krw=cash_0655 + auto_rp,
+        auto_rp_cash_krw=auto_rp,
+        ignored_holdings=_auto_rp_ignored(auto_rp),
+        fx_rate=1400.0,
+    )
+    assert first.rp_sells[0].target_value_krw == pytest.approx(5_000_000.0 * 1.10 - cash_0655)
+    # 2.2m required vs 1.0m pure cash → 1.2m shortfall
+    assert second.rp_sells[0].target_value_krw == pytest.approx(2_000_000.0 * 1.10 - cash_0655)
+    assert first.rp_sells[0].target_value_krw != second.rp_sells[0].target_value_krw
+
+
+def test_verify_rp_sell_executed_partial_and_unchanged():
+    sell_krw = 1_000_000.0
+    plan = ExecutionPlan(
+        rp_sells=[
+            OrderIntent(
+                "USDRP838",
+                "SELL",
+                0,
+                "EMERGENCY",
+                "RP_LIQUIDATE",
+                target_value_krw=sell_krw,
+                market="US",
+            )
+        ]
+    )
+    pre = _rp_parse(2_000_000.0, cash_0655=1_000_000.0)
+    executed = verify_execution(
+        plan, pre_parse=pre, post_parse=_rp_parse(1_000_000.0, cash_0655=2_000_000.0)
+    )
+    assert executed.items[0].category == "rp_sell"
+    assert executed.items[0].status == VerifyStatus.EXECUTED.value
+
+    full_gone = verify_execution(plan, pre_parse=pre, post_parse=_rp_parse(0.0, cash_0655=3_000_000.0))
+    assert full_gone.items[0].status == VerifyStatus.EXECUTED.value
+
+    partial = verify_execution(
+        plan, pre_parse=pre, post_parse=_rp_parse(1_800_000.0, cash_0655=1_200_000.0)
+    )
+    assert partial.items[0].status == VerifyStatus.QTY_MISMATCH.value
+    assert "expected ~1,000,000 KRW, dropped 200,000 KRW" in partial.items[0].detail
+
+    unchanged = verify_execution(
+        plan, pre_parse=pre, post_parse=_rp_parse(2_000_000.0, cash_0655=1_000_000.0)
+    )
+    assert unchanged.items[0].status == VerifyStatus.MISSING.value
+    assert unchanged.items[0].detail == "RP balance unchanged"
+
+
+def test_verify_rp_sell_uses_pre_auto_rp_fallback_after_refresh():
+    sell_krw = 1_000_000.0
+    plan = ExecutionPlan(
+        rp_sells=[
+            OrderIntent(
+                "USDRP838",
+                "SELL",
+                0,
+                "EMERGENCY",
+                "RP_LIQUIDATE",
+                target_value_krw=sell_krw,
+                market="US",
+            )
+        ]
+    )
+    qty_only = HtsParseResult(holdings=[])
+    post = _rp_parse(1_000_000.0)
+    vr = verify_execution(
+        plan,
+        pre_parse=qty_only,
+        post_parse=post,
+        pre_auto_rp_cash_krw=2_000_000.0,
+    )
+    assert vr.items[0].status == VerifyStatus.EXECUTED.value
+
+
+def test_execution_plan_rp_sells_roundtrip_and_old_session_json():
+    plan = build_execution_plan(
+        [_buy_intent(tv=5_000_000.0)],
+        _empty_state(),
+        [],
+        available_cash_krw=1_000_000.0 + 5_000_000.0,
+        auto_rp_cash_krw=5_000_000.0,
+        ignored_holdings=_auto_rp_ignored(5_000_000.0),
+        fx_rate=1400.0,
+    )
+    raw = plan.to_dict()
+    assert "rp_sells" in raw
+    assert raw["rp_sells"][0]["reason_code"] == "RP_LIQUIDATE"
+
+    from app import _plan_from_dict
+
+    old = {
+        "emergency_sells": [],
+        "scheduled_sells": [],
+        "scheduled_buys": [],
+        "trailing_auto_orders": [],
+        "cancel_buy_reservations": [],
+    }
+    loaded = _plan_from_dict(old)
+    assert loaded is not None
+    assert loaded.rp_sells == []
+
+    roundtrip = _plan_from_dict(raw)
+    assert roundtrip is not None
+    assert roundtrip.rp_sells[0].ticker == "USDRP838"
+    assert roundtrip.rp_sells[0].target_value_krw == pytest.approx(
+        plan.rp_sells[0].target_value_krw
+    )
