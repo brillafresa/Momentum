@@ -1,8 +1,11 @@
-"""v6.1.8 T2 daily decision engine (BTM Steps 1–5, no rescue).
+"""v6.1.19 T2 daily decision engine (BTM Steps 1–5, no rescue).
 
 Operates on ``PortfolioState`` + batch snapshot DataFrame. Never writes files.
-Trailing arms on today's MED3. After a confirmed trail,
-``prev_hwm`` stores that day's fire HWM and rearm requires a strict MED3 breakout.
+Today's Low is checked only against the prior-session armed flag and HWM.
+After that check, MED3 arming and T2 rearm update state for the next session.
+After a confirmed trail, ``prev_hwm`` stores that day's fire HWM and rearm
+requires a strict MED3 breakout. A session already stored in ``last_trail_asof``
+is not re-evaluated.
 Open BUY reservations occupy IN slots. Force circulation runs at most once per
 decision as-of unless a KR or US market as-of strictly advances.
 When a SELL is issued against a live BUY reservation, the ticker is recorded in
@@ -36,10 +39,10 @@ from strategy.rules import ChampionRules
 from strategy.trailing import (
     apply_confirmed_trail_fill,
     effective_post_entry_med3,
-    refresh_trail_after_hold,
+    refresh_trail_for_next_session,
     snapshot_row_asof,
-    t2_legacy_locked,
-    trail_can_fire,
+    trail_pre_session_armed,
+    trail_session_already_evaluated,
 )
 
 
@@ -500,25 +503,38 @@ def run_daily_decision(
             del next_state.positions[ticker]
             continue
 
-        # Trailing: arm on today's MED3 >= avg*1.10; T2 rearm uses MED3 vs prev_hwm.
+        # Trailing: fire on the prior-session armed flag and HWM only.
+        # Prior-session armed means the ledger trailing_armed flag.
+        # Today's MED3 arming / T2 rearm / HWM tracking wait until after this check.
+        row_asof = snapshot_row_asof(row, pos, market_asof)
+        if trail_session_already_evaluated(pos, row_asof):
+            # Same completed session already committed: keep armed/HWM as-is.
+            continue
+        new_unarmed_no_close = (
+            pos.post_entry_closes is not None
+            and list(pos.post_entry_closes) == []
+            and not trail_pre_session_armed(pos)
+        )
         eff_med3 = med3
         if pos.post_entry_closes is not None:
             eff_med3 = effective_post_entry_med3(
                 pos,
                 med3,
                 close=close,
-                row_asof=snapshot_row_asof(row, pos, market_asof),
+                row_asof=row_asof,
             )
-            if eff_med3 is None:
-                pos.trailing_armed = False
-                continue
         act_pct = float(rules.trail_activation_pct)
-        # Fire check uses the prior-session HWM. HWM rises only after this check.
-        hwm = float(pos.highest_3d_median or 0.0)
-        armed = trail_can_fire(pos, med3=eff_med3, avg=avg, act_pct=act_pct)
+        drop_pct = float(rules.trail_drop_pct)
+        # 직전 세션 무장 = 원장에 저장된 trailing_armed
+        pre_armed = trail_pre_session_armed(pos)
+        pre_hwm = float(pos.highest_3d_median or 0.0)
+        if new_unarmed_no_close and eff_med3 is None:
+            # New fill before the first completed close: skip fire and refresh.
+            pos.trailing_armed = False
+            continue
         fired_today = False
-        if armed and low is not None and hwm > 0:
-            fire_level = hwm * (1.0 - float(rules.trail_drop_pct))
+        if pre_armed and low is not None and pre_hwm > 0:
+            fire_level = pre_hwm * (1.0 - drop_pct)
             if low <= fire_level + 1e-12:
                 qty = _trailing_sell_qty(int(pos.shares), float(rules.trail_sell_fraction))
                 intents.append(
@@ -540,14 +556,19 @@ def run_daily_decision(
                     hard_stopped.add(ticker)
                     del next_state.positions[ticker]
                     continue
-                apply_confirmed_trail_fill(pos, hwm, eff_med3)
+                apply_confirmed_trail_fill(pos, pre_hwm, eff_med3)
                 pos.shares = int(pos.shares) - qty
-        # Raise HWM after the fire check. Same-day refill is not allowed.
+        # Next-session arming after the fire check. Same-day refill is not allowed.
         if ticker in next_state.positions and not fired_today:
-            if t2_legacy_locked(pos):
-                pos.trailing_armed = False
+            if eff_med3 is None:
+                # Missing MED3: keep prior HWM and trailing_armed as-is.
+                pass
             else:
-                refresh_trail_after_hold(pos, med3=eff_med3, avg=avg, act_pct=act_pct)
+                refresh_trail_for_next_session(
+                    pos, med3=eff_med3, avg=avg, act_pct=act_pct
+                )
+        if ticker in next_state.positions and row_asof:
+            pos.last_trail_asof = row_asof
 
     # ----- Step 2: trend exit + IN buy sizing -----
     buy_capital_needed = 0.0

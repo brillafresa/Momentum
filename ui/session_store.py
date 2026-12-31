@@ -148,6 +148,11 @@ def checklist_item_id(block: str, item: Mapping[str, Any]) -> str:
             side = "BUY"
         if not reason:
             reason = reservation_id or "CANCEL_BUY"
+    if block == "cancel_sell":
+        if not side:
+            side = "SELL"
+        if not reason:
+            reason = reservation_id or "CANCEL_SELL"
     if block == "rp_sell":
         if not side:
             side = "SELL"
@@ -187,6 +192,7 @@ def bump_plan_generation(session: MutableMapping[str, Any]) -> MutableMapping[st
 
 _PLAN_CHECKLIST_BLOCKS: Sequence[tuple[str, str]] = (
     ("cancel_buy", "cancel_buy_reservations"),
+    ("cancel_sell", "cancel_sell_reservations"),
     ("rp_sell", "rp_sells"),
     ("emergency", "emergency_sells"),
     ("sched_sell", "scheduled_sells"),

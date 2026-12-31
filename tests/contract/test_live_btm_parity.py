@@ -414,7 +414,7 @@ def test_trailing_activation_uses_current_med3_not_stale_hwm_alone():
         ticker="AAA", name="AAA", market="US", side="SELL", status="감시중",
         qty=4, qty_is_pct=False, trigger_price=106.95, reg_no="U1",
     )
-    dip = _decide(state, _t2_snap(Close=108.0, Low=106.0, MED3=108.0, Close_KRW=108.0), "2026-12-29")
+    dip = _decide(state, _t2_snap(Close=108.0, Low=108.0, MED3=108.0, Close_KRW=108.0), "2026-12-29")
     pos = dip.next_state.positions["AAA"]
     assert pos.trailing_armed is False
     assert pos.trailing_sold is False

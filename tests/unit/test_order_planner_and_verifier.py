@@ -1672,3 +1672,79 @@ def test_execution_plan_rp_sells_roundtrip_and_old_session_json():
     assert roundtrip.rp_sells[0].target_value_krw == pytest.approx(
         plan.rp_sells[0].target_value_krw
     )
+
+
+def test_execution_plan_old_session_without_cancel_sell_key():
+    from app import _plan_from_dict
+
+    loaded = _plan_from_dict(
+        {
+            "emergency_sells": [],
+            "scheduled_sells": [],
+            "scheduled_buys": [],
+            "trailing_auto_orders": [],
+            "cancel_buy_reservations": [],
+        }
+    )
+    assert loaded is not None
+    assert loaded.cancel_sell_reservations == []
+
+
+def test_verify_buy_cancel_ok_when_only_new_market_reservation_remains():
+    pre = HtsParseResult(holdings=[])
+    post = HtsParseResult(
+        holdings=[],
+        reservations=[_live_buy_res(reservation_id="B2", price_type="시장가")],
+        loaded_reservation_markets=["US"],
+    )
+    plan = ExecutionPlan(
+        scheduled_buys=[
+            OrderIntent("RCEL", "BUY", 5, "SCHEDULED", "NEW_ENTRY", market="US"),
+        ],
+        cancel_buy_reservations=[
+            {
+                "ticker": "RCEL",
+                "market": "US",
+                "side": "BUY",
+                "qty": 5,
+                "reservation_id": "B1",
+                "reason": "WRONG_PRICE_TYPE",
+                "reason_code": "WRONG_PRICE_TYPE",
+            }
+        ],
+    )
+    items = verify_execution(plan, pre_parse=pre, post_parse=post, asof="2026-12-31").items
+    cancel = next(i for i in items if i.category == "cancel_buy")
+    buy = next(i for i in items if i.category == "buy")
+    assert cancel.status == VerifyStatus.CANCELLED_OK.value
+    assert buy.status == VerifyStatus.RESERVED_OK.value
+
+
+def test_verify_sell_cancel_ok_when_only_new_market_reservation_remains():
+    pre = HtsParseResult(holdings=[_us_holding("RRC", 15)])
+    post = HtsParseResult(
+        holdings=[_us_holding("RRC", 15)],
+        reservations=[_live_sell_res(reservation_id="S2", price_type="시장가")],
+        loaded_reservation_markets=["US"],
+    )
+    plan = ExecutionPlan(
+        emergency_sells=[
+            OrderIntent("RRC", "SELL", 15, "EMERGENCY", "EXIT_HARD_STOP", market="US"),
+        ],
+        cancel_sell_reservations=[
+            {
+                "ticker": "RRC",
+                "market": "US",
+                "side": "SELL",
+                "qty": 15,
+                "reservation_id": "S1",
+                "reason": "WRONG_PRICE_TYPE",
+                "reason_code": "WRONG_PRICE_TYPE",
+            }
+        ],
+    )
+    items = verify_execution(plan, pre_parse=pre, post_parse=post, asof="2026-12-31").items
+    cancel = next(i for i in items if i.category == "cancel_sell")
+    sell = next(i for i in items if i.category == "sell")
+    assert cancel.status == VerifyStatus.CANCELLED_OK.value
+    assert sell.status == VerifyStatus.RESERVED_OK.value

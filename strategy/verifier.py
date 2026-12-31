@@ -260,6 +260,12 @@ def _is_buy_side(side: Any) -> bool:
     return text.upper() == "BUY" or "매수" in text
 
 
+def _is_sell_side(side: Any) -> bool:
+    """True when the reservation side is a sell (SELL / 매도)."""
+    text = str(side or "").strip()
+    return text.upper() == "SELL" or "매도" in text
+
+
 def _reservation_market_of(row: Any) -> str:
     """Market of a parsed reservation: explicit market, else ticker suffix."""
     market = str(getattr(row, "market", "") or "").strip().upper()
@@ -304,6 +310,38 @@ def _buy_rows_for_ticker(post_parse: HtsParseResult, ticker: str) -> List[Any]:
         for row in (post_parse.reservations or [])
         if str(getattr(row, "ticker", "") or "") == ticker and _is_buy_side(getattr(row, "side", ""))
     ]
+
+
+def _sell_rows_for_ticker(post_parse: HtsParseResult, ticker: str) -> List[Any]:
+    """Post-parse SELL reservations for ``ticker``."""
+    return [
+        row
+        for row in (post_parse.reservations or [])
+        if str(getattr(row, "ticker", "") or "") == ticker and _is_sell_side(getattr(row, "side", ""))
+    ]
+
+
+def _cancel_reason(row: Any) -> str:
+    """WRONG_PRICE_TYPE / QTY_MISMATCH, else empty for classic cancel-buy conflicts."""
+    reason = str(
+        _cancel_row_value(row, "reason", "")
+        or _cancel_row_value(row, "reason_code", "")
+        or ""
+    ).strip()
+    return reason
+
+
+def _plan_side_intent(plan: ExecutionPlan, ticker: str, side: str) -> Optional[OrderIntent]:
+    """First plan intent for ``ticker`` on ``side``."""
+    want = str(side or "").strip().upper()
+    if want == "BUY":
+        blocks = list(plan.scheduled_buys)
+    else:
+        blocks = list(plan.emergency_sells) + list(plan.scheduled_sells)
+    for intent in blocks:
+        if str(intent.ticker or "") == ticker and str(intent.side or "").upper() == want:
+            return intent
+    return None
 
 
 def _matched_cancel_buy_row(buy_rows: List[Any], reservation_id: str) -> Optional[Any]:
@@ -391,6 +429,92 @@ def _check_cancel_buy(
         VerifyStatus.CANCELLED_OK.value,
         "buy reservation cancelled",
     )
+
+
+def _check_wrong_reservation_cancel(
+    row: Any,
+    *,
+    side: str,
+    category: str,
+    intent: Optional[OrderIntent],
+    pre_qty: float,
+    post_qty: Optional[float],
+    post_parse: Optional[HtsParseResult],
+    asof: Optional[str] = None,
+    market_asof: Optional[Mapping[str, Any]] = None,
+) -> VerifyItem:
+    """Cancel is done when no remaining live row differs from the market intent.
+
+    A replacement 시장가 reservation with matching qty must not fail this check.
+    Buy/sell re-instruct is judged separately.
+    """
+    ticker = str(_cancel_row_value(row, "ticker", "") or "")
+    market = str(_cancel_row_value(row, "market", "") or "").strip().upper()
+    if market not in {"KR", "US"}:
+        market = _market_for_ticker(ticker)
+    if post_parse is None:
+        return VerifyItem(ticker, category, VerifyStatus.MISSING.value, "no post parse")
+    loaded = _loaded_reservation_markets(post_parse)
+    if market not in loaded:
+        return VerifyItem(
+            ticker,
+            category,
+            VerifyStatus.MISSING.value,
+            _missing_reservation_upload_detail(market),
+        )
+
+    side_u = str(side or "").strip().upper()
+    rows = (
+        _buy_rows_for_ticker(post_parse, ticker)
+        if side_u == "BUY"
+        else _sell_rows_for_ticker(post_parse, ticker)
+    )
+    live = [
+        item
+        for item in rows
+        if is_open_reservation(item, asof=asof, market_asof=market_asof)
+    ]
+    for item in live:
+        price_type = _token(getattr(item, "price_type", ""))
+        if price_type and price_type != "시장가":
+            return VerifyItem(
+                ticker,
+                category,
+                VerifyStatus.MISMATCH.value,
+                f"wrong price_type still open: {price_type}",
+            )
+    live_qty = sum(float(getattr(item, "qty", 0.0) or 0.0) for item in live)
+    if intent is not None and float(intent.qty or 0) > 0 and live_qty > 0:
+        if abs(live_qty - float(intent.qty)) >= 1e-6:
+            return VerifyItem(
+                ticker,
+                category,
+                VerifyStatus.MISMATCH.value,
+                f"mismatched qty still open: {live_qty}",
+            )
+
+    reservation_id = str(_cancel_row_value(row, "reservation_id", "") or "").strip()
+    matched = _matched_cancel_buy_row(rows, reservation_id)
+    filled_rows = [matched] if matched is not None else []
+    if any(_row_filled_or_complete(item) for item in filled_rows if item is not None):
+        return VerifyItem(
+            ticker, category, VerifyStatus.MISMATCH.value, "reservation filled"
+        )
+
+    post = 0.0 if post_qty is None else float(post_qty)
+    if side_u == "BUY" and post > float(pre_qty) + 1e-6:
+        return VerifyItem(
+            ticker, category, VerifyStatus.MISMATCH.value, "buy reservation filled"
+        )
+    if side_u == "SELL" and post + 1e-6 < float(pre_qty):
+        return VerifyItem(
+            ticker, category, VerifyStatus.MISMATCH.value, "sell reservation filled"
+        )
+
+    detail = (
+        "buy reservation cancelled" if side_u == "BUY" else "sell reservation cancelled"
+    )
+    return VerifyItem(ticker, category, VerifyStatus.CANCELLED_OK.value, detail)
 
 
 def parse_auto_rp_cash_krw(parsed: Optional[HtsParseResult]) -> float:
@@ -486,9 +610,41 @@ def verify_execution(
 
     for cancel_row in list(getattr(plan, "cancel_buy_reservations", None) or []):
         ticker = str(_cancel_row_value(cancel_row, "ticker", "") or "")
+        reason = _cancel_reason(cancel_row)
+        if reason in {"WRONG_PRICE_TYPE", "QTY_MISMATCH"}:
+            result.items.append(
+                _check_wrong_reservation_cancel(
+                    cancel_row,
+                    side="BUY",
+                    category="cancel_buy",
+                    intent=_plan_side_intent(plan, ticker, "BUY"),
+                    pre_qty=pre_qty.get(ticker, 0.0),
+                    post_qty=post_shares(ticker),
+                    post_parse=post_parse,
+                    asof=asof,
+                    market_asof=market_asof,
+                )
+            )
+        else:
+            result.items.append(
+                _check_cancel_buy(
+                    cancel_row,
+                    pre_qty=pre_qty.get(ticker, 0.0),
+                    post_qty=post_shares(ticker),
+                    post_parse=post_parse,
+                    asof=asof,
+                    market_asof=market_asof,
+                )
+            )
+
+    for cancel_row in list(getattr(plan, "cancel_sell_reservations", None) or []):
+        ticker = str(_cancel_row_value(cancel_row, "ticker", "") or "")
         result.items.append(
-            _check_cancel_buy(
+            _check_wrong_reservation_cancel(
                 cancel_row,
+                side="SELL",
+                category="cancel_sell",
+                intent=_plan_side_intent(plan, ticker, "SELL"),
                 pre_qty=pre_qty.get(ticker, 0.0),
                 post_qty=post_shares(ticker),
                 post_parse=post_parse,

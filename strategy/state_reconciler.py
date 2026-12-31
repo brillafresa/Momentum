@@ -19,6 +19,7 @@ from strategy.trailing import (
     t2_legacy_locked,
     track_hwm_from_med3,
     trail_can_fire,
+    trail_pre_session_armed,
 )
 
 PathLike = Union[str, Path]
@@ -116,6 +117,7 @@ def reconcile_state(
     asof: str = "",
     market_asof: Optional[Mapping[str, Any]] = None,
     defer_hwm_raise: bool = False,
+    share_drop_confirms_trail: bool = False,
 ) -> PortfolioState:
     """Sync ledger with physical on-share holdings.
 
@@ -123,6 +125,9 @@ def reconcile_state(
     ``market_asof`` dates a snapshot row that has no ``AsOf_Date``.
     ``defer_hwm_raise`` leaves existing holdings' HWM and MED3 arming unchanged
     so the decision engine can check today's Low against the prior HWM.
+    ``share_drop_confirms_trail`` treats a same-day 0621 share drop versus the
+    pre-commit ledger as a trailing fill. Overnight P1-4 reconcile leaves this
+    off so a partial sell is not read as a trail fill.
 
     Steps:
       1. Drop vanished tickers (clear trailing lock via deletion).
@@ -230,7 +235,15 @@ def reconcile_state(
         eff_med3 = _effective_med3(pos, row, med3, market_asof)
 
         confirmed_fill = False
-        if missed_condition:
+        if (
+            share_drop_confirms_trail
+            and shares < prev_shares
+            and trail_pre_session_armed(pos)
+            and not t2_legacy_locked(pos)
+        ):
+            apply_confirmed_trail_fill(pos, prior_hwm, eff_med3)
+            confirmed_fill = True
+        elif missed_condition:
             if shares < prev_shares:
                 apply_confirmed_trail_fill(pos, prior_hwm, eff_med3)
                 confirmed_fill = True

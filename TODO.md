@@ -1,13 +1,21 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-31** (KST) · 제품 버전 **v6.1.18**
+> 최종 갱신: **2026-12-31** (KST) · 제품 버전 **v6.1.19**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-31 — v6.1.19 사전 세션 트레일 발화 · 같은 날 재정합 · 예약 상계
+
+- [x] 당일 Low는 직전 세션 `trailing_armed`·HWM만 사용 · 발화 뒤에만 MED3 무장·T2 재무장·HWM 상승 · 기존 무장 MED3 결측에도 Low 발화 · 신규 미체결만 생략
+- [x] 같은 날 확정 뒤 재정합은 `portfolio_state_pre.json`에서 재계산 · 0621 수량 감소면 트레일 체결 1회 · pre 없을 때만 `last_trail_asof` 스킵 · 구 원장 None · `row_asof` 결측이면 건너뛰지 않음
+- [x] 시장가 지시의 보통가 예약·수량 불일치 예약은 상계하지 않고 취소 줄+재지시 · 빈 `price_type`은 취소 제외 · `cancel_sell_reservations` 하위 호환
+- [x] pytest 700 passed / 1 skipped · `check_momentum_sync --strict-fms` IN SYNC
+- [x] SemVer patch v6.1.19 · 운용 CSV/원장 미수정 · 커밋·푸시 없음
 
 ### 2026-12-31 — v6.1.18 외화 자동 RP 매도 · 매수 예수금 확보
 

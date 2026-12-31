@@ -101,6 +101,7 @@ class PositionState:
     liquidation_start_val_krw: float = 0.0
     liquidation_days_passed: int = 0
     last_liq_asof: Optional[str] = None
+    last_trail_asof: Optional[str] = None
     prev_hwm: Optional[float] = None
     trailing_disarmed: Optional[bool] = None
     entry_market_asof: Optional[str] = None
@@ -137,6 +138,10 @@ class PositionState:
             raw_asof = data.get("last_liq_asof")
             text = str(raw_asof).strip() if raw_asof is not None else ""
             data["last_liq_asof"] = text or None
+        if "last_trail_asof" in data:
+            raw_trail = data.get("last_trail_asof")
+            trail_text = str(raw_trail).strip() if raw_trail is not None else ""
+            data["last_trail_asof"] = trail_text or None
         if data.get("trailing_disarmed") is None:
             data["trailing_disarmed"] = bool(
                 data.get("trailing_sold") and not data.get("trailing_armed")
@@ -297,6 +302,7 @@ class ExecutionPlan:
     scheduled_buys: List[OrderIntent] = field(default_factory=list)
     trailing_auto_orders: List[TrailingAutoDiff] = field(default_factory=list)
     cancel_buy_reservations: List[Dict[str, Any]] = field(default_factory=list)
+    cancel_sell_reservations: List[Dict[str, Any]] = field(default_factory=list)
     rp_sells: List[OrderIntent] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -307,6 +313,9 @@ class ExecutionPlan:
             "trailing_auto_orders": [asdict(x) for x in self.trailing_auto_orders],
             "cancel_buy_reservations": [
                 _cancel_buy_reservation_row(x) for x in self.cancel_buy_reservations
+            ],
+            "cancel_sell_reservations": [
+                _cancel_buy_reservation_row(x) for x in self.cancel_sell_reservations
             ],
             "rp_sells": [asdict(x) for x in self.rp_sells],
         }

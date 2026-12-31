@@ -19,6 +19,7 @@ from ui.commit_cancel import (
     cancel_committed_instruction,
     commit_cancel_block_reason,
     portfolio_state_pre_path,
+    resolve_same_day_reconcile_prior,
 )
 from ui.session_store import empty_session, save_session
 
@@ -203,3 +204,31 @@ def test_cancel_blocked_when_pre_snapshot_missing(tmp_path: Path):
     assert result.reason == MSG_CANCEL_BLOCKED_MISSING_PRE
     assert live.read_bytes() == before
     assert sess["committed"] is True
+
+
+def test_resolve_same_day_prior_uses_pre_when_committed(tmp_path: Path):
+    audit_dir = tmp_path / "audit"
+    run_dir = audit_dir / "inputs" / "2026-12-25" / "run1"
+    run_dir.mkdir(parents=True)
+    pre = _pre_state()
+    live = _post_state()
+    save_portfolio_state(pre, run_dir / "portfolio_state_pre.json")
+    prior, from_pre = resolve_same_day_reconcile_prior(
+        committed=True,
+        run_id=1,
+        date="2026-12-25",
+        audit_dir=audit_dir,
+        live_state=live,
+    )
+    assert from_pre is True
+    assert prior.positions["AAA"].shares == 7
+
+    missing, used_live = resolve_same_day_reconcile_prior(
+        committed=True,
+        run_id=2,
+        date="2026-12-25",
+        audit_dir=audit_dir,
+        live_state=live,
+    )
+    assert used_live is False
+    assert missing is live

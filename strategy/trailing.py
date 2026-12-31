@@ -1,5 +1,8 @@
 """T2 trailing rearm helpers (v6.1.0, MED3 arming v6.1.15, prior-HWM fire v6.1.16).
 
+v6.1.19: today's Low is judged only against the prior-session armed flag and HWM.
+MED3 arming, T2 rearm, and HWM tracking run after that check for the next session.
+
 Pure; no I/O.
 """
 
@@ -92,7 +95,10 @@ def apply_confirmed_trail_fill(
     trigger_hwm: float,
     med3: Optional[float],
 ) -> None:
-    """Store the fire-day HWM, disarm, keep ``trailing_sold``, reset HWM to MED3."""
+    """Store the fire-day HWM, disarm, keep ``trailing_sold``.
+
+    Reset HWM to MED3 when MED3 is finite. A missing MED3 keeps the prior HWM.
+    """
     pos.prev_hwm = float(trigger_hwm)
     pos.trailing_sold = True
     pos.trailing_armed = False
@@ -145,7 +151,8 @@ def refresh_trail_after_hold(
     """Post-fire-check HWM raise and MED3 arming. Skip same-day rearm after a fill.
 
     While T2 is still waiting for a breakout, HWM keeps tracking MED3. The Low
-    check has already used the prior HWM.
+    check has already used the prior HWM. T2 rearm is left to
+    ``refresh_trail_for_next_session`` so a same-day fill stays disarmed.
     """
     if t2_legacy_locked(pos):
         pos.trailing_armed = False
@@ -153,6 +160,59 @@ def refresh_trail_after_hold(
     track_hwm_from_med3(pos, med3)
     if pos.trailing_disarmed:
         return
+    pos.trailing_armed = _med3_armed(med3, avg, act_pct)
+
+
+def trail_session_already_evaluated(pos: PositionState, row_asof: Any) -> bool:
+    """True when this completed session was already committed on the ledger.
+
+    A missing ``row_asof`` never skips: that would hide a real first evaluation.
+    """
+    day = _session_date(row_asof)
+    if not day:
+        return False
+    last = _session_date(pos.last_trail_asof)
+    return bool(last) and last == day
+
+
+def trail_pre_session_armed(pos: PositionState) -> bool:
+    """Armed state carried into today's session.
+
+    Prior-session armed means the ledger ``trailing_armed`` flag, not today's
+    MED3. Does not look at today's MED3.
+    """
+    if t2_legacy_locked(pos):
+        return False
+    if bool(pos.trailing_disarmed):
+        return False
+    return bool(pos.trailing_armed)
+
+
+def refresh_trail_for_next_session(
+    pos: PositionState,
+    *,
+    med3: Optional[float],
+    avg: float,
+    act_pct: float,
+) -> None:
+    """Advance arming and HWM for the next session after today's Low check.
+
+    T2 rearm uses today's MED3 versus ``prev_hwm`` and does not fire on today's
+    Low. A sold position with no ``prev_hwm`` stays locked.
+    """
+    if t2_legacy_locked(pos):
+        pos.trailing_armed = False
+        pos.trailing_disarmed = True
+        return
+    if pos.trailing_disarmed:
+        track_hwm_from_med3(pos, med3)
+        if t2_rearm_ready(med3, pos.prev_hwm, avg, act_pct):
+            pos.trailing_disarmed = False
+            pos.trailing_armed = True
+        else:
+            pos.trailing_armed = False
+        return
+    track_hwm_from_med3(pos, med3)
     pos.trailing_armed = _med3_armed(med3, avg, act_pct)
 
 

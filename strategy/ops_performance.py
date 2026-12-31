@@ -175,6 +175,7 @@ def summarize_plan(plan: Optional[ExecutionPlan]) -> Dict[str, Any]:
         return {
             "counts": {
                 "cancel_buy": 0,
+                "cancel_sell": 0,
                 "rp_sell": 0,
                 "emergency": 0,
                 "sell": 0,
@@ -205,6 +206,30 @@ def summarize_plan(plan: Optional[ExecutionPlan]) -> Dict[str, Any]:
                 "target_value_krw": None,
                 "market": market,
                 "note": str(_cancel_buy_field(row, "sell_reason_code", "") or ""),
+            }
+        )
+    for row in list(getattr(plan, "cancel_sell_reservations", None) or []):
+        reservation_id = str(_cancel_buy_field(row, "reservation_id", "") or "").strip()
+        ticker = str(_cancel_buy_field(row, "ticker", "") or "")
+        market = str(_cancel_buy_field(row, "market", "") or "")
+        qty_raw = _cancel_buy_field(row, "qty", 0)
+        try:
+            qty = int(float(qty_raw or 0))
+        except (TypeError, ValueError):
+            qty = 0
+        orders.append(
+            {
+                "block": "cancel_sell",
+                "ticker": ticker,
+                "side": "SELL",
+                "qty": qty,
+                "urgency": "CANCEL",
+                "reason_code": reservation_id
+                or str(_cancel_buy_field(row, "reason_code", "") or "CANCEL_SELL"),
+                "limit_price": None,
+                "target_value_krw": None,
+                "market": market,
+                "note": str(_cancel_buy_field(row, "reason", "") or ""),
             }
         )
     for it in list(getattr(plan, "rp_sells", None) or []):
@@ -258,10 +283,12 @@ def summarize_plan(plan: Optional[ExecutionPlan]) -> Dict[str, Any]:
             }
         )
     cancel_rows = list(getattr(plan, "cancel_buy_reservations", None) or [])
+    cancel_sell_rows = list(getattr(plan, "cancel_sell_reservations", None) or [])
     rp_rows = list(getattr(plan, "rp_sells", None) or [])
     return {
         "counts": {
             "cancel_buy": len(cancel_rows),
+            "cancel_sell": len(cancel_sell_rows),
             "rp_sell": len(rp_rows),
             "emergency": len(plan.emergency_sells),
             "sell": len(plan.scheduled_sells),
@@ -359,6 +386,8 @@ def _decision_tickers(
             add(getattr(intent, "ticker", None))
     if plan is not None:
         for row in list(getattr(plan, "cancel_buy_reservations", None) or []):
+            add(_cancel_buy_field(row, "ticker"))
+        for row in list(getattr(plan, "cancel_sell_reservations", None) or []):
             add(_cancel_buy_field(row, "ticker"))
         for block in (
             list(getattr(plan, "rp_sells", None) or []),

@@ -390,3 +390,232 @@ def test_empty_market_infers_kr_from_ticker_suffix():
         )
         is False
     )
+
+
+def _priced_res(
+    ticker: str,
+    *,
+    side: str = "SELL",
+    qty: float = 4.0,
+    price_type: str = "",
+    market: str = "KR",
+) -> ReservationOrder:
+    return ReservationOrder(
+        ticker=ticker,
+        name=ticker,
+        market=market,
+        side=side,
+        qty=qty,
+        filled_qty=0.0,
+        status="정상",
+        reservation_id="p1",
+        target_date="2026-12-15",
+        is_error=False,
+        price_type=price_type,
+    )
+
+
+def test_limit_price_type_reservation_does_not_suppress_market_intent():
+    intents = [OrderIntent("035760.KQ", "SELL", 4, "SCHEDULED", "SCHEDULED_LIQ", market="KR")]
+    kept, suppressed = filter_intents_against_reservations(
+        intents,
+        [_priced_res("035760.KQ", qty=4, price_type="보통가")],
+        asof="2026-12-15",
+    )
+    assert suppressed == []
+    assert [i.ticker for i in kept] == ["035760.KQ"]
+
+
+def test_qty_mismatch_reservation_does_not_suppress_intent():
+    intents = [OrderIntent("VOO", "BUY", 5, "SCHEDULED", "NEW_ENTRY", market="US")]
+    kept, suppressed = filter_intents_against_reservations(
+        intents,
+        [_priced_res("VOO", side="BUY", qty=3, price_type="시장가", market="US")],
+        asof="2026-12-15",
+    )
+    assert suppressed == []
+    assert [i.ticker for i in kept] == ["VOO"]
+
+
+def test_legacy_empty_price_type_and_matching_qty_still_suppresses():
+    intents = [OrderIntent("035760.KQ", "SELL", 4, "SCHEDULED", "SCHEDULED_LIQ", market="KR")]
+    kept, suppressed = filter_intents_against_reservations(
+        intents,
+        [_priced_res("035760.KQ", qty=4, price_type="")],
+        asof="2026-12-15",
+    )
+    assert [i.ticker for i in suppressed] == ["035760.KQ"]
+    assert kept == []
+
+
+def _plan_with_res(intents, reservations):
+    return build_execution_plan(
+        intents,
+        PortfolioState(positions={}),
+        existing_auto_orders=[],
+        open_reservations=reservations,
+        asof="2026-12-15",
+    )
+
+
+def test_buy_limit_price_type_cancels_all_and_reissues():
+    intents = [OrderIntent("VOO", "BUY", 3, "SCHEDULED", "NEW_ENTRY", market="US")]
+    single = _plan_with_res(
+        intents,
+        [_priced_res("VOO", side="BUY", qty=3, price_type="보통가", market="US")],
+    )
+    assert [i.ticker for i in single.scheduled_buys] == ["VOO"]
+    assert [row["ticker"] for row in single.cancel_buy_reservations] == ["VOO"]
+    assert single.cancel_buy_reservations[0]["reason"] == "WRONG_PRICE_TYPE"
+
+    split = [
+        ReservationOrder(
+            ticker="VOO",
+            name="VOO",
+            market="US",
+            side="BUY",
+            qty=1.0,
+            filled_qty=0.0,
+            status="정상",
+            reservation_id="b1",
+            target_date="2026-12-15",
+            is_error=False,
+            price_type="보통가",
+        ),
+        ReservationOrder(
+            ticker="VOO",
+            name="VOO",
+            market="US",
+            side="BUY",
+            qty=2.0,
+            filled_qty=0.0,
+            status="정상",
+            reservation_id="b2",
+            target_date="2026-12-15",
+            is_error=False,
+            price_type="보통가",
+        ),
+    ]
+    plan = _plan_with_res(intents, split)
+    assert [i.ticker for i in plan.scheduled_buys] == ["VOO"]
+    assert sorted(row["reservation_id"] for row in plan.cancel_buy_reservations) == [
+        "b1",
+        "b2",
+    ]
+
+
+def test_buy_qty_mismatch_cancels_all_and_reissues():
+    intents = [OrderIntent("VOO", "BUY", 5, "SCHEDULED", "NEW_ENTRY", market="US")]
+    plan = _plan_with_res(
+        intents,
+        [_priced_res("VOO", side="BUY", qty=3, price_type="시장가", market="US")],
+    )
+    assert [i.ticker for i in plan.scheduled_buys] == ["VOO"]
+    assert [row["reason"] for row in plan.cancel_buy_reservations] == ["QTY_MISMATCH"]
+
+
+def test_sell_limit_price_type_cancels_all_and_reissues():
+    intents = [
+        OrderIntent("035760.KQ", "SELL", 4, "SCHEDULED", "SCHEDULED_LIQ", market="KR")
+    ]
+    single = _plan_with_res(
+        intents,
+        [_priced_res("035760.KQ", qty=4, price_type="보통가")],
+    )
+    assert [i.ticker for i in single.scheduled_sells] == ["035760.KQ"]
+    assert [row["ticker"] for row in single.cancel_sell_reservations] == ["035760.KQ"]
+    assert single.cancel_sell_reservations[0]["reason"] == "WRONG_PRICE_TYPE"
+
+    split = [
+        ReservationOrder(
+            ticker="035760.KQ",
+            name="035760.KQ",
+            market="KR",
+            side="SELL",
+            qty=1.0,
+            filled_qty=0.0,
+            status="정상",
+            reservation_id="s1",
+            target_date="2026-12-15",
+            is_error=False,
+            price_type="지정가",
+        ),
+        ReservationOrder(
+            ticker="035760.KQ",
+            name="035760.KQ",
+            market="KR",
+            side="SELL",
+            qty=3.0,
+            filled_qty=0.0,
+            status="정상",
+            reservation_id="s2",
+            target_date="2026-12-15",
+            is_error=False,
+            price_type="보통가",
+        ),
+    ]
+    plan = _plan_with_res(intents, split)
+    assert [i.ticker for i in plan.scheduled_sells] == ["035760.KQ"]
+    assert sorted(row["reservation_id"] for row in plan.cancel_sell_reservations) == [
+        "s1",
+        "s2",
+    ]
+
+
+def test_sell_qty_mismatch_cancels_all_and_reissues():
+    intents = [
+        OrderIntent("035760.KQ", "SELL", 4, "SCHEDULED", "SCHEDULED_LIQ", market="KR")
+    ]
+    plan = _plan_with_res(
+        intents,
+        [_priced_res("035760.KQ", qty=2, price_type="시장가")],
+    )
+    assert [i.ticker for i in plan.scheduled_sells] == ["035760.KQ"]
+    assert [row["reason"] for row in plan.cancel_sell_reservations] == ["QTY_MISMATCH"]
+
+
+def test_legacy_empty_price_type_is_excluded_from_wrong_cancel():
+    buy = _plan_with_res(
+        [OrderIntent("VOO", "BUY", 5, "SCHEDULED", "NEW_ENTRY", market="US")],
+        [
+            _priced_res("VOO", side="BUY", qty=2, price_type="", market="US"),
+            ReservationOrder(
+                ticker="VOO",
+                name="VOO",
+                market="US",
+                side="BUY",
+                qty=3.0,
+                filled_qty=0.0,
+                status="정상",
+                reservation_id="b2",
+                target_date="2026-12-15",
+                is_error=False,
+                price_type="보통가",
+            ),
+        ],
+    )
+    assert [i.ticker for i in buy.scheduled_buys] == ["VOO"]
+    assert [row["reservation_id"] for row in buy.cancel_buy_reservations] == ["b2"]
+    assert all(row.get("price_type") != "" for row in buy.cancel_buy_reservations)
+
+    sell = _plan_with_res(
+        [OrderIntent("035760.KQ", "SELL", 4, "SCHEDULED", "SCHEDULED_LIQ", market="KR")],
+        [
+            _priced_res("035760.KQ", qty=1, price_type=""),
+            ReservationOrder(
+                ticker="035760.KQ",
+                name="035760.KQ",
+                market="KR",
+                side="SELL",
+                qty=3.0,
+                filled_qty=0.0,
+                status="정상",
+                reservation_id="s2",
+                target_date="2026-12-15",
+                is_error=False,
+                price_type="보통가",
+            ),
+        ],
+    )
+    assert [i.ticker for i in sell.scheduled_sells] == ["035760.KQ"]
+    assert [row["reservation_id"] for row in sell.cancel_sell_reservations] == ["s2"]

@@ -20,7 +20,9 @@ from strategy.models import (
 )
 from strategy.reservation_net import (
     filter_intents_against_reservations,
+    find_wrong_same_side_reservations,
     find_conflicting_buy_reservations,
+    merge_cancel_reservation_rows,
     is_open_reservation,
 )
 from strategy.rules import ChampionRules
@@ -94,6 +96,11 @@ def build_execution_plan(
     listed on ``cancel_buy_reservations`` so the operator can cancel the buy first.
     The SELL instruction itself is unchanged.
 
+    Market intents kept because a live same-side reservation has the wrong
+    price type or qty also list every live same-side row, except legacy
+    ``price_type == ""``, on ``cancel_buy_reservations`` or
+    ``cancel_sell_reservations``.
+
     When ``available_cash_krw`` is provided, overnight auto foreign RP is sold
     first if pure 0655 cash cannot cover planned plus still-open buy reservations
     after a 10% market-order buffer. ``available_cash_krw`` already includes
@@ -117,9 +124,16 @@ def build_execution_plan(
             plan.scheduled_buys.append(it)
 
     kept_sells = list(plan.emergency_sells) + list(plan.scheduled_sells)
-    plan.cancel_buy_reservations = find_conflicting_buy_reservations(
+    conflict_buys = find_conflicting_buy_reservations(
         kept_sells, open_reservations or [], asof=asof, market_asof=market_asof
     )
+    wrong_buys, wrong_sells = find_wrong_same_side_reservations(
+        kept, open_reservations or [], asof=asof, market_asof=market_asof
+    )
+    plan.cancel_buy_reservations = merge_cancel_reservation_rows(
+        conflict_buys, wrong_buys
+    )
+    plan.cancel_sell_reservations = list(wrong_sells)
 
     # Trailing auto-orders: armed names only
     existing_by_ticker = {

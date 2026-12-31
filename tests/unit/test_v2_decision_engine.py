@@ -73,6 +73,7 @@ def test_trailing_fire_sets_lock_and_qty_ceil_40pct():
                 shares=10,
                 avg_price=100.0,
                 highest_3d_median=120.0,  # armed
+                trailing_armed=True,
                 trailing_sold=False,
             )
         }

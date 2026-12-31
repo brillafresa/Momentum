@@ -47,6 +47,28 @@ def portfolio_state_pre_path(audit_dir: PathLike, date: str, run_id: Any) -> Pat
     return Path(audit_dir) / "inputs" / str(date) / f"run{rid}" / "portfolio_state_pre.json"
 
 
+def resolve_same_day_reconcile_prior(
+    *,
+    committed: bool,
+    run_id: Any,
+    date: str,
+    audit_dir: PathLike,
+    live_state: Any,
+) -> tuple:
+    """Start same-day re-reconcile from the pre-commit ledger when it exists.
+
+    Returns ``(prior_state, from_pre)``. ``from_pre`` is True only when the
+    session is committed and ``portfolio_state_pre.json`` can be loaded.
+    Missing pre keeps the live committed ledger so ``last_trail_asof`` skip
+    remains the safety net.
+    """
+    if committed:
+        path = portfolio_state_pre_path(audit_dir, date, run_id)
+        if path.is_file():
+            return load_portfolio_state(path), True
+    return live_state, False
+
+
 def verify_result_has_items(verify_result: Any) -> bool:
     """True when a 2nd-upload verify payload contains at least one item."""
     if verify_result is None:

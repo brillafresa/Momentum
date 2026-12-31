@@ -5,6 +5,22 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.1.19] - 2026-12-31
+
+### 수정
+
+- **트레일링 발화 시점**: 당일 Low는 직전 세션의 무장 여부와 HWM만으로 판정한다. 직전 세션 무장은 원장 `trailing_armed`이다. 당일 MED3로 `trailing_armed`를 바꾸거나 T2를 재무장한 뒤에 Low를 보지 않는다. 어제 비무장이면 오늘 MED3가 +10%여도 긴급매도가 없고, 기존 무장 종목은 오늘 MED3가 빠져도 Low가 사전 스톱을 건드리면 `EXIT_MISSED_TRAILING`이 난다. 미발화면 HWM과 `trailing_armed`를 유지한다. 발화 시 MED3가 없으면 직전 HWM을 리셋하지 않고 `prev_hwm`에 남긴다. T2 재무장 당일에는 저가에 소급 발화하지 않고, 다음 세션용으로만 `trailing_disarmed=False`·`trailing_armed=True`·HWM을 갱신한다. `post_entry_closes == []`이고 비무장인 신규 종목만 발화·갱신을 건너뛰고 `trailing_armed=False`를 유지한다. 부분 체결 뒤에는 MED3가 있을 때만 HWM을 리셋한다.
+- **같은 날 재정합**: `PositionState.last_trail_asof`에 평가를 마친 시장 완료일을 남긴다. 같은 날 이미 확정했고 `portfolio_state_pre.json`이 있으면 그 확정 직전 원장으로 현재 0621과 다시 정합·결정한다. 0621이 그대로이면 지시서는 확정 때와 같고, 0621 수량이 줄었으면 트레일 체결을 한 번만 반영하고 그 매도 지시는 빠진다. 확정 직전 원장이 없을 때만 `last_trail_asof`가 같은 완료일이면 발화·HWM 재평가를 건너뛴다. 구 원장 JSON에 필드가 없으면 None이다. `row_asof`가 비어 있으면 첫 평가를 숨기지 않도록 건너뛰지 않는다.
+- **예약 상계**: 시장가 지시인데 살아 있는 예약의 `price_type`이 비어 있지 않고 시장가가 아니면 상계하지 않는다. 지시 주수가 양수인데 같은 방향 살아 있는 예약 수량 합이 다르면(오차 ≥ 1e-6) 지시를 유지한다. 빈 `price_type`은 기존처럼 호환한다. 상계하지 않은 경우 해당 종목·방향의 살아 있는 예약을 전부 취소 줄에 넣고(빈 `price_type` 제외) 시장가 지시를 다시 낸다. 매수는 `cancel_buy_reservations`, 매도는 `cancel_sell_reservations`(옛 JSON은 `[]`)이다. 2차 검증은 틀린 예약이 남았는지만 취소 줄에서 보고, 새 시장가 예약은 재지시 줄에서 따로 본다.
+
+### 테스트
+
+- `test_t2_trailing_rearm` / `test_reservation_net` / `test_v2_decision_engine` / `test_live_btm_parity` / `test_order_planner_and_verifier` / `test_commit_cancel`: 어제 비무장 후 오늘 무장만 · 어제 무장 후 MED3 하락에도 Low 터치 시 발화 · 기존 무장 MED3 결측 시 Low 발화·HWM 유지 · T2 재무장 당일 미소급 발화 · 같은 날 pre 원장 재정합 · `last_trail_asof`는 pre 없을 때 안전장치 · 구 원장 하위 호환 · `row_asof` 결측 시 건너뛰지 않음 · 보통가·수량 불일치 예약은 상계하지 않고 취소 줄과 재지시를 같이 냄 · 2차 업로드에 새 시장가 예약만 있으면 취소OK·예약OK · 빈 `price_type`은 취소 제외.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.19에 맞춤. 운용 매뉴얼에 사전 세션 발화 검사, 같은 날 재정합, 예약 가격유형·수량 상계를 적음.
+
 ## [6.1.18] - 2026-12-31
 
 ### 추가

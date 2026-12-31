@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.1.18
+# KRW Momentum Radar - v6.1.19
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -86,6 +86,7 @@ from ui.commit_cancel import (
     cancel_committed_instruction,
     commit_cancel_block_reason,
     portfolio_state_pre_path,
+    resolve_same_day_reconcile_prior,
 )
 from ui.session_store import (
     apply_rejected_asof_release,
@@ -114,7 +115,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.1.18", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.1.19", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -149,7 +150,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.1.18")
+st.title("⚡ KRW Momentum Radar v6.1.19")
 
 
 def _on_detail_nav(sym: str, idx: int) -> None:
@@ -247,18 +248,22 @@ def _plan_from_dict(raw: Optional[Dict[str, Any]]) -> Optional[ExecutionPlan]:
         return [OrderIntent(**x) for x in (raw.get(key) or [])]
 
     autos = [TrailingAutoDiff(**x) for x in (raw.get("trailing_auto_orders") or [])]
-    conflicts: List[Dict[str, Any]] = []
-    for item in raw.get("cancel_buy_reservations") or []:
-        if isinstance(item, Mapping):
-            conflicts.append(dict(item))
-        elif item:
-            conflicts.append({"ticker": str(item)})
+    def cancel_rows(key: str) -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        for item in raw.get(key) or []:
+            if isinstance(item, Mapping):
+                out.append(dict(item))
+            elif item:
+                out.append({"ticker": str(item)})
+        return out
+
     return ExecutionPlan(
         emergency_sells=intents("emergency_sells"),
         scheduled_sells=intents("scheduled_sells"),
         scheduled_buys=intents("scheduled_buys"),
         trailing_auto_orders=autos,
-        cancel_buy_reservations=conflicts,
+        cancel_buy_reservations=cancel_rows("cancel_buy_reservations"),
+        cancel_sell_reservations=cancel_rows("cancel_sell_reservations"),
         rp_sells=intents("rp_sells"),
     )
 
@@ -270,6 +275,7 @@ def _verify_table_rows(items: Any) -> List[Dict[str, str]]:
         "buy": "매수",
         "auto": "감시",
         "cancel_buy": "예약매수취소",
+        "cancel_sell": "예약매도취소",
         "rp_sell": "외화RP매도",
     }
     rows: List[Dict[str, str]] = []
@@ -462,7 +468,14 @@ def _rehydrate_preview_from_disk(
     name_map = load_name_symbol_map(NAME_MAP_PATH)
     ignored = tuple(settings.get("ignored_tickers") or ["2563"])
     parsed = parse_hts_bundle(paths, name_map, ignored_tickers=ignored)
-    prior = load_portfolio_state(STATE_DIR / "portfolio_state.json")
+    live_prior = load_portfolio_state(STATE_DIR / "portfolio_state.json")
+    prior, from_pre = resolve_same_day_reconcile_prior(
+        committed=bool(session.get("committed")),
+        run_id=session.get("run_id"),
+        date=day,
+        audit_dir=AUDIT_DIR,
+        live_state=live_prior,
+    )
     # P1-4: prior_snapshot stays None. Connecting yesterday's snapshot can
     # misread a partial sell as a trailing fill; overnight fills are handled
     # by 0621 reconcile.
@@ -477,6 +490,7 @@ def _rehydrate_preview_from_disk(
         asof=day,
         market_asof=_decision_market_asof(day, meta),
         defer_hwm_raise=True,
+        share_drop_confirms_trail=from_pre,
     )
     live_gates = _live_gates(gates)
     res_asof = _reservation_market_asof(meta)
@@ -547,7 +561,14 @@ def _rebuild_preview_after_commit_cancel(
             return False
         return st.session_state.get("preview_parse") is not None
 
-    prior = load_portfolio_state(STATE_DIR / "portfolio_state.json")
+    live_prior = load_portfolio_state(STATE_DIR / "portfolio_state.json")
+    prior, from_pre = resolve_same_day_reconcile_prior(
+        committed=bool(session.get("committed")),
+        run_id=session.get("run_id"),
+        date=day,
+        audit_dir=AUDIT_DIR,
+        live_state=live_prior,
+    )
     meta = _load_json(STATE_DIR / "latest_meta.json")
     _sync_rejected_to_market_asof(session, day, meta)
     recon = reconcile_state(
@@ -559,6 +580,7 @@ def _rebuild_preview_after_commit_cancel(
         asof=day,
         market_asof=_decision_market_asof(day, meta),
         defer_hwm_raise=True,
+        share_drop_confirms_trail=from_pre,
     )
     live_gates = _live_gates(gates)
     res_asof = _reservation_market_asof(meta)
@@ -892,6 +914,64 @@ def _format_cancel_buy_checklist_label(
     return f"{screen}에서 {display} 예약매수 {qty_s}주를 취소하세요."
 
 
+def _format_cancel_sell_checklist_label(
+    row: Mapping[str, Any],
+    *,
+    names: Optional[Mapping[str, str]] = None,
+) -> str:
+    """Checklist sentence: cancel the wrong SELL reservation, then check."""
+    ticker = str(row.get("ticker") or "").strip()
+    display = _display_ticker(ticker, names=names, data=row)
+    qty_raw = row.get("qty", 0)
+    try:
+        qty_num = float(qty_raw or 0)
+    except (TypeError, ValueError):
+        qty_num = 0.0
+    qty_s = str(int(qty_num)) if abs(qty_num - int(qty_num)) < 1e-9 else f"{qty_num:g}"
+    market = str(row.get("market") or "").strip().upper()
+    if market == "KR" or ticker.endswith((".KS", ".KQ")):
+        screen = "0632 국내주식예약주문내역"
+    else:
+        screen = "9453 해외주식예약주문내역"
+    return f"{screen}에서 {display} 예약매도 {qty_s}주를 취소하세요."
+
+
+def _cancel_sell_reservation_rows(
+    plan: Any,
+    session: Optional[Mapping[str, Any]] = None,
+) -> List[Dict[str, Any]]:
+    """Wrong-sell cancel rows from the live plan, or disk session if missing."""
+    rows_raw: Any = None
+    missing_field = False
+    if plan is None:
+        missing_field = True
+    elif isinstance(plan, Mapping):
+        if "cancel_sell_reservations" not in plan:
+            missing_field = True
+        else:
+            rows_raw = plan.get("cancel_sell_reservations")
+    elif hasattr(plan, "cancel_sell_reservations"):
+        rows_raw = getattr(plan, "cancel_sell_reservations")
+    else:
+        missing_field = True
+    if missing_field:
+        disk = _plan_from_dict((session or {}).get("execution_plan"))
+        rows_raw = getattr(disk, "cancel_sell_reservations", None) if disk is not None else []
+    out: List[Dict[str, Any]] = []
+    for item in rows_raw or []:
+        if isinstance(item, Mapping):
+            row = dict(item)
+        elif item:
+            row = {"ticker": str(item)}
+        else:
+            continue
+        row.setdefault("side", "SELL")
+        if not row.get("reason_code"):
+            row["reason_code"] = str(row.get("reservation_id") or "CANCEL_SELL")
+        out.append(row)
+    return out
+
+
 def _name_fill_symbols(
     candidates: Optional[Sequence[str]] = None,
     rejected: Optional[Sequence[str]] = None,
@@ -1031,6 +1111,9 @@ def _format_checklist_label(
 
     if block == "cancel_buy":
         return _format_cancel_buy_checklist_label(data, names=names)
+
+    if block == "cancel_sell":
+        return _format_cancel_sell_checklist_label(data, names=names)
 
     if block == "rp_sell":
         return _format_rp_sell_checklist_label(data)
@@ -1395,7 +1478,14 @@ with tab1:
                 name_map,
                 ignored_tickers=ignored,
             )
-            prior = load_portfolio_state(STATE_DIR / "portfolio_state.json")
+            live_prior = load_portfolio_state(STATE_DIR / "portfolio_state.json")
+            prior, from_pre = resolve_same_day_reconcile_prior(
+                committed=bool(session.get("committed")),
+                run_id=session.get("run_id"),
+                date=today,
+                audit_dir=AUDIT_DIR,
+                live_state=live_prior,
+            )
             snap = ctx["snapshot"]
             # P1-4: prior_snapshot stays None. Connecting yesterday's snapshot
             # can misread a partial sell as a trailing fill; overnight fills
@@ -1411,6 +1501,7 @@ with tab1:
                 asof=today,
                 market_asof=_decision_market_asof(today, meta),
                 defer_hwm_raise=True,
+                share_drop_confirms_trail=from_pre,
             )
             session_gates = _live_gates(gates)
             decision = run_daily_decision(
@@ -1890,6 +1981,17 @@ with tab1:
                 "⛔ 예약매수 취소",
                 "cancel_buy",
                 cancel_rows,
+                session,
+                checked,
+                names=ticker_names,
+                holdings=holdings_meta,
+            )
+        cancel_sell_rows = _cancel_sell_reservation_rows(plan, session)
+        if cancel_sell_rows:
+            session = _render_checklist_block(
+                "⛔ 예약매도 취소",
+                "cancel_sell",
+                cancel_sell_rows,
                 session,
                 checked,
                 names=ticker_names,
