@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.1.19
+# KRW Momentum Radar - v6.1.20
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -87,6 +87,7 @@ from ui.commit_cancel import (
     commit_cancel_block_reason,
     portfolio_state_pre_path,
     resolve_same_day_reconcile_prior,
+    same_day_trail_fill_inputs,
 )
 from ui.session_store import (
     apply_rejected_asof_release,
@@ -115,7 +116,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.1.19", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.1.20", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -150,7 +151,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.1.19")
+st.title("⚡ KRW Momentum Radar v6.1.20")
 
 
 def _on_detail_nav(sym: str, idx: int) -> None:
@@ -303,6 +304,41 @@ def _verify_table_rows(items: Any) -> List[Dict[str, str]]:
 
 def _upload_stage(day: str) -> Path:
     return STATE_DIR / "uploads" / day
+
+
+def _loaded_watch_markets(paths: HtsPaths) -> tuple:
+    """KR/US whose 8570/9380 files were actually present this round."""
+    out = []
+    if getattr(paths, "auto_kr_8570", None) is not None:
+        out.append("KR")
+    if getattr(paths, "auto_us_9380", None) is not None:
+        out.append("US")
+    return tuple(out)
+
+
+def _same_day_reconcile_kwargs(
+    *,
+    day: str,
+    session: Dict[str, Any],
+    parsed: Any,
+    watch_markets: Sequence[str],
+) -> Dict[str, Any]:
+    """Trail-fill evidence for a same-day re-reconcile from the pre ledger."""
+    name_map = load_name_symbol_map(NAME_MAP_PATH)
+    evidence = same_day_trail_fill_inputs(
+        audit_dir=AUDIT_DIR,
+        state_dir=STATE_DIR,
+        date=day,
+        name_map=name_map,
+        committed=bool(session.get("committed")),
+        run_id=session.get("run_id"),
+    )
+    return {
+        "committed_plan": evidence.get("committed_plan"),
+        "prior_auto_orders": evidence.get("prior_auto_orders") or [],
+        "current_auto_orders": list(getattr(parsed, "auto_orders", None) or []),
+        "current_watch_markets": tuple(watch_markets or ()),
+    }
 
 
 def _primary_upload_paths(day: str) -> HtsPaths:
@@ -475,12 +511,23 @@ def _rehydrate_preview_from_disk(
         date=day,
         audit_dir=AUDIT_DIR,
         live_state=live_prior,
+        state_dir=STATE_DIR,
     )
     # P1-4: prior_snapshot stays None. Connecting yesterday's snapshot can
     # misread a partial sell as a trailing fill; overnight fills are handled
     # by 0621 reconcile.
     meta = _load_json(STATE_DIR / "latest_meta.json")
     _sync_rejected_to_market_asof(session, day, meta)
+    trail_kw = (
+        _same_day_reconcile_kwargs(
+            day=day,
+            session=session,
+            parsed=parsed,
+            watch_markets=_loaded_watch_markets(paths),
+        )
+        if from_pre
+        else {}
+    )
     recon = reconcile_state(
         on_share_holdings=holdings_from_parse(parsed.holdings),
         prior_state=prior,
@@ -491,6 +538,7 @@ def _rehydrate_preview_from_disk(
         market_asof=_decision_market_asof(day, meta),
         defer_hwm_raise=True,
         share_drop_confirms_trail=from_pre,
+        **trail_kw,
     )
     live_gates = _live_gates(gates)
     res_asof = _reservation_market_asof(meta)
@@ -568,9 +616,20 @@ def _rebuild_preview_after_commit_cancel(
         date=day,
         audit_dir=AUDIT_DIR,
         live_state=live_prior,
+        state_dir=STATE_DIR,
     )
     meta = _load_json(STATE_DIR / "latest_meta.json")
     _sync_rejected_to_market_asof(session, day, meta)
+    trail_kw = (
+        _same_day_reconcile_kwargs(
+            day=day,
+            session=session,
+            parsed=parsed,
+            watch_markets=_loaded_watch_markets(_primary_upload_paths(day)),
+        )
+        if from_pre
+        else {}
+    )
     recon = reconcile_state(
         on_share_holdings=holdings_from_parse(parsed.holdings),
         prior_state=prior,
@@ -581,6 +640,7 @@ def _rebuild_preview_after_commit_cancel(
         market_asof=_decision_market_asof(day, meta),
         defer_hwm_raise=True,
         share_drop_confirms_trail=from_pre,
+        **trail_kw,
     )
     live_gates = _live_gates(gates)
     res_asof = _reservation_market_asof(meta)
@@ -1485,6 +1545,7 @@ with tab1:
                 date=today,
                 audit_dir=AUDIT_DIR,
                 live_state=live_prior,
+                state_dir=STATE_DIR,
             )
             snap = ctx["snapshot"]
             # P1-4: prior_snapshot stays None. Connecting yesterday's snapshot
@@ -1492,6 +1553,20 @@ with tab1:
             # are handled by 0621 reconcile.
             prior_snap = None
             _sync_rejected_to_market_asof(session, today, meta)
+            watch_paths = HtsPaths(
+                auto_kr_8570=p8570,
+                auto_us_9380=p9380,
+            )
+            trail_kw = (
+                _same_day_reconcile_kwargs(
+                    day=today,
+                    session=session,
+                    parsed=parsed,
+                    watch_markets=_loaded_watch_markets(watch_paths),
+                )
+                if from_pre
+                else {}
+            )
             recon = reconcile_state(
                 on_share_holdings=holdings_from_parse(parsed.holdings),
                 prior_state=prior,
@@ -1502,6 +1577,7 @@ with tab1:
                 market_asof=_decision_market_asof(today, meta),
                 defer_hwm_raise=True,
                 share_drop_confirms_trail=from_pre,
+                **trail_kw,
             )
             session_gates = _live_gates(gates)
             decision = run_daily_decision(

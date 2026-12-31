@@ -368,6 +368,141 @@ def test_reconciler_t2_uses_post_entry_med3():
     assert pos.highest_3d_median == 115.0
 
 
+def _armed_share_drop_prior() -> PortfolioState:
+    return PortfolioState(
+        positions={
+            "AAA": PositionState(
+                ticker="AAA",
+                shares=10,
+                avg_price=100.0,
+                cost_basis_krw=1000.0,
+                highest_3d_median=120.0,
+                trailing_armed=True,
+                trailing_sold=False,
+                trailing_disarmed=False,
+                prev_hwm=None,
+            )
+        }
+    )
+
+
+def _armed_watch() -> dict:
+    return {"ticker": "AAA", "market": "US"}
+
+
+def test_share_drop_without_trail_evidence_is_ordinary_sell():
+    """Partial reserved sell must not lock the trail or store prev_hwm."""
+    prior = _armed_share_drop_prior()
+    holdings = {"AAA": {"shares": 6, "avg_price": 100.0, "cost_basis_krw": 600.0}}
+    snap = _snap(AAA={"MED3": 118.0, "Close": 117.0, "Low": 116.0})
+    state = reconcile_state(
+        on_share_holdings=holdings,
+        prior_state=prior,
+        snapshot=snap,
+        defer_hwm_raise=True,
+        share_drop_confirms_trail=True,
+        committed_plan={"reason_by_ticker": {"AAA": "FORCE_LIQ"}, "emergency_sells": []},
+        prior_auto_orders=[_armed_watch()],
+        current_auto_orders=[_armed_watch()],
+        current_watch_markets=("US",),
+    )
+    pos = state.positions["AAA"]
+    assert pos.shares == 6
+    assert pos.trailing_sold is False
+    assert pos.trailing_disarmed is False
+    assert pos.prev_hwm is None
+    assert pos.highest_3d_median == 120.0
+
+
+def test_share_drop_with_committed_missed_trail_confirms_fill():
+    prior = _armed_share_drop_prior()
+    holdings = {"AAA": {"shares": 6, "avg_price": 100.0, "cost_basis_krw": 600.0}}
+    snap = _snap(AAA={"MED3": 115.0, "Close": 114.0, "Low": 112.0})
+    state = reconcile_state(
+        on_share_holdings=holdings,
+        prior_state=prior,
+        snapshot=snap,
+        defer_hwm_raise=True,
+        share_drop_confirms_trail=True,
+        committed_plan={"reason_by_ticker": {"AAA": "EXIT_MISSED_TRAILING"}},
+        prior_auto_orders=[_armed_watch()],
+        current_auto_orders=[_armed_watch()],
+        current_watch_markets=("US",),
+    )
+    pos = state.positions["AAA"]
+    assert pos.trailing_sold is True
+    assert pos.prev_hwm == 120.0
+    assert pos.trailing_disarmed is True
+
+
+def test_share_drop_with_vanished_watch_confirms_fill():
+    prior = _armed_share_drop_prior()
+    holdings = {"AAA": {"shares": 6, "avg_price": 100.0, "cost_basis_krw": 600.0}}
+    snap = _snap(AAA={"MED3": 115.0, "Close": 114.0, "Low": 112.0})
+    state = reconcile_state(
+        on_share_holdings=holdings,
+        prior_state=prior,
+        snapshot=snap,
+        defer_hwm_raise=True,
+        share_drop_confirms_trail=True,
+        committed_plan={"reason_by_ticker": {"AAA": "FORCE_LIQ"}},
+        prior_auto_orders=[_armed_watch()],
+        current_auto_orders=[],
+        current_watch_markets=("US",),
+    )
+    pos = state.positions["AAA"]
+    assert pos.trailing_sold is True
+    assert pos.prev_hwm == 120.0
+
+
+def test_watch_cancel_without_share_drop_does_not_confirm_trail():
+    """Manual watch cancel with unchanged shares must not lock the trail."""
+    prior = _armed_share_drop_prior()
+    holdings = {"AAA": {"shares": 10, "avg_price": 100.0, "cost_basis_krw": 1000.0}}
+    snap = _snap(AAA={"MED3": 118.0, "Close": 117.0, "Low": 116.0})
+    state = reconcile_state(
+        on_share_holdings=holdings,
+        prior_state=prior,
+        snapshot=snap,
+        defer_hwm_raise=True,
+        share_drop_confirms_trail=True,
+        committed_plan={"reason_by_ticker": {"AAA": "FORCE_LIQ"}},
+        prior_auto_orders=[_armed_watch()],
+        current_auto_orders=[],
+        current_watch_markets=("US",),
+    )
+    pos = state.positions["AAA"]
+    assert pos.shares == 10
+    assert pos.trailing_sold is False
+    assert pos.trailing_disarmed is False
+    assert pos.prev_hwm is None
+    assert pos.highest_3d_median == 120.0
+    assert pos.trailing_armed is True
+
+
+def test_missing_watch_slot_is_not_treated_as_vanished_watch():
+    """An unloaded 8570/9380 slot must not count as a filled-and-gone watch."""
+    prior = _armed_share_drop_prior()
+    holdings = {"AAA": {"shares": 6, "avg_price": 100.0, "cost_basis_krw": 600.0}}
+    snap = _snap(AAA={"MED3": 118.0, "Close": 117.0, "Low": 116.0})
+    state = reconcile_state(
+        on_share_holdings=holdings,
+        prior_state=prior,
+        snapshot=snap,
+        defer_hwm_raise=True,
+        share_drop_confirms_trail=True,
+        committed_plan={"reason_by_ticker": {"AAA": "FORCE_LIQ"}},
+        prior_auto_orders=[_armed_watch()],
+        current_auto_orders=[],
+        current_watch_markets=(),
+    )
+    pos = state.positions["AAA"]
+    assert pos.shares == 6
+    assert pos.trailing_sold is False
+    assert pos.trailing_disarmed is False
+    assert pos.prev_hwm is None
+
+
 def test_new_fields_survive_roundtrip_and_copy(tmp_path: Path):
     pos = PositionState(
         ticker="AAA", shares=6, avg_price=100.0, trailing_sold=True, trailing_armed=False,

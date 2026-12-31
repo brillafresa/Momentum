@@ -1,13 +1,20 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-31** (KST) · 제품 버전 **v6.1.19**
+> 최종 갱신: **2026-12-31** (KST) · 제품 버전 **v6.1.20**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2026-12-31 — v6.1.20 트레일 체결 근거 · 같은 날 재정합 출발점
+
+- [x] 같은 날 수량 감소는 직전 확정 `EXIT_MISSED_TRAILING` 또는 8570/9380 감시주문 소멸일 때만 트레일 체결 · 예약 분할매도는 `trailing_sold`/`prev_hwm` 미변경
+- [x] 재정합 prior는 세션 `committed`가 아니라 오늘 유효한 마지막 확정의 `portfolio_state_pre.json` · 취소 뒤에는 live 원장 · 재확정 뒤에는 마지막 pre
+- [x] pytest 711 passed / 1 skipped · `check_momentum_sync --strict-fms` IN SYNC
+- [x] SemVer patch v6.1.20 · 운용 CSV/원장 미수정 · 커밋·푸시 없음
 
 ### 2026-12-31 — v6.1.19 사전 세션 트레일 발화 · 같은 날 재정합 · 예약 상계
 

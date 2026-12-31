@@ -5,6 +5,21 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.1.20] - 2026-12-31
+
+### 수정
+
+- **트레일 체결 오인 방지**: 같은 날 확정 뒤 재정합에서 사전 무장 종목의 0621 수량 감소를 이유 없이 트레일 체결로 보지 않는다. `reconcile_state`는 직전 확정 지시서에 해당 종목 `EXIT_MISSED_TRAILING`이 있었거나, 직전 8570/9380 감시주문이 현재 업로드에서 사라졌을 때만 `apply_confirmed_trail_fill`을 수행한다. 분할매도·강제순환 예약매도처럼 감시주문이 남은 수량 감소는 일반 매도로 두고 `trailing_sold=False`, `trailing_disarmed=False`, `prev_hwm` 미변경을 유지한다. 기존 호출은 새 인자를 생략해도 동작한다.
+- **같은 날 재정합 출발점**: `session["committed"]` 대신 오늘 날짜의 유효한 확정 기록으로 `portfolio_state_pre.json`을 고른다. 첫 재정합이 `committed=False`로 바꿔도 두 번째 재정합은 같은 pre 원장에서 다시 계산한다. 확정 → 취소 → 재확정 뒤에는 마지막 확정의 pre를 쓰고, 오늘 확정이 없거나 확정 취소로 롤백된 뒤에는 현재 `portfolio_state.json`을 출발점으로 쓴다.
+
+### 테스트
+
+- `test_state_reconciler` / `test_t2_trailing_rearm` / `test_commit_cancel` / `test_app_v6_smoke`: 예약 분할매도 수량 감소는 트레일로 잠그지 않음 · 확정 지시서의 놓친 트레일 또는 감시주문 소멸은 트레일 체결 · 감시주문만 취소되고 수량이 그대로이면 잠그지 않음 · 올리지 않은 8570/9380 슬롯은 감시주문 소멸로 보지 않음 · 트레일 근거는 마지막 유효 확정 audit trace · 확정 뒤 재정합 2회 연속은 확정 때 지시서와 동일 · 취소 후 재확정 재정합은 마지막 pre 원장.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py` · `docs/work-plans/2026-12-31-session-wrapup-v6120.md`를 v6.1.20에 맞춤. 운용 매뉴얼에 트레일 체결 근거와 같은 날 재정합 출발점을 적음.
+
 ## [6.1.19] - 2026-12-31
 
 ### 수정

@@ -18,7 +18,8 @@ from strategy.models import (
     SlotStatus,
 )
 from strategy.order_planner import build_execution_plan
-from strategy.state_reconciler import load_portfolio_state, reconcile_state
+from strategy.ops_performance import append_ops_record
+from strategy.state_reconciler import load_portfolio_state, reconcile_state, save_portfolio_state
 from strategy.trailing import (
     apply_confirmed_trail_fill,
     effective_post_entry_med3,
@@ -27,6 +28,7 @@ from strategy.trailing import (
     t2_rearm_ready,
     trail_can_fire,
 )
+from ui.commit_cancel import portfolio_state_pre_path, resolve_same_day_reconcile_prior
 
 
 def _snap(rows: dict) -> pd.DataFrame:
@@ -1026,6 +1028,7 @@ def test_same_day_redecide_after_trail_fill_drops_sell_once():
         market_asof={"KR": "2026-12-30", "US": "2026-12-30"},
         defer_hwm_raise=True,
         share_drop_confirms_trail=True,
+        committed_plan={"reason_by_ticker": dict(commit.reason_by_ticker or {})},
     )
     pos = recon_fill.positions["053800.KQ"]
     assert pos.prev_hwm == 379500.0
@@ -1084,3 +1087,104 @@ def test_armed_holding_missing_med3_low_above_stop_keeps_arm_and_hwm():
     held = res.next_state.positions["AAA"]
     assert held.trailing_armed is True
     assert held.highest_3d_median == 100.0
+
+
+def test_same_day_two_re_reconciles_keep_commit_plan(tmp_path: Path):
+    """Unchanged 0621: first and second same-day re-reconcile both match the commit plan."""
+    day = "2026-12-31"
+    prior = _ahnlab_prior()
+    snap = _ahnlab_snap(low=352500.0)
+    recon = reconcile_state(
+        on_share_holdings=_ahnlab_holdings(),
+        prior_state=prior,
+        snapshot=snap,
+        asof=day,
+        market_asof={"KR": "2026-12-30", "US": "2026-12-30"},
+        defer_hwm_raise=True,
+    )
+    commit = _decide(
+        recon, snap, day, market_asof={"KR": "2026-12-30", "US": "2026-12-30"}
+    )
+    watch = [_ahnlab_watch()]
+    commit_plan = build_execution_plan(
+        commit.intents, commit.next_state, existing_auto_orders=watch
+    )
+
+    state_dir = tmp_path / "state"
+    audit_dir = tmp_path / "audit"
+    state_dir.mkdir()
+    pre_path = portfolio_state_pre_path(audit_dir, day, 1)
+    pre_path.parent.mkdir(parents=True, exist_ok=True)
+    save_portfolio_state(recon, pre_path)
+    append_ops_record(state_dir, {"event": "commit", "date": day, "run_id": 1})
+    live = _copy_state(commit.next_state)
+
+    plans = []
+    for _ in range(2):
+        start, from_pre = resolve_same_day_reconcile_prior(
+            committed=False,
+            run_id=1,
+            date=day,
+            audit_dir=audit_dir,
+            live_state=live,
+            state_dir=state_dir,
+        )
+        assert from_pre is True
+        again_recon = reconcile_state(
+            on_share_holdings=_ahnlab_holdings(),
+            prior_state=start,
+            snapshot=snap,
+            asof=day,
+            market_asof={"KR": "2026-12-30", "US": "2026-12-30"},
+            defer_hwm_raise=True,
+            share_drop_confirms_trail=from_pre,
+            committed_plan={"reason_by_ticker": dict(commit.reason_by_ticker or {})},
+            prior_auto_orders=watch,
+            current_auto_orders=watch,
+            current_watch_markets=("KR",),
+        )
+        again = _decide(
+            again_recon, snap, day, market_asof={"KR": "2026-12-30", "US": "2026-12-30"}
+        )
+        plans.append(
+            build_execution_plan(
+                again.intents, again.next_state, existing_auto_orders=watch
+            )
+        )
+        assert again.reason_by_ticker.get("053800.KQ") == ReasonCode.EXIT_MISSED_TRAILING.value
+    assert _plan_sig(plans[0]) == _plan_sig(commit_plan)
+    assert _plan_sig(plans[1]) == _plan_sig(commit_plan)
+
+
+def test_same_day_recommit_re_reconcile_starts_from_last_pre(tmp_path: Path):
+    day = "2026-12-31"
+    state_dir = tmp_path / "state"
+    audit_dir = tmp_path / "audit"
+    state_dir.mkdir()
+    pre1 = _ahnlab_prior()
+    pre2 = _copy_state(pre1)
+    pre2.positions["053800.KQ"].shares = 1
+    live = _copy_state(pre1)
+    live.positions["053800.KQ"].shares = 2
+    p1 = portfolio_state_pre_path(audit_dir, day, 1)
+    p2 = portfolio_state_pre_path(audit_dir, day, 2)
+    p1.parent.mkdir(parents=True, exist_ok=True)
+    p2.parent.mkdir(parents=True, exist_ok=True)
+    save_portfolio_state(pre1, p1)
+    save_portfolio_state(pre2, p2)
+    append_ops_record(state_dir, {"event": "commit", "date": day, "run_id": 1})
+    append_ops_record(
+        state_dir,
+        {"event": "commit_cancel", "date": day, "run_id": 1, "cancelled_run_id": 1},
+    )
+    append_ops_record(state_dir, {"event": "commit", "date": day, "run_id": 2})
+    start, from_pre = resolve_same_day_reconcile_prior(
+        committed=False,
+        run_id=2,
+        date=day,
+        audit_dir=audit_dir,
+        live_state=live,
+        state_dir=state_dir,
+    )
+    assert from_pre is True
+    assert start.positions["053800.KQ"].shares == 1

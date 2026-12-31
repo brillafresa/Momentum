@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, Mapping, Optional, Union
+from typing import Any, Dict, Iterable, Mapping, Optional, Sequence, Union
 
 import pandas as pd
 
@@ -107,6 +107,100 @@ def _effective_med3(
     )
 
 
+def _intent_ticker_reason(raw: Any) -> tuple:
+    """Return ``(ticker, reason_code)`` from an intent object or dict."""
+    if raw is None:
+        return "", ""
+    if isinstance(raw, Mapping):
+        return str(raw.get("ticker") or ""), str(raw.get("reason_code") or "")
+    return str(getattr(raw, "ticker", "") or ""), str(getattr(raw, "reason_code", "") or "")
+
+
+def committed_plan_has_missed_trailing(committed_plan: Any, ticker: str) -> bool:
+    """True when the last committed instruction named ``EXIT_MISSED_TRAILING``."""
+    if committed_plan is None or not ticker:
+        return False
+    want = str(ticker)
+    reasons = None
+    sells = None
+    if isinstance(committed_plan, Mapping):
+        reasons = committed_plan.get("reason_by_ticker")
+        sells = committed_plan.get("emergency_sells")
+        if reasons is None and sells is None and want in committed_plan:
+            reasons = committed_plan
+    else:
+        reasons = getattr(committed_plan, "reason_by_ticker", None)
+        sells = getattr(committed_plan, "emergency_sells", None)
+    if isinstance(reasons, Mapping) and str(reasons.get(want) or "") == "EXIT_MISSED_TRAILING":
+        return True
+    for raw in list(sells or []):
+        hit, reason = _intent_ticker_reason(raw)
+        if hit == want and reason == "EXIT_MISSED_TRAILING":
+            return True
+    return False
+
+
+def _watch_order_tickers(orders: Optional[Sequence[Any]]) -> set:
+    """Tickers present on 8570/9380 watch-order rows or plain ticker strings."""
+    out = set()
+    for item in list(orders or []):
+        if isinstance(item, Mapping):
+            ticker = str(item.get("ticker") or "")
+        elif hasattr(item, "ticker"):
+            ticker = str(getattr(item, "ticker") or "")
+        else:
+            ticker = str(item or "")
+        if ticker:
+            out.add(ticker)
+    return out
+
+
+def watch_order_filled_and_gone(
+    ticker: str,
+    *,
+    market: str,
+    prior_auto_orders: Optional[Sequence[Any]],
+    current_auto_orders: Optional[Sequence[Any]],
+    current_watch_markets: Optional[Iterable[str]] = None,
+) -> bool:
+    """True when a prior 8570/9380 watch existed and the current file dropped it.
+
+    ``current_watch_markets`` limits the check to KR/US files that were actually
+    uploaded this round. A missing slot is not treated as a vanished watch.
+    """
+    if not ticker or prior_auto_orders is None or current_auto_orders is None:
+        return False
+    if current_watch_markets is not None:
+        loaded = {str(m).upper() for m in current_watch_markets}
+        mkt = str(market or _infer_market(ticker)).upper()
+        if mkt not in loaded:
+            return False
+    prior = _watch_order_tickers(prior_auto_orders)
+    current = _watch_order_tickers(current_auto_orders)
+    return str(ticker) in prior and str(ticker) not in current
+
+
+def share_drop_has_trail_fill_evidence(
+    ticker: str,
+    *,
+    market: str = "",
+    committed_plan: Any = None,
+    prior_auto_orders: Optional[Sequence[Any]] = None,
+    current_auto_orders: Optional[Sequence[Any]] = None,
+    current_watch_markets: Optional[Iterable[str]] = None,
+) -> bool:
+    """Confirm a same-day share drop as a trail fill only with hard evidence."""
+    if committed_plan_has_missed_trailing(committed_plan, ticker):
+        return True
+    return watch_order_filled_and_gone(
+        ticker,
+        market=market,
+        prior_auto_orders=prior_auto_orders,
+        current_auto_orders=current_auto_orders,
+        current_watch_markets=current_watch_markets,
+    )
+
+
 def reconcile_state(
     *,
     on_share_holdings: Mapping[str, Mapping[str, Any]],
@@ -118,6 +212,10 @@ def reconcile_state(
     market_asof: Optional[Mapping[str, Any]] = None,
     defer_hwm_raise: bool = False,
     share_drop_confirms_trail: bool = False,
+    committed_plan: Any = None,
+    prior_auto_orders: Optional[Sequence[Any]] = None,
+    current_auto_orders: Optional[Sequence[Any]] = None,
+    current_watch_markets: Optional[Iterable[str]] = None,
 ) -> PortfolioState:
     """Sync ledger with physical on-share holdings.
 
@@ -125,9 +223,12 @@ def reconcile_state(
     ``market_asof`` dates a snapshot row that has no ``AsOf_Date``.
     ``defer_hwm_raise`` leaves existing holdings' HWM and MED3 arming unchanged
     so the decision engine can check today's Low against the prior HWM.
-    ``share_drop_confirms_trail`` treats a same-day 0621 share drop versus the
-    pre-commit ledger as a trailing fill. Overnight P1-4 reconcile leaves this
-    off so a partial sell is not read as a trail fill.
+    ``share_drop_confirms_trail`` allows a same-day 0621 share drop versus the
+    pre-commit ledger to be read as a trailing fill only when
+    ``committed_plan`` had ``EXIT_MISSED_TRAILING`` for that ticker, or the
+    prior 8570/9380 watch existed and is gone from the current upload.
+    Overnight P1-4 reconcile leaves this off so a partial sell is not read as
+    a trail fill. Other share drops stay ordinary sells.
 
     Steps:
       1. Drop vanished tickers (clear trailing lock via deletion).
@@ -240,6 +341,14 @@ def reconcile_state(
             and shares < prev_shares
             and trail_pre_session_armed(pos)
             and not t2_legacy_locked(pos)
+            and share_drop_has_trail_fill_evidence(
+                ticker,
+                market=market,
+                committed_plan=committed_plan,
+                prior_auto_orders=prior_auto_orders,
+                current_auto_orders=current_auto_orders,
+                current_watch_markets=current_watch_markets,
+            )
         ):
             apply_confirmed_trail_fill(pos, prior_hwm, eff_med3)
             confirmed_fill = True

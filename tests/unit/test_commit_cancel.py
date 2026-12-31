@@ -5,8 +5,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from strategy.audit_logger import archive_inputs
-from strategy.models import PortfolioState, PositionState
+from strategy.audit_logger import archive_inputs, write_decision_trace
+from strategy.models import (
+    DecisionResult,
+    ExecutionPlan,
+    OrderIntent,
+    PortfolioState,
+    PositionState,
+)
 from strategy.ops_performance import (
     append_ops_record,
     iter_ledger_records,
@@ -18,8 +24,12 @@ from ui.commit_cancel import (
     MSG_CANCEL_BLOCKED_VERIFY,
     cancel_committed_instruction,
     commit_cancel_block_reason,
+    last_valid_same_day_commit_run_id,
+    load_committed_auto_orders,
+    load_committed_execution_plan,
     portfolio_state_pre_path,
     resolve_same_day_reconcile_prior,
+    same_day_trail_fill_inputs,
 )
 from ui.session_store import empty_session, save_session
 
@@ -232,3 +242,170 @@ def test_resolve_same_day_prior_uses_pre_when_committed(tmp_path: Path):
     )
     assert used_live is False
     assert missing is live
+
+
+def _write_pre(audit_dir: Path, day: str, run_id: int, state: PortfolioState) -> None:
+    path = portfolio_state_pre_path(audit_dir, day, run_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    save_portfolio_state(state, path)
+
+
+def test_same_day_re_reconcile_twice_uses_pre_after_uncommit(tmp_path: Path):
+    """First re-reconcile clears session committed; the second still starts from pre."""
+    day = "2026-12-31"
+    state_dir = tmp_path / "state"
+    audit_dir = tmp_path / "audit"
+    state_dir.mkdir()
+    pre = _pre_state()
+    live = _post_state()
+    _write_pre(audit_dir, day, 1, pre)
+    append_ops_record(state_dir, {"event": "commit", "date": day, "run_id": 1})
+
+    first, from_first = resolve_same_day_reconcile_prior(
+        committed=False,
+        run_id=1,
+        date=day,
+        audit_dir=audit_dir,
+        live_state=live,
+        state_dir=state_dir,
+    )
+    second, from_second = resolve_same_day_reconcile_prior(
+        committed=False,
+        run_id=1,
+        date=day,
+        audit_dir=audit_dir,
+        live_state=live,
+        state_dir=state_dir,
+    )
+    assert from_first is True
+    assert from_second is True
+    assert first.positions["AAA"].shares == 7
+    assert second.positions["AAA"].shares == 7
+    assert "NEW" not in first.positions
+    assert "NEW" not in second.positions
+
+
+def test_same_day_prior_after_cancel_then_recommit_uses_last_pre(tmp_path: Path):
+    day = "2026-12-31"
+    state_dir = tmp_path / "state"
+    audit_dir = tmp_path / "audit"
+    state_dir.mkdir()
+    pre1 = _pre_state()
+    pre2 = _pre_state().copy()
+    pre2.positions["AAA"].shares = 4
+    live = _post_state()
+    _write_pre(audit_dir, day, 1, pre1)
+    _write_pre(audit_dir, day, 2, pre2)
+
+    append_ops_record(state_dir, {"event": "commit", "date": day, "run_id": 1})
+    append_ops_record(
+        state_dir,
+        {"event": "commit_cancel", "date": day, "run_id": 1, "cancelled_run_id": 1},
+    )
+    cancelled, used_live = resolve_same_day_reconcile_prior(
+        committed=False,
+        run_id=1,
+        date=day,
+        audit_dir=audit_dir,
+        live_state=live,
+        state_dir=state_dir,
+    )
+    assert used_live is False
+    assert cancelled is live
+    assert last_valid_same_day_commit_run_id(
+        state_dir=state_dir, date=day, audit_dir=audit_dir
+    ) is None
+
+    append_ops_record(state_dir, {"event": "commit", "date": day, "run_id": 2})
+    prior, from_pre = resolve_same_day_reconcile_prior(
+        committed=False,
+        run_id=2,
+        date=day,
+        audit_dir=audit_dir,
+        live_state=live,
+        state_dir=state_dir,
+    )
+    assert from_pre is True
+    assert prior.positions["AAA"].shares == 4
+    assert last_valid_same_day_commit_run_id(
+        state_dir=state_dir, date=day, audit_dir=audit_dir
+    ) == 2
+
+
+def test_trail_fill_inputs_read_last_valid_audit_trace_not_later_run(tmp_path: Path):
+    """EXIT_MISSED_TRAILING evidence comes from the last valid commit trace."""
+    day = "2026-12-31"
+    state_dir = tmp_path / "state"
+    audit_dir = tmp_path / "audit"
+    state_dir.mkdir()
+    _write_pre(audit_dir, day, 1, _pre_state())
+    _write_pre(audit_dir, day, 2, _pre_state())
+    write_decision_trace(
+        audit_dir,
+        day,
+        1,
+        decision=DecisionResult(
+            intents=[],
+            next_state=_pre_state(),
+            reason_by_ticker={"AAA": "EXIT_MISSED_TRAILING"},
+        ),
+        plan=ExecutionPlan(
+            emergency_sells=[
+                OrderIntent(
+                    ticker="AAA",
+                    side="SELL",
+                    qty=4,
+                    urgency="HIGH",
+                    reason_code="EXIT_MISSED_TRAILING",
+                )
+            ]
+        ),
+    )
+    write_decision_trace(
+        audit_dir,
+        day,
+        2,
+        decision=DecisionResult(
+            intents=[],
+            next_state=_pre_state(),
+            reason_by_ticker={"AAA": "FORCE_LIQ"},
+        ),
+        plan=ExecutionPlan(),
+    )
+    append_ops_record(state_dir, {"event": "commit", "date": day, "run_id": 1})
+    append_ops_record(
+        state_dir,
+        {"event": "commit_cancel", "date": day, "run_id": 1, "cancelled_run_id": 1},
+    )
+    cancelled = same_day_trail_fill_inputs(
+        audit_dir=audit_dir, state_dir=state_dir, date=day
+    )
+    assert cancelled["run_id"] is None
+    assert cancelled["committed_plan"]["reason_by_ticker"] == {}
+
+    append_ops_record(state_dir, {"event": "commit", "date": day, "run_id": 2})
+    evidence = same_day_trail_fill_inputs(
+        audit_dir=audit_dir, state_dir=state_dir, date=day
+    )
+    assert evidence["run_id"] == 2
+    assert evidence["committed_plan"]["reason_by_ticker"]["AAA"] == "FORCE_LIQ"
+    plan = load_committed_execution_plan(
+        audit_dir=audit_dir, state_dir=state_dir, date=day, run_id=1
+    )
+    assert plan["reason_by_ticker"]["AAA"] == "EXIT_MISSED_TRAILING"
+    assert plan["emergency_sells"][0]["reason_code"] == "EXIT_MISSED_TRAILING"
+
+
+def test_load_committed_auto_orders_from_archived_watch_csv(tmp_path: Path):
+    day = "2026-12-31"
+    run_dir = tmp_path / "audit" / "inputs" / day / "run1"
+    run_dir.mkdir(parents=True)
+    (run_dir / "9380_auto_us.csv").write_text(
+        "등록번호,종목명,종목코드,상태,매매구분,주문수량,조건구분,이하조건,비고\n"
+        "U001,VOO,VOO,감시중,매도,2,가격이하,428.00,\n",
+        encoding="utf-8",
+    )
+    autos = load_committed_auto_orders(
+        audit_dir=tmp_path / "audit", date=day, run_id=1, name_map={}
+    )
+    assert [a.ticker for a in autos] == ["VOO"]

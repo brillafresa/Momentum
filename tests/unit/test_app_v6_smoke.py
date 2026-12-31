@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 import numpy as np
@@ -22,29 +23,33 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "포트폴리오 현황" in src
     assert "이력 · 감사 · 설정" in src
     assert "배치 · 연속성" in src
-    assert "v6.1.19" in src
-    assert "v6.1.18" not in src
-    assert "v6.1.17" not in src
-    assert "v6.1.16" not in src
-    assert "v6.1.15" not in src
+    assert "v6.1.20" in src
+    for stale in (
+        "v6.1.19",
+        "v6.1.18",
+        "v6.1.17",
+        "v6.1.16",
+        "v6.1.15",
+        "v6.1.13",
+        "v6.1.12",
+        "v6.1.11",
+        "v6.1.10",
+        "v6.1.9",
+        "v6.1.8",
+        "v6.1.7",
+        "v6.1.6",
+        "v6.1.5",
+        "v6.1.4",
+        "v6.1.3",
+        "v6.1.2",
+    ):
+        assert re.search(rf"{re.escape(stale)}(?!\d)", src) is None
     recon_calls = src.split("recon = reconcile_state(")[1:]
     assert len(recon_calls) == 3
     for call in recon_calls:
         chunk = call.split("live_gates")[0].split("session_gates")[0]
         assert "market_asof=_decision_market_asof(" in chunk
         assert "defer_hwm_raise=True" in chunk
-    assert "v6.1.13" not in src
-    assert "v6.1.12" not in src
-    assert "v6.1.11" not in src
-    assert "v6.1.10" not in src
-    assert "v6.1.9" not in src
-    assert "v6.1.8" not in src
-    assert "v6.1.7" not in src
-    assert "v6.1.6" not in src
-    assert "v6.1.5" not in src
-    assert "v6.1.4" not in src
-    assert "v6.1.3" not in src
-    assert "v6.1.2" not in src
     assert "market_asof" in src
     assert "_decision_market_asof" in src
     assert "_reservation_market_asof" in src
@@ -87,6 +92,8 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "_rehydrate_preview_from_disk" in src
     assert "preserve_committed_plan" in src
     assert "resolve_verify_pre_parse" in src
+    assert "same_day_trail_fill_inputs" in src
+    assert "state_dir=STATE_DIR" in src
     assert "pre_holdings" in src
     assert "pre = post" not in src
     assert "아침 1차 잔고가 없어 이행 검증을 중단합니다" in src
