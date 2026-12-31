@@ -22,7 +22,8 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "포트폴리오 현황" in src
     assert "이력 · 감사 · 설정" in src
     assert "배치 · 연속성" in src
-    assert "v6.1.16" in src
+    assert "v6.1.17" in src
+    assert "v6.1.16" not in src
     assert "v6.1.15" not in src
     recon_calls = src.split("recon = reconcile_state(")[1:]
     assert len(recon_calls) == 3

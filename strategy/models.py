@@ -217,6 +217,9 @@ class AutoWatchOrder:
     trigger_price: Optional[float]
     reg_no: str
     raw: Dict[str, Any] = field(default_factory=dict)
+    order_type: str = ""
+    above_condition: str = ""
+    trailing_stop: str = ""
 
 
 @dataclass(frozen=True)
@@ -232,6 +235,7 @@ class ReservationOrder:
     target_date: Optional[str]
     is_error: bool
     raw: Dict[str, Any] = field(default_factory=dict)
+    price_type: str = ""
 
 
 @dataclass

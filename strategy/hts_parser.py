@@ -485,6 +485,9 @@ def parse_auto_orders(
         qty, qty_is_pct = normalize_qty(qty_raw)
         trigger = normalize_number(_col(row, "이하조건", "조건가격", "감시가격", "가격"))
         reg_no = _col(row, "등록번호", "주문번호", "번호")
+        order_type = _col(row, "주문유형", "PriceType")
+        above_condition = _col(row, "이상조건")
+        trailing_stop = _col(row, "트레일링스탑")
         if market == "KR":
             ticker = _map_kr_ticker(name, code, name_map) or code
             mkt = "KR"
@@ -503,6 +506,9 @@ def parse_auto_orders(
                 trigger_price=trigger,
                 reg_no=reg_no,
                 raw={str(k): str(v) for k, v in row.items()},
+                order_type=order_type,
+                above_condition=above_condition,
+                trailing_stop=trailing_stop,
             )
         )
     return out
@@ -537,6 +543,8 @@ def parse_reservations(
         target_date = reservation_target_date(row, excel_date=excel_date)
         # optional time normalize (side effect free)
         _ = normalize_time_token(_col(row, "예약시각", "예약시간", "시각", "시간"))
+        # Kairos 0632 uses 가격유형; 9453 uses 가격조건. Fixtures may omit both.
+        price_type = _col(row, "가격유형", "가격조건", "주문유형", "PriceType")
         if market == "KR":
             ticker = _map_kr_ticker(name, code, name_map) or code
             mkt = "KR"
@@ -560,6 +568,7 @@ def parse_reservations(
                 target_date=target_date,
                 is_error=False,
                 raw={str(k): str(v) for k, v in row.items()},
+                price_type=price_type,
             )
         )
     return out

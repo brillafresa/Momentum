@@ -5,6 +5,21 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.1.17] - 2026-12-31
+
+### 수정
+
+- **예약매수·매도 이행 검증**: 0632 `가격유형` / 9453 `가격조건`을 `ReservationOrder.price_type`으로 읽는다. 시장가 지시인데 살아 있는 예약이 시장가가 아니면 `MISMATCH`. 살아 있는 동일 방향 예약 수량 합이 지시 주수와 다르면 `QTY_MISMATCH`. `price_type`이 빈 레거시 객체는 기존처럼 `RESERVED_OK`. 지시서에 `limit_price`가 있는 지정가 지시는 시장가를 강제하지 않는다.
+- **트레일링 감시주문 이행 검증**: 8570/9380 `주문유형`·`이상조건`·`트레일링스탑`을 읽는다. 주문유형이 시장가가 아니거나, 이상조건·트레일링스탑이 걸려 있으면 `MISMATCH`. 기존 감시가·직접 지정 주수 검사는 유지한다.
+
+### 테스트
+
+- `test_order_planner_and_verifier` / `test_hts_parser`: 시장가 지시에 보통가·지정가 예약 · 예약수량 불일치 · 시장가+정확한 수량 · 빈 `price_type` 하위 호환 · 한국 지정가 지시 · 감시주문 지정가/이상조건/트레일링스탑 오설정 · 정상 시장가+미설정 · Kairos 헤더 파싱.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.17에 맞춤. 운용 매뉴얼에 예약 가격유형·수량과 감시주문 주문유형·미설정 조건을 적음.
+
 ## [6.1.16] - 2026-12-31
 
 ### 수정

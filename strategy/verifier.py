@@ -93,6 +93,68 @@ def _reservations_by_ticker(parsed: HtsParseResult) -> Dict[str, List]:
     return out
 
 
+def _token(value: Any) -> str:
+    """Strip a parsed HTS label; missing values become empty."""
+    return str(value or "").strip()
+
+
+def _is_unset_above(value: str) -> bool:
+    """True when 이상조건 is blank or an explicit unset token."""
+    return value in {"", "미설정", "-", "0"}
+
+
+def _is_unset_trailing(value: str) -> bool:
+    """True when 트레일링스탑 is blank or an explicit unset token."""
+    return value in {"", "미설정", "-"}
+
+
+def _check_live_reservations(
+    intent: OrderIntent,
+    live_rows: List[Any],
+    category: str,
+) -> VerifyItem:
+    """Judge live same-side reservations for qty and, when market, price type.
+
+    Empty ``price_type`` keeps legacy fixtures on ``RESERVED_OK``. A Korean
+    (or any) intent that already carries ``limit_price`` is not forced to
+    시장가.
+    """
+    ticker = intent.ticker
+    total_qty = sum(float(getattr(row, "qty", 0.0) or 0.0) for row in live_rows)
+    if float(intent.qty or 0) > 0 and abs(total_qty - float(intent.qty)) >= 1e-6:
+        return VerifyItem(
+            ticker,
+            category,
+            VerifyStatus.QTY_MISMATCH.value,
+            f"expected {intent.qty} got reserved {total_qty}",
+        )
+    if intent.limit_price is None:
+        for row in live_rows:
+            price_type = _token(getattr(row, "price_type", ""))
+            if price_type and price_type != "시장가":
+                return VerifyItem(
+                    ticker,
+                    category,
+                    VerifyStatus.MISMATCH.value,
+                    f"want 시장가, got {price_type}",
+                )
+    return VerifyItem(ticker, category, VerifyStatus.RESERVED_OK.value, "reservation present")
+
+
+def _auto_order_setting_mismatch(existing: Any) -> Optional[str]:
+    """Return a mismatch detail when a live trail order is mis-typed or over-set."""
+    order_type = _token(getattr(existing, "order_type", ""))
+    if order_type and order_type != "시장가":
+        return f"want 시장가, got {order_type}"
+    above = _token(getattr(existing, "above_condition", ""))
+    if above and not _is_unset_above(above):
+        return f"unexpected 이상조건={above}"
+    trailing = _token(getattr(existing, "trailing_stop", ""))
+    if trailing and not _is_unset_trailing(trailing):
+        return f"unexpected 트레일링스탑={trailing}"
+    return None
+
+
 def _auto_by_ticker(parsed: HtsParseResult) -> Dict[str, object]:
     return {a.ticker: a for a in parsed.auto_orders}
 
@@ -146,7 +208,7 @@ def _check_sell(
         if r.side == "SELL" and is_open_reservation(r, asof=asof, market_asof=market_asof)
     ]
     if sell_res:
-        return VerifyItem(ticker, "sell", VerifyStatus.RESERVED_OK.value, "reservation present")
+        return _check_live_reservations(intent, sell_res, "sell")
     return VerifyItem(ticker, "sell", VerifyStatus.MISSING.value, "no fill / no reservation")
 
 
@@ -178,7 +240,7 @@ def _check_buy(
         if r.side == "BUY" and is_open_reservation(r, asof=asof, market_asof=market_asof)
     ]
     if buy_res:
-        return VerifyItem(ticker, "buy", VerifyStatus.RESERVED_OK.value, "reservation present")
+        return _check_live_reservations(intent, buy_res, "buy")
     return VerifyItem(ticker, "buy", VerifyStatus.MISSING.value, "no fill / no reservation")
 
 
@@ -405,6 +467,17 @@ def verify_execution(
         if existing is None:
             result.items.append(
                 VerifyItem(diff.ticker, "auto", VerifyStatus.MISSING.value, "auto not registered")
+            )
+            continue
+        setting_mismatch = _auto_order_setting_mismatch(existing)
+        if setting_mismatch:
+            result.items.append(
+                VerifyItem(
+                    diff.ticker,
+                    "auto",
+                    VerifyStatus.MISMATCH.value,
+                    setting_mismatch,
+                )
             )
             continue
         trig_ok = (

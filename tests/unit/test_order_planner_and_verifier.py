@@ -1124,3 +1124,251 @@ def test_build_plan_after_kr_close_does_not_net_expired_sell():
         market_asof={"KR": "2026-12-28", "US": "2026-12-25"},
     )
     assert live_plan.scheduled_sells == []
+
+
+def _live_buy_res(**kw) -> ReservationOrder:
+    defaults = dict(
+        ticker="RCEL",
+        name="아비타 메디컬",
+        market="US",
+        side="BUY",
+        qty=5.0,
+        filled_qty=0.0,
+        status="접수",
+        reservation_id="B1",
+        target_date="2026-12-31",
+        is_error=False,
+    )
+    defaults.update(kw)
+    return ReservationOrder(**defaults)
+
+
+def _live_sell_res(**kw) -> ReservationOrder:
+    defaults = dict(
+        ticker="RRC",
+        name="RRC",
+        market="US",
+        side="SELL",
+        qty=15.0,
+        filled_qty=0.0,
+        status="접수완료",
+        reservation_id="S1",
+        target_date="2026-12-31",
+        is_error=False,
+    )
+    defaults.update(kw)
+    return ReservationOrder(**defaults)
+
+
+def test_verify_market_buy_limit_price_type_is_mismatch():
+    """Market buy instruction with 보통가 reservation must not pass as reserved."""
+    pre = HtsParseResult(holdings=[])
+    post = HtsParseResult(
+        holdings=[],
+        reservations=[_live_buy_res(price_type="보통가")],
+        loaded_reservation_markets=["US"],
+    )
+    plan = ExecutionPlan(
+        scheduled_buys=[
+            OrderIntent("RCEL", "BUY", 5, "SCHEDULED", "NEW_ENTRY", market="US"),
+        ]
+    )
+    item = verify_execution(plan, pre_parse=pre, post_parse=post, asof="2026-12-31").items[0]
+    assert item.status == VerifyStatus.MISMATCH.value
+    assert item.detail == "want 시장가, got 보통가"
+
+
+def test_verify_market_sell_지정가_reservation_is_mismatch():
+    pre = HtsParseResult(holdings=[_us_holding("RRC", 15)])
+    post = HtsParseResult(
+        holdings=[_us_holding("RRC", 15)],
+        reservations=[_live_sell_res(price_type="지정가")],
+        loaded_reservation_markets=["US"],
+    )
+    plan = ExecutionPlan(
+        emergency_sells=[
+            OrderIntent("RRC", "SELL", 15, "EMERGENCY", "EXIT_HARD_STOP", market="US"),
+        ]
+    )
+    item = verify_execution(plan, pre_parse=pre, post_parse=post, asof="2026-12-31").items[0]
+    assert item.status == VerifyStatus.MISMATCH.value
+    assert item.detail == "want 시장가, got 지정가"
+
+
+def test_verify_reservation_qty_mismatch_buy_and_sell():
+    pre = HtsParseResult(holdings=[_us_holding("RRC", 15)])
+    post_buy = HtsParseResult(
+        holdings=[_us_holding("RRC", 15)],
+        reservations=[_live_buy_res(qty=3.0, price_type="시장가")],
+        loaded_reservation_markets=["US"],
+    )
+    buy_plan = ExecutionPlan(
+        scheduled_buys=[
+            OrderIntent("RCEL", "BUY", 5, "SCHEDULED", "NEW_ENTRY", market="US"),
+        ]
+    )
+    buy_item = verify_execution(
+        buy_plan, pre_parse=HtsParseResult(holdings=[]), post_parse=post_buy, asof="2026-12-31"
+    ).items[0]
+    assert buy_item.status == VerifyStatus.QTY_MISMATCH.value
+    assert buy_item.detail == "expected 5 got reserved 3.0"
+
+    post_sell = HtsParseResult(
+        holdings=[_us_holding("RRC", 15)],
+        reservations=[_live_sell_res(qty=10.0, price_type="시장가")],
+        loaded_reservation_markets=["US"],
+    )
+    sell_plan = ExecutionPlan(
+        emergency_sells=[
+            OrderIntent("RRC", "SELL", 15, "EMERGENCY", "EXIT_HARD_STOP", market="US"),
+        ]
+    )
+    sell_item = verify_execution(
+        sell_plan, pre_parse=pre, post_parse=post_sell, asof="2026-12-31"
+    ).items[0]
+    assert sell_item.status == VerifyStatus.QTY_MISMATCH.value
+    assert sell_item.detail == "expected 15 got reserved 10.0"
+
+
+def test_verify_market_reservation_matching_qty_is_reserved_ok():
+    pre = HtsParseResult(holdings=[])
+    post = HtsParseResult(
+        holdings=[],
+        reservations=[_live_buy_res(price_type="시장가")],
+        loaded_reservation_markets=["US"],
+    )
+    plan = ExecutionPlan(
+        scheduled_buys=[
+            OrderIntent("RCEL", "BUY", 5, "SCHEDULED", "NEW_ENTRY", market="US"),
+        ]
+    )
+    item = verify_execution(plan, pre_parse=pre, post_parse=post, asof="2026-12-31").items[0]
+    assert item.status == VerifyStatus.RESERVED_OK.value
+
+
+def test_verify_legacy_empty_price_type_keeps_reserved_ok():
+    """Hand-built reservations without price_type stay RESERVED_OK."""
+    pre = HtsParseResult(holdings=[])
+    post = HtsParseResult(
+        holdings=[],
+        reservations=[_live_buy_res()],
+        loaded_reservation_markets=["US"],
+    )
+    plan = ExecutionPlan(
+        scheduled_buys=[
+            OrderIntent("RCEL", "BUY", 5, "SCHEDULED", "NEW_ENTRY", market="US"),
+        ]
+    )
+    item = verify_execution(plan, pre_parse=pre, post_parse=post, asof="2026-12-31").items[0]
+    assert item.status == VerifyStatus.RESERVED_OK.value
+    assert _live_buy_res().price_type == ""
+
+
+def test_verify_kr_limit_intent_does_not_force_market_price_type():
+    """A KR limit instruction keeps the previous reserved-OK path."""
+    ticker = "035900.KQ"
+    pre = HtsParseResult(holdings=[_kr_holding(ticker, 25)])
+    post = HtsParseResult(
+        holdings=[_kr_holding(ticker, 25)],
+        reservations=[
+            _kr_sell_res(ticker, "2026-12-31"),
+        ],
+        loaded_reservation_markets=["KR"],
+    )
+    # _kr_sell_res has qty=2 and empty price_type; set a limit price on the intent.
+    plan = ExecutionPlan(
+        scheduled_sells=[
+            OrderIntent(
+                ticker,
+                "SELL",
+                2,
+                "SCHEDULED",
+                "SCHEDULED_LIQ",
+                limit_price=12300.0,
+                market="KR",
+            ),
+        ]
+    )
+    post.reservations[0] = ReservationOrder(
+        ticker=ticker,
+        name=ticker,
+        market="KR",
+        side="SELL",
+        qty=2.0,
+        filled_qty=0.0,
+        status="정상",
+        reservation_id="k1",
+        target_date="2026-12-31",
+        is_error=False,
+        price_type="보통가",
+    )
+    item = verify_execution(
+        plan,
+        pre_parse=pre,
+        post_parse=post,
+        asof="2026-12-31",
+        market_asof={"KR": "2026-12-30", "US": "2026-12-30"},
+    ).items[0]
+    assert item.status == VerifyStatus.RESERVED_OK.value
+
+
+def _trail_auto(**kw) -> AutoWatchOrder:
+    defaults = dict(
+        ticker="VOO",
+        name="VOO",
+        market="US",
+        side="SELL",
+        status="감시중",
+        qty=2.0,
+        qty_is_pct=False,
+        trigger_price=465.0,
+        reg_no="U1",
+        order_type="시장가",
+        above_condition="미설정",
+        trailing_stop="미설정",
+    )
+    defaults.update(kw)
+    return AutoWatchOrder(**defaults)
+
+
+def _trail_plan() -> ExecutionPlan:
+    from strategy.models import TrailingAutoDiff
+
+    return ExecutionPlan(
+        trailing_auto_orders=[
+            TrailingAutoDiff(
+                ticker="VOO",
+                action="REGISTER",
+                market="US",
+                target_trigger=465.0,
+                target_qty=2,
+            )
+        ]
+    )
+
+
+def test_verify_auto_order_type_limit_is_mismatch():
+    post = HtsParseResult(holdings=[], auto_orders=[_trail_auto(order_type="지정가")])
+    item = verify_execution(_trail_plan(), pre_parse=HtsParseResult(), post_parse=post).items[0]
+    assert item.status == VerifyStatus.MISMATCH.value
+    assert item.detail == "want 시장가, got 지정가"
+
+
+def test_verify_auto_above_condition_set_is_mismatch():
+    post = HtsParseResult(holdings=[], auto_orders=[_trail_auto(above_condition="400000")])
+    item = verify_execution(_trail_plan(), pre_parse=HtsParseResult(), post_parse=post).items[0]
+    assert item.status == VerifyStatus.MISMATCH.value
+    assert item.detail == "unexpected 이상조건=400000"
+
+
+def test_verify_auto_trailing_stop_set_is_mismatch():
+    post = HtsParseResult(holdings=[], auto_orders=[_trail_auto(trailing_stop="3%")])
+    item = verify_execution(_trail_plan(), pre_parse=HtsParseResult(), post_parse=post).items[0]
+    assert item.status == VerifyStatus.MISMATCH.value
+    assert item.detail == "unexpected 트레일링스탑=3%"
+
+
+def test_verify_auto_market_unset_conditions_is_ok():
+    post = HtsParseResult(holdings=[], auto_orders=[_trail_auto()])
+    item = verify_execution(_trail_plan(), pre_parse=HtsParseResult(), post_parse=post).items[0]
+    assert item.status == VerifyStatus.AUTO_ORDER_OK.value

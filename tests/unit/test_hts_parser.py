@@ -16,6 +16,7 @@ from strategy.hts_parser import (
     parse_0655,
     parse_auto_orders,
     parse_hts_bundle,
+    parse_reservations,
     HtsPaths,
 )
 
@@ -296,6 +297,9 @@ def test_auto_orders_accept_kairos_처리상태_column(tmp_path, name_map):
     assert autos[0].qty == 2.0
     assert autos[0].qty_is_pct is False
     assert autos[0].trigger_price == 198500.0
+    assert autos[0].order_type == "시장가"
+    assert autos[0].above_condition == ""
+    assert autos[0].trailing_stop == ""
 
 
 def test_auto_orders_parse_kairos_usd_이하조건(tmp_path, name_map):
@@ -352,8 +356,10 @@ def test_parse_kairos_9453_uses_종목번호_and_접수완료(tmp_path, name_map
     assert by_id["3935"].qty == 1.0
     assert by_id["3935"].status == "접수완료"
     assert by_id["3935"].target_date == "2026-12-14"
+    assert by_id["3935"].price_type == "시장가"
     assert by_id["143"].ticker == "ACM"
     assert by_id["143"].status == "취소"
+    assert by_id["143"].price_type == "시장가"
 
 
 def test_parse_reservations_prefers_예약실행일_over_접수일자(tmp_path, name_map):
@@ -458,3 +464,41 @@ def test_parse_reservations_drops_오류_keeps_취소_row(tmp_path, name_map):
     assert by_id["C1"].status == "취소"
     assert is_open_reservation(by_id["C1"], asof="2026-12-15") is False
     assert is_open_reservation(by_id["O1"], asof="2026-12-15") is True
+    assert by_id["O1"].price_type == ""
+
+
+def test_parse_kairos_0632_price_type_and_8570_watch_fields(tmp_path, name_map):
+    """Live Kairos headers: 0632 가격유형 · 8570 주문유형/이상조건/트레일링스탑."""
+    kr_path = tmp_path / "0632_live_headers.csv"
+    kr_path.write_text(
+        ",예약등록일,예약번호,종목명,거래소,구분,가격유형,대출유형,대출일,예약금액,"
+        "직전체결가,예약수량,예약단가,총체결수량,처리구분,주문실행기간,최종주문일,예약주문구분\n"
+        ",2026/12/30,123,CJ,KRX,매도,시장가,,,0,0,8,0,0,정상,"
+        "2027-01-04 ~ 2027-01-04,2027/01/04,일반예약주문\n",
+        encoding="utf-8-sig",
+    )
+    kr_res = parse_reservations(kr_path, market="KR", name_map=name_map)
+    assert len(kr_res) == 1
+    assert kr_res[0].price_type == "시장가"
+
+    auto_path = tmp_path / "8570_live_headers.csv"
+    auto_path.write_text(
+        "실행,삭제,종목명,매매구분,주문구분,처리상태,주문거래소,주문수량,주문단가,주문유형,"
+        "이하조건,이상조건,트레일링스탑,차트,기타조건,매도주문관리,유효기간,설정일자,설정시간,"
+        "정정일자,정정시간,사용자ID,거래채널,등록번호\n"
+        "1,,안랩,매도,현금,감시중,KRX,1 주,시장가,시장가,352 500,미설정,미설정,,"
+        "미설정,미설정,2027/03/27,2026/12/28,'07:36:01,2026/12/30,'08:38:03,tester,카이로스,16479652\n",
+        encoding="utf-8-sig",
+    )
+    kr_auto = parse_auto_orders(auto_path, market="KR", name_map=name_map)
+    assert len(kr_auto) == 1
+    assert kr_auto[0].order_type == "시장가"
+    assert kr_auto[0].above_condition == "미설정"
+    assert kr_auto[0].trailing_stop == "미설정"
+
+
+def test_parse_legacy_auto_fixture_leaves_watch_fields_empty(name_map):
+    """Fixtures without 주문유형 keep empty optional fields for backward compatibility."""
+    autos = parse_auto_orders(FIXTURES / "8570_auto_kr.csv", market="KR", name_map=name_map)
+    assert autos
+    assert all(a.order_type == "" and a.above_condition == "" and a.trailing_stop == "" for a in autos)
