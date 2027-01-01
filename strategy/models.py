@@ -23,6 +23,25 @@ def _coerce_optional_float(value: Any) -> Optional[float]:
     return parsed
 
 
+def _coerce_optional_int(value: Any) -> Optional[int]:
+    """Parse an optional ledger int; missing or invalid values stay None."""
+    if value is None or value == "":
+        return None
+    try:
+        return int(round(float(value)))
+    except (TypeError, ValueError):
+        return None
+
+
+def _coerce_optional_bool(value: Any) -> Optional[bool]:
+    """Parse an optional ledger bool; missing values stay None."""
+    if value is None:
+        return None
+    if isinstance(value, str) and not value.strip():
+        return None
+    return bool(value)
+
+
 class SlotStatus(str, Enum):
     IN = "IN"
     OUT = "OUT"
@@ -106,6 +125,12 @@ class PositionState:
     trailing_disarmed: Optional[bool] = None
     entry_market_asof: Optional[str] = None
     post_entry_closes: Optional[List[Dict[str, Any]]] = None
+    trail_pending_shares: Optional[int] = None
+    trail_pending_hwm: Optional[float] = None
+    trail_pending_prev_hwm: Optional[float] = None
+    trail_pending_sold: Optional[bool] = None
+    trail_pending_armed: Optional[bool] = None
+    trail_pending_disarmed: Optional[bool] = None
 
     def __post_init__(self) -> None:
         """Resolve an unset T2 disarm flag from the legacy sold/armed pair."""
@@ -134,6 +159,22 @@ class PositionState:
         data = {k: v for k, v in raw.items() if k in known}
         if "prev_hwm" in data:
             data["prev_hwm"] = _coerce_optional_float(data.get("prev_hwm"))
+        if "trail_pending_shares" in data:
+            data["trail_pending_shares"] = _coerce_optional_int(data.get("trail_pending_shares"))
+        if "trail_pending_hwm" in data:
+            data["trail_pending_hwm"] = _coerce_optional_float(data.get("trail_pending_hwm"))
+        if "trail_pending_prev_hwm" in data:
+            data["trail_pending_prev_hwm"] = _coerce_optional_float(
+                data.get("trail_pending_prev_hwm")
+            )
+        if "trail_pending_sold" in data:
+            data["trail_pending_sold"] = _coerce_optional_bool(data.get("trail_pending_sold"))
+        if "trail_pending_armed" in data:
+            data["trail_pending_armed"] = _coerce_optional_bool(data.get("trail_pending_armed"))
+        if "trail_pending_disarmed" in data:
+            data["trail_pending_disarmed"] = _coerce_optional_bool(
+                data.get("trail_pending_disarmed")
+            )
         if "last_liq_asof" in data:
             raw_asof = data.get("last_liq_asof")
             text = str(raw_asof).strip() if raw_asof is not None else ""

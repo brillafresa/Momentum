@@ -5,6 +5,20 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.1.21] - 2027-01-01
+
+### 수정
+
+- **미체결 트레일 잠금 해제**: 놓친 트레일 긴급매도를 지시·확정한 뒤에도 0621 수량이 지시 당시 보유보다 줄지 않았으면 그 매도를 체결로 보지 않는다. `apply_confirmed_trail_fill`은 지시 직전 주수·HWM·`prev_hwm`·무장 플래그를 `trail_pending_*`에 남기고, 다음 정합에서 수량이 그대로이면 그 값으로 되돌린다. 수량이 실제로 줄면 대기를 지우고 T2 비무장을 유지한다. 대기 필드가 없는 옛 원장은 확정 때 줄어든 주수보다 0621이 다시 많을 때만 같은 해제를 한다. 감시주문이 없고 보유가 남아 다시 무장되면 8570/9380 **REGISTER**가 나온다. 같은 날 수량 감소를 트레일 체결로 보는 v6.1.20 근거(`EXIT_MISSED_TRAILING` 또는 감시주문 소멸)는 그대로다.
+
+### 테스트
+
+- `test_t2_trailing_rearm` / `test_state_reconciler`: 취소·미체결로 수량이 회복되면 무장 복구와 빠진 감시 REGISTER · 실제 부분 체결은 감시가 없어도 T2 대기 유지 · 대기 필드 없는 원장에서 주수 회복 시 재무장.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.21에 맞춤. 운용 매뉴얼에 미체결·취소된 트레일 매도는 잠그지 않고 감시가 없으면 다시 등록한다고 적음.
+
 ## [6.1.20] - 2026-12-31
 
 ### 수정

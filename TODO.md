@@ -1,13 +1,20 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2026-12-31** (KST) · 제품 버전 **v6.1.20**
+> 최종 갱신: **2027-01-01** (KST) · 제품 버전 **v6.1.21**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
 ---
 
 ## 완료됨
+
+### 2027-01-01 — v6.1.21 미체결 트레일 잠금 해제
+
+- [x] 놓친 트레일 매도가 수량을 줄이지 않았으면 체결로 잠그지 않음 · 감시가 없고 보유가 남으면 REGISTER · 실제 부분 체결은 T2 대기 유지 · v6.1.20 같은 날 체결 근거 유지
+- [x] 안랩 `053800.KQ` 원장만 재무장 (`shares` 2 · HWM 383000 유지 · `trailing_sold`는 2026-12-16 부분 체결 잠금으로 유지)
+- [x] pytest 714 passed / 1 skipped · `check_momentum_sync --strict-fms` IN SYNC · `harness.run_fms_snapshot` 순위 TREND_UP > MILD_UP > FLAT > CRASHY
+- [x] SemVer patch v6.1.21 · 커밋·푸시 없음
 
 ### 2026-12-31 — v6.1.20 트레일 체결 근거 · 같은 날 재정합 출발점
 

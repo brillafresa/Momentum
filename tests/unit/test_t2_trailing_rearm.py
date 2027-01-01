@@ -1188,3 +1188,82 @@ def test_same_day_recommit_re_reconcile_starts_from_last_pre(tmp_path: Path):
     )
     assert from_pre is True
     assert start.positions["053800.KQ"].shares == 1
+
+
+def test_unfilled_trail_lock_restores_arm_and_registers_missing_watch():
+    """Cancelled missed-trail sell with unchanged shares must re-arm and REGISTER."""
+    prior = _ahnlab_prior()
+    snap = _ahnlab_snap(low=352500.0)
+    recon = reconcile_state(
+        on_share_holdings=_ahnlab_holdings(),
+        prior_state=prior,
+        snapshot=snap,
+        asof="2026-12-31",
+        market_asof={"KR": "2026-12-30", "US": "2026-12-30"},
+        defer_hwm_raise=True,
+    )
+    fired = _decide(
+        recon, snap, "2026-12-31", market_asof={"KR": "2026-12-30", "US": "2026-12-30"}
+    )
+    locked = fired.next_state.positions["053800.KQ"]
+    assert fired.reason_by_ticker.get("053800.KQ") == ReasonCode.EXIT_MISSED_TRAILING.value
+    assert locked.trailing_disarmed is True
+    assert locked.shares < 2
+
+    restored = reconcile_state(
+        on_share_holdings=_ahnlab_holdings(),
+        prior_state=fired.next_state,
+        snapshot=snap,
+        asof="2027-01-01",
+        market_asof={"KR": "2026-12-31", "US": "2026-12-31"},
+        defer_hwm_raise=True,
+    )
+    pos = restored.positions["053800.KQ"]
+    assert pos.shares == 2
+    assert pos.highest_3d_median == 379500.0
+    assert pos.trailing_armed is True
+    assert pos.trailing_disarmed is False
+    assert pos.trailing_sold is True
+    assert pos.prev_hwm == 370000.0
+    plan = build_execution_plan([], restored, existing_auto_orders=[])
+    diffs = [d for d in plan.trailing_auto_orders if d.ticker == "053800.KQ"]
+    assert len(diffs) == 1
+    assert diffs[0].action == "REGISTER"
+    assert diffs[0].target_qty == 1
+    assert diffs[0].target_trigger == 352500.0
+
+
+def test_confirmed_trail_share_drop_stays_disarmed_without_watch():
+    """A real partial trail fill stays in T2 wait even if the watch is gone."""
+    prior = _ahnlab_prior()
+    snap = _ahnlab_snap(low=352500.0)
+    recon = reconcile_state(
+        on_share_holdings=_ahnlab_holdings(),
+        prior_state=prior,
+        snapshot=snap,
+        asof="2026-12-31",
+        market_asof={"KR": "2026-12-30", "US": "2026-12-30"},
+        defer_hwm_raise=True,
+    )
+    fired = _decide(
+        recon, snap, "2026-12-31", market_asof={"KR": "2026-12-30", "US": "2026-12-30"}
+    )
+    remain = int(fired.next_state.positions["053800.KQ"].shares)
+    holdings = dict(_ahnlab_holdings())
+    holdings["053800.KQ"] = dict(holdings["053800.KQ"])
+    holdings["053800.KQ"]["shares"] = remain
+    filled = reconcile_state(
+        on_share_holdings=holdings,
+        prior_state=fired.next_state,
+        snapshot=snap,
+        asof="2027-01-01",
+        market_asof={"KR": "2026-12-31", "US": "2026-12-31"},
+        defer_hwm_raise=True,
+    )
+    pos = filled.positions["053800.KQ"]
+    assert pos.shares == remain
+    assert pos.trailing_sold is True
+    assert pos.trailing_disarmed is True
+    assert pos.trailing_armed is False
+    plan = build_execution_plan([], filled, existing_auto_orders=[])
+    assert [d for d in plan.trailing_auto_orders if d.ticker == "053800.KQ"] == []

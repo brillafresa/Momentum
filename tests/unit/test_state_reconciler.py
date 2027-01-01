@@ -455,6 +455,40 @@ def test_share_drop_with_vanished_watch_confirms_fill():
     assert pos.prev_hwm == 120.0
 
 
+def test_legacy_unfilled_trail_shares_restored_rearms_without_pending_fields():
+    """Commit cut shares, then 0621 still shows the pre-sell quantity: undo the lock."""
+    prior = PortfolioState(
+        positions={
+            "AAA": PositionState(
+                ticker="AAA",
+                shares=6,
+                avg_price=100.0,
+                cost_basis_krw=600.0,
+                highest_3d_median=115.0,
+                trailing_armed=False,
+                trailing_sold=True,
+                trailing_disarmed=True,
+                prev_hwm=120.0,
+            )
+        }
+    )
+    holdings = {"AAA": {"shares": 10, "avg_price": 100.0, "cost_basis_krw": 1000.0}}
+    snap = _snap(AAA={"MED3": 118.0, "Close": 117.0, "Low": 116.0})
+    state = reconcile_state(
+        on_share_holdings=holdings,
+        prior_state=prior,
+        snapshot=snap,
+        defer_hwm_raise=True,
+    )
+    pos = state.positions["AAA"]
+    assert pos.shares == 10
+    assert pos.trailing_armed is True
+    assert pos.trailing_disarmed is False
+    assert pos.trailing_sold is True
+    assert pos.highest_3d_median == 120.0
+    assert pos.prev_hwm == 120.0
+
+
 def test_watch_cancel_without_share_drop_does_not_confirm_trail():
     """Manual watch cancel with unchanged shares must not lock the trail."""
     prior = _armed_share_drop_prior()

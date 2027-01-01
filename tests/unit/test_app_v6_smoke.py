@@ -23,8 +23,9 @@ def test_app_py_parses_and_no_legacy_sections():
     assert "포트폴리오 현황" in src
     assert "이력 · 감사 · 설정" in src
     assert "배치 · 연속성" in src
-    assert "v6.1.20" in src
+    assert "v6.1.21" in src
     for stale in (
+        "v6.1.20",
         "v6.1.19",
         "v6.1.18",
         "v6.1.17",

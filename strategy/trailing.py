@@ -90,15 +90,103 @@ def track_hwm_from_med3(pos: PositionState, med3: Optional[float]) -> None:
         pos.highest_3d_median = med
 
 
+def _clear_trail_pending(pos: PositionState) -> None:
+    """Drop the unfilled-trail undo snapshot after a fill or an undo."""
+    pos.trail_pending_shares = None
+    pos.trail_pending_hwm = None
+    pos.trail_pending_prev_hwm = None
+    pos.trail_pending_sold = None
+    pos.trail_pending_armed = None
+    pos.trail_pending_disarmed = None
+
+
+def snapshot_unfilled_trail_lock(
+    pos: PositionState,
+    shares_before: Optional[int] = None,
+) -> None:
+    """Remember the pre-fill trail state so an unfilled sell can be undone.
+
+    The first snapshot wins. ``shares_before`` is the quantity before the
+    optimistic instruction-time reduction, or before a same-day share sync.
+    """
+    if pos.trail_pending_shares is not None:
+        return
+    before = shares_before if shares_before is not None else pos.shares
+    pos.trail_pending_shares = int(before or 0)
+    pos.trail_pending_hwm = float(pos.highest_3d_median or 0.0)
+    pos.trail_pending_prev_hwm = pos.prev_hwm
+    pos.trail_pending_sold = bool(pos.trailing_sold)
+    pos.trail_pending_armed = bool(pos.trailing_armed)
+    pos.trail_pending_disarmed = bool(pos.trailing_disarmed)
+
+
+def undo_unfilled_trail_lock(pos: PositionState) -> bool:
+    """Restore the pre-fill trail flags when the optimistic sell did not fill."""
+    if pos.trail_pending_shares is None:
+        return False
+    if pos.trail_pending_hwm is not None:
+        pos.highest_3d_median = float(pos.trail_pending_hwm)
+    pos.prev_hwm = pos.trail_pending_prev_hwm
+    pos.trailing_sold = bool(pos.trail_pending_sold)
+    pos.trailing_armed = bool(pos.trail_pending_armed)
+    pos.trailing_disarmed = bool(pos.trail_pending_disarmed)
+    pos.missed_trailing = False
+    _clear_trail_pending(pos)
+    return True
+
+
+def settle_unfilled_trail_lock(
+    pos: PositionState,
+    shares: int,
+    *,
+    prior_shares: int,
+    avg: float,
+    act_pct: float,
+) -> str:
+    """Confirm a trail fill on a share drop, or undo the lock if shares remain.
+
+    A pending snapshot with broker shares still at the lock-time quantity means
+    the missed-trail sell was not filled. A legacy ledger without that snapshot
+    undoes the same lock only when 0621 shares rose back above the committed
+    quantity. A real partial fill stays in T2 wait.
+    """
+    held = int(shares)
+    pending = pos.trail_pending_shares
+    if pending is not None:
+        if held < int(pending):
+            _clear_trail_pending(pos)
+            return "confirmed"
+        undo_unfilled_trail_lock(pos)
+        return "undone"
+    if (
+        held > int(prior_shares)
+        and bool(pos.trailing_disarmed)
+        and pos.prev_hwm is not None
+    ):
+        fire_hwm = float(pos.prev_hwm)
+        if math.isfinite(fire_hwm) and fire_hwm > 0:
+            pos.highest_3d_median = fire_hwm
+        pos.trailing_disarmed = False
+        pos.trailing_armed = is_trail_armed(float(pos.highest_3d_median or 0.0), avg, act_pct)
+        pos.missed_trailing = False
+        return "undone"
+    return ""
+
+
 def apply_confirmed_trail_fill(
     pos: PositionState,
     trigger_hwm: float,
     med3: Optional[float],
+    *,
+    shares_before: Optional[int] = None,
 ) -> None:
     """Store the fire-day HWM, disarm, keep ``trailing_sold``.
 
     Reset HWM to MED3 when MED3 is finite. A missing MED3 keeps the prior HWM.
+    Snapshot the pre-fill state so a later reconcile can undo the lock when
+    shares did not drop.
     """
+    snapshot_unfilled_trail_lock(pos, shares_before)
     pos.prev_hwm = float(trigger_hwm)
     pos.trailing_sold = True
     pos.trailing_armed = False

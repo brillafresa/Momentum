@@ -18,6 +18,7 @@ from strategy.trailing import (
     snapshot_row_asof,
     t2_legacy_locked,
     track_hwm_from_med3,
+    settle_unfilled_trail_lock,
     trail_can_fire,
     trail_pre_session_armed,
 )
@@ -239,6 +240,10 @@ def reconcile_state(
       4. Missed trailing: armed yesterday and prior Low <= HWM*0.93 →
          shares down ⇒ store prev_hwm, trailing_sold, HWM=MED3; unchanged ⇒ missed_trailing.
          Sold without prev_hwm stays locked and is never backfilled.
+      5. Unfilled trail lock: if a committed missed-trail sell did not reduce
+         broker shares, restore the pre-fill arm so a missing watch can REGISTER.
+         A real share drop keeps the T2 wait. Same-day v6.1.20 fill evidence
+         still gates a same-day share drop.
     """
     rules = rules or ChampionRules()
     act = float(rules.trail_activation_pct)
@@ -350,11 +355,15 @@ def reconcile_state(
                 current_watch_markets=current_watch_markets,
             )
         ):
-            apply_confirmed_trail_fill(pos, prior_hwm, eff_med3)
+            apply_confirmed_trail_fill(
+                pos, prior_hwm, eff_med3, shares_before=prev_shares
+            )
             confirmed_fill = True
         elif missed_condition:
             if shares < prev_shares:
-                apply_confirmed_trail_fill(pos, prior_hwm, eff_med3)
+                apply_confirmed_trail_fill(
+                    pos, prior_hwm, eff_med3, shares_before=prev_shares
+                )
                 confirmed_fill = True
             else:
                 pos.missed_trailing = True
@@ -374,6 +383,14 @@ def reconcile_state(
         else:
             track_hwm_from_med3(pos, eff_med3)
             pos.trailing_armed = eff_med3 is not None and _is_armed(eff_med3, avg)
+
+        settle_unfilled_trail_lock(
+            pos,
+            shares,
+            prior_shares=prev_shares,
+            avg=avg,
+            act_pct=act,
+        )
 
         next_state.positions[ticker] = pos
 
