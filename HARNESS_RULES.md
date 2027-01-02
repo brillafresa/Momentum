@@ -4,7 +4,7 @@
 > 이 프로젝트의 모든 코드 수정·기능 추가·버그 수정은 본 문서의 원칙을 따른다.  
 > 문서와 코드가 상충하면 우선순위는 **1) 실제 동작 소스코드 → 2) `.cursorrules` → 3) 본 문서 및 `docs/*.md`**.
 
-최종 갱신: 2027-01-01 (KST) · 제품 버전 v6.1.21
+최종 갱신: 2027-01-02 (KST) · 제품 버전 v6.1.22
 
 ---
 
@@ -33,11 +33,11 @@
 | `ui/charts.py` / `ui/session_store.py` | Plotly fig 빌더 · 일일 세션 JSON (`pre_holdings` · `plan_seq` · `rejected_market_asof` 포함) · 기본 차트 창 `DEFAULT_CHART_PERIOD`=3M · 새 정합은 `plan_seq`+1·`checked_ids` 비움 · F5는 현재 라운드 체크 유지 · 옛 JSON `plan_seq` 없으면 0 · 옛 JSON `rejected_market_asof` 없으면 None · Skip 거부 행은 `rejected_tickers_for_review_panel` · 해당 시장 완료일 전진 시 그 시장 Skip만 해제 · 심사 후보는 `entry_candidates_from_decision`가 reason·new_buys·scheduled_buys NEW_ENTRY/READMIT를 합치고 rejected 제외 · 충돌·틀린 예약매수 취소 줄은 `cancel_buy` 체크 id · 틀린 예약매도 취소 줄은 `cancel_sell` 체크 id · RP 매도 줄은 `rp_sell` 체크 id · 블록 순서는 cancel_buy → cancel_sell → rp_sell → emergency → sched_sell → sched_buy → trail · 옛 세션 `pre_auto_rp_cash_krw` 없으면 None | `test_charts_smoke` / `test_session_store` / `test_candidate_skip_panel` / `test_app_v6_smoke` |
 | `ui/commit_cancel.py` | 확정 취소: `portfolio_state_pre.json` 바이트 복원 · audit 유지 · `commit_cancel` append · 검증 항목/`pre` 없음이면 차단 · 같은 날 재정합 prior는 오늘 유효한 마지막 확정의 pre 파일(세션 `committed` 무관; 취소 뒤에는 live 원장) | `test_commit_cancel` |
 | `ui/ticker_names.py` | 체크리스트·후보 표시명 · `symbol_names_cache.json` load/merge-atomic save · 빠진 티커만 `ensure_symbol_names` (기본 Yahoo shortName/longName; 실패 시 티커 fallback; 빈 값·티커 동일 이름 미저장) | `test_ticker_names` |
-| `app.py` | 4탭 실행 콕핏 (v6.1.21) · 후보 심사 차트 3M·종목명+코드 · 후보·거부·예약매수의 빠진 이름은 조회 후 캐시 저장 · 이미 있거나 시도한 티커는 체크 클릭 시 재조회 없음 · pytest `import app`는 ScriptRunContext가 없어 라이브 캐시·오늘 세션을 쓰지 않음 · 후보 가격은 `_cached_portfolio_prices_krw` 배치 · Skip 뒤 차순위는 심사 패널·지시서에 같이 오름 · 패널에 없는 가격만 추가 로드 · 차트 결측은 캡션 · Skip 후보는 「거부됨」으로 유지 · 확정 뒤 후보 패널은 접힌 expander·Skip 잠금 · 확정 취소 버튼 · 지시서 체크는 `on_change`로 저장 후 1회 렌더 · 배치/연속성은 「배치 · 연속성」 · P1-1 MED3 당일 종가 · P1-4 `prior_snapshot=None` · 정합 요약은 외화자동RP 금액이 양수일 때만 표시 · 미체결 매수 슬롯·강제순환 건너뜀 문구는 해당할 때만 표시 · 매도 지시와 예약매수가 겹치거나 시장가 지시의 가격유형·수량이 틀린 예약이 있으면 지시서 맨 위에 0632/9453 예약 취소 체크 줄 · 순수 현금이 부족하고 자동 RP가 있으면 그다음 RP 매도 체크 줄 · 같은 날 유효 확정 뒤 재정합은 마지막 확정의 `portfolio_state_pre.json`을 prior로 쓰고, 수량 감소 트레일 체결은 확정 지시서·감시주문 소멸 근거가 있을 때만 반영 · v6.1.21 미체결·취소된 트레일 매도는 수량이 줄지 않으면 잠금을 풀고 빠진 감시를 다시 등록 · 확정 때 `pre_auto_rp_cash_krw` 저장 · 정합 요약과 지시서 상단에는 취소 필요 건수 경고를 두지 않음 · 옛 메모리 계획에 필드가 없으면 세션 계획의 `cancel_buy_reservations`를 읽음 · F5 뒤 `preserve_committed_plan`이면 세션 `execution_plan`을 재계산 계획으로 덮지 않음 · 저장된 `verify_result`가 있으면 마지막 이행 검증 표를 다시 표시 · 체크박스 키 `chk_{plan_seq}_{item_id}` · Skip은 빠진 항목만 체크 해제 · 정합/F5/Skip/확정/확정취소에 `market_asof`·`open_reservations` · `reconcile_state` 세 호출부에 `_decision_market_asof`와 `defer_hwm_raise=True` · Skip asof 전진 해제 · 예약 만료는 `_reservation_market_asof`(배치 meta와 완료 세션의 늦은 날, 달력 오늘 폴백 없음) | `test_app_v6_smoke` / `test_checklist_labels_ko` / `test_commit_cancel` / `test_liquidation_days_asof` / `test_force_circulation_guard` / `test_ticker_names` / `test_candidate_name_fill` |
+| `app.py` | 4탭 실행 콕핏 (v6.1.22) · 후보 심사 차트 3M·종목명+코드 · 후보·거부·예약매수의 빠진 이름은 조회 후 캐시 저장 · 이미 있거나 시도한 티커는 체크 클릭 시 재조회 없음 · pytest `import app`는 ScriptRunContext가 없어 라이브 캐시·오늘 세션을 쓰지 않음 · 후보 가격은 `_cached_portfolio_prices_krw` 배치 · Skip 뒤 차순위는 심사 패널·지시서에 같이 오름 · 패널에 없는 가격만 추가 로드 · 차트 결측은 캡션 · Skip 후보는 「거부됨」으로 유지 · 확정 뒤 후보 패널은 접힌 expander·Skip 잠금 · 확정 취소 버튼 · 지시서 체크는 `on_change`로 저장 후 1회 렌더 · 배치/연속성은 「배치 · 연속성」 · P1-1 MED3 당일 종가 · P1-4 `prior_snapshot=None` · 정합 요약은 외화자동RP 금액이 양수일 때만 표시 · 미체결 매수 슬롯·강제순환 건너뜀 문구는 해당할 때만 표시 · 매도 지시와 예약매수가 겹치거나 시장가 지시의 가격유형·수량이 틀린 예약이 있으면 지시서 맨 위에 0632/9453 예약 취소 체크 줄 · 순수 현금이 부족하고 자동 RP가 있으면 그다음 RP 매도 체크 줄 · 같은 날 유효 확정 뒤 재정합은 마지막 확정의 `portfolio_state_pre.json`을 prior로 쓰고, 수량 감소 트레일 체결은 확정 지시서·감시주문 소멸 근거가 있을 때만 반영 · v6.1.21 미체결·취소된 트레일 매도는 수량이 줄지 않으면 잠금을 풀고 빠진 감시를 다시 등록 · 확정 때 `pre_auto_rp_cash_krw` 저장 · 정합 요약과 지시서 상단에는 취소 필요 건수 경고를 두지 않음 · 옛 메모리 계획에 필드가 없으면 세션 계획의 `cancel_buy_reservations`를 읽음 · F5 뒤 `preserve_committed_plan`이면 세션 `execution_plan`을 재계산 계획으로 덮지 않음 · 저장된 `verify_result`가 있으면 마지막 이행 검증 표를 다시 표시 · 체크박스 키 `chk_{plan_seq}_{item_id}` · Skip은 빠진 항목만 체크 해제 · 정합/F5/Skip/확정/확정취소에 `market_asof`·`open_reservations` · `reconcile_state` 세 호출부에 `_decision_market_asof`와 `defer_hwm_raise=True` · Skip asof 전진 해제 · 예약 만료는 `_reservation_market_asof`(배치 meta와 완료 세션의 늦은 날, 달력 오늘 폴백 없음) | `test_app_v6_smoke` / `test_checklist_labels_ko` / `test_commit_cancel` / `test_liquidation_days_asof` / `test_force_circulation_guard` / `test_ticker_names` / `test_candidate_name_fill` |
 | `scripts/repair_liquidation_days.py` | OUT 분할 경과일 추정·보정 (기본 dry-run; `--apply`는 `.bak` 후 기록; 운영 미import) | `test_repair_liquidation_days` |
 | `tests/contract/test_live_btm_parity.py` | v6.0.11 라이브 패리티 + v6.1.0 T2 계약 + v6.1.1 raw Close MED3/EMA | (pytest 포함) |
 | `ui/hts_upload_gate.py` | 0621/0655 디스크 유무 · 복원 후 재업로드 vs 저장본 재실행 안내 | `test_hts_upload_gate` |
-| `adapters/ops_continuity.py` · `scripts/pack_ops_continuity.py` | 운용 연속성 pack/unpack (ledger·sessions·ops_performance·ops-mutated CSV; **uploads/audit/cache 제외**) · 「배치 · 연속성」 탭 스냅샷/복원 | `test_pack_ops_continuity` (manifest 계약 · pack→unpack 라운드트립) |
+| `adapters/ops_continuity.py` · `scripts/pack_ops_continuity.py` | 운용 연속성 pack/unpack (ledger·sessions·ops_performance·ops-mutated CSV·같은 날 재정합용 `audit/inputs`·`audit/traces`; **uploads/cache 제외**) · ZIP에 audit가 있으면 복원 시 대상 audit를 스냅샷으로 맞춤 · audit 없는 옛 ZIP도 복원 · 「배치 · 연속성」 탭 스냅샷/복원 | `test_pack_ops_continuity` (manifest 계약 · pack→unpack 라운드트립 · leftover audit 정렬 · 옛 ZIP) |
 | `run_daily_batch.py` | US+KR 배치 · 공백 백필(유효봉만) · LinAlg 격리 · state 스냅샷/레짐 · 결정 `MED3`/`EMA20`/`EMA50`은 OHLC raw Close (FMS는 Adj Close) | `test_daily_batch_offline` / `test_score_panel_resilient` / `test_snapshot_native_currency` |
 | `tests/contract/test_no_network_in_strategy.py` | `strategy/` 네트워크/UI import 금지 | (pytest 포함) |
 | `docs/OPERATOR_MANUAL.md` | 기계적 일일 운용 절차서(한글) | (문서 SSOT · 운영) |
@@ -46,19 +46,21 @@
 **Phase 3-3~3-4:** 레거시 Radar UI 제거 · FMS/정책 SSOT·KR/HK CSV 무수정 · v6.0.0 정식.
 
 **Ops continuity (pack/unpack):** 새 기능이 로컬 운용 상태(원장·세션·관심종목·유니버스 덮어쓰기 등)를
-만들면 `adapters/ops_continuity.py` 의 `CONTINUITY_MANIFEST` / `CONTINUITY_GLOBS` 에 상대 경로를
-등록하고 `tests/unit/test_pack_ops_continuity.py` 에 포함·라운드트립 단언을 추가한다.
-`state/uploads`·`audit`·`cache` 는 절대 포함하지 않는다 (공개 GitHub 안전).
+만들면 `adapters/ops_continuity.py` 의 `CONTINUITY_MANIFEST` / `CONTINUITY_GLOBS` /
+`CONTINUITY_AUDIT_DIRS` 에 상대 경로를 등록하고 `tests/unit/test_pack_ops_continuity.py` 에
+포함·라운드트립 단언을 추가한다.
+`state/uploads`·`cache` 는 절대 포함하지 않는다. 같은 날 재정합에 쓰는 `audit/inputs`·`audit/traces`는 ZIP에 넣고, 그 ZIP은 공개 GitHub에 올리지 않는다. 복원 후 HTS CSV는 다시 올린다.
 
 **Ops-state field guidance (continuity vs audit):**
-- **연속성(ZIP 포함) 대상:** 나중에 PC 이전·외부 분석(Gemini 등)에 다시 필요하지만 HTS 원본이
-  아닌 요약·원장. 예: `state/portfolio_state.json`, `state/sessions/*.json`,
-  `state/ops_performance/*.jsonl`(지시 확정·이행 검증의 lean 성과 기록), breadth/meta/snapshots,
-  ops가 덮어쓰는 유니버스/관심종목 CSV.
-- **audit 전용(ZIP 제외):** 계좌 덤프·CSV SHA 아카이브·풀 트레이스 (`audit/inputs`, `audit/traces`).
+- **연속성(ZIP 포함) 대상:** 나중에 PC 이전·스냅샷 재현·외부 분석(Gemini 등)에 다시 필요하지만
+  HTS 원본 업로드 슬롯이 아닌 요약·원장·같은 날 재정합 입력. 예: `state/portfolio_state.json`,
+  `state/sessions/*.json`, `state/ops_performance/*.jsonl`(지시 확정·이행 검증의 lean 성과 기록),
+  breadth/meta/snapshots, ops가 덮어쓰는 유니버스/관심종목 CSV, `audit/inputs/**`(확정 직전 원장·아카이브 8570/9380),
+  `audit/traces/**`(확정 지시서).
+- **ZIP 제외:** HTS 원본 CSV(`state/uploads`)와 가격 캐시(`cache`).
   새 필드가 “나중에 전략 점검에 필요”하면 `audit/`에만 두지 말고 `state/` lean 원장으로도 남긴다.
 - 스키마를 늘릴 때: append-only JSONL 선호 · PII/원본 CSV 금지 ·
-  `CONTINUITY_GLOBS`/`MANIFEST` + `test_pack_ops_continuity` 동시 갱신.
+  `CONTINUITY_GLOBS`/`MANIFEST`/`CONTINUITY_AUDIT_DIRS` + `test_pack_ops_continuity` 동시 갱신.
 
 ### UI / 시장 데이터 캐시 (v5.0.3 / v5.0.14–5.0.15 / v5.1.1–5.1.2)
 

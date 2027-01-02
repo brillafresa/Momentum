@@ -71,7 +71,7 @@ run_batch_manual.bat --skip-universe-update
 | `state/breadth_history.csv` | 브레드스 이력 (공백 백필) |
 | `cache/market_data/` | 가격 디스크 캐시 (gitignore; warm-only probe) |
 
-관심종목·유니버스 CSV는 continuity pack 대상이며, HTS 원본(`state/uploads`)·`audit/`·`cache/`는
+관심종목·유니버스 CSV와 같은 날 재정합용 `audit/inputs`·`audit/traces`는 continuity pack 대상이며, HTS 원본(`state/uploads`)·`cache/`는
 운용 ZIP에 넣지 않습니다. 상세: [`OPERATOR_MANUAL.md`](OPERATOR_MANUAL.md) §0.
 
 ## 동작 참고

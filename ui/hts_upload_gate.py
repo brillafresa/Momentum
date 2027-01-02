@@ -1,8 +1,9 @@
 """Pure helpers: when HTS 0621/0655 disk uploads exist vs continuity-restore gap.
 
 Ops continuity zip intentionally excludes ``state/uploads`` (PII). After unpack,
-ledger/sessions restore but morning CSVs do not — operators must re-upload.
-Same-PC browser refresh can re-run reconcile from saved uploads without reselect.
+ledger/sessions/audit restore but morning CSVs do not — operators must re-upload
+before re-reconcile. Restore itself shows the snapshot session. Same-PC browser
+refresh can re-run reconcile from saved uploads without reselect.
 """
 
 from __future__ import annotations

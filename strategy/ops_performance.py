@@ -1,7 +1,9 @@
 """Append-only ops performance ledger for later offline analysis (Gemini etc.).
 
 Durable under ``state/ops_performance/YYYY-MM.jsonl`` (gitignored via ``state/``).
-Packed by ops continuity — unlike ``audit/`` (PII archives excluded from handoff).
+Packed by ops continuity together with same-day audit inputs/traces
+(the handoff ZIP stays off public GitHub). HTS originals under
+``state/uploads`` remain excluded.
 
 Records are lean summaries: cash/slots, gates, instruction reasons, verify
 outcomes, and FMS/Tradeable for decision-relevant tickers only. Raw HTS CSVs

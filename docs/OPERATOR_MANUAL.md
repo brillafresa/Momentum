@@ -1,4 +1,4 @@
-# KRW Momentum Radar v6.1.21 — 일일 운용 매뉴얼
+# KRW Momentum Radar v6.1.22 — 일일 운용 매뉴얼
 
 운용자가 **매일 아침·장중·저녁에 기계적으로 따라 하기만** 하면 되도록 적은 절차서입니다.  
 알고리즘 수식·코드 설명은 넣지 않습니다.
@@ -24,7 +24,7 @@ GitHub 저장소가 **공개**이므로, 계좌·포지션이 들어 있는 파�
 | 채널 | 포함 | 제외 |
 |------|------|------|
 | **git clone / pull** | 코드·테스트·매뉴얼·`requirements.txt` (유니버스 CSV는 코드와 함께 배포되지만 **운용 중 덮어쓸 수 있음**) | `state/**`, `audit/**`, `cache/**`, HTS CSV, `ops_handoff*.zip`, `venv/` |
-| **ops handoff zip** (USB·비공개 전송) | **gitignored 런타임:** `portfolio_state.json`, `sessions/`, `ops_performance/`(성과 JSONL), `breadth_history.csv`, `latest_meta.json`, `daily_snapshots/`, `settings.json`(있으면), `symbol_names_cache.json`, `universe_last_updated.txt`(있으면). **배포되지만 운용이 덮어쓰는 파일:** `watchlist_*.csv`, `screened_universe.csv`, `korean_universe.csv` / `hongkong_universe.csv` / `korean_etf_univers.csv`(있으면) | `state/uploads/**`, `audit/**`, `cache/**` |
+| **ops handoff zip** (USB·비공개 전송) | **gitignored 런타임:** `portfolio_state.json`, `sessions/`, `ops_performance/`(성과 JSONL), `breadth_history.csv`, `latest_meta.json`, `daily_snapshots/`, `settings.json`(있으면), `symbol_names_cache.json`, `universe_last_updated.txt`(있으면). **같은 날 재정합 입력:** `audit/inputs/**`(확정 직전·이후 원장, 아카이브 8570/9380, manifest), `audit/traces/**`(확정 지시서). **배포되지만 운용이 덮어쓰는 파일:** `watchlist_*.csv`, `screened_universe.csv`, `korean_universe.csv` / `hongkong_universe.csv` / `korean_etf_univers.csv`(있으면) | `state/uploads/**`(HTS 원본 CSV), `cache/**` |
 
 매니페스트 SSOT: `adapters/ops_continuity.py` 의 `CONTINUITY_MANIFEST` (+ `CONTINUITY_GLOBS`).  
 새 기능이 로컬 운용 상태를 만들면 **여기에 경로를 등록**하고 `tests/unit/test_pack_ops_continuity.py` 계약을 갱신한다.
@@ -51,8 +51,19 @@ venv\Scripts\python.exe scripts\pack_ops_continuity.py unpack 경로\ops_handoff
 그다음 배치(`run_batch_manual.bat` 또는 콕핏 **「배치 · 연속성」** 의 강제 실행) →  
 **「오늘의 실행」** 에서 아침 HTS 1차 업로드(0621·0655 필수)로 이어가면 됩니다.
 
-**복원 직후 0621·0655 오류는 정상입니다.** 연속성 ZIP은 `state/uploads`(HTS CSV)를
-담지 않습니다. 같은 PC에서 오늘 이미 올린 뒤 브라우저만 새로고침한 경우에만
+**복원 직후 화면은 ZIP 안의 오늘 세션을 보여 줍니다.** 연속성 ZIP은 `state/uploads`(HTS CSV)를
+담지 않으므로 **복원 직후 0621·0655 오류는 정상입니다.** 다시 정합하려면
+「오늘의 실행」에서 0621·0655·0632·9453·8570·9380을 **다시 올린 뒤**
+`[정합 및 지시 분석 실행]`을 누르세요. 같은 원장·세션·audit·업로드로 재정합하면
+원본과 같은 지시가 나와야 합니다.
+
+ZIP에 audit가 있으면 복원이 대상 PC의 기존 `audit/`를 지우고 스냅샷 audit로 맞춥니다.
+대상에 남아 있던 다른 확정 기록은 재정합 결과를 바꾸지 않습니다.
+
+**audit가 없는 옛 ZIP**도 원장·세션은 복원됩니다. 그 경우 대상 PC에 남아 있는 audit를
+지우지 않으며, 같은 날 다시 정합하면 원본과 결과가 달라질 수 있습니다.
+
+같은 PC에서 오늘 이미 올린 뒤 브라우저만 새로고침한 경우에만
 파일 재선택 없이 `[정합 및 지시 분석 실행]`이 동작합니다.  
 원장(`portfolio_state.json`)이 없으면 어제 확정한 슬롯·청산 일정이 이어지지 않습니다.
 
@@ -137,10 +148,10 @@ venv\Scripts\python.exe scripts\pack_ops_continuity.py unpack 경로\ops_handoff
 3. 확정 뒤 **이행 검증 전**이고, 이 PC에 그날 `audit/inputs/<날짜>/runN/portfolio_state_pre.json`이 있으면 **`[확정 취소 (다시 검토)]`** 를 누를 수 있습니다. 원장이 확정 직전으로 돌아가고, 후보 심사가 다시 열리며, 지시서 체크는 새 라운드로 비워집니다. Skip해 둔 종목은 그대로입니다. 다시 확정하면 다음 `run` 번호가 붙습니다. 이전 확정·감사 파일은 지우지 않습니다.
 4. 취소 버튼이 잠겨 있으면 안내를 봅니다.  
    - **이행 검증을 이미 실행한 경우**: 검증 결과가 있으면 취소할 수 없습니다.  
-   - **다른 PC로 운용 ZIP을 복원한 경우**: 연속성 ZIP에는 `audit/`가 없어 확정 당시 원장 스냅샷이 없습니다. 취소할 수 없습니다.
+   - **audit가 없는 옛 운용 ZIP을 복원한 경우**: 확정 당시 원장 스냅샷(`portfolio_state_pre.json`)이 없으면 취소할 수 없습니다. v6.1.22 이후 ZIP은 audit를 포함하므로, 복원된 pre가 있고 이행 검증 전이면 취소할 수 있습니다.
 5. 확정 버튼이 안 보이면 안내를 확인합니다.  
    - **오늘 저장된 0621·0655가 있으면**: 파일 재선택 없이 **`[정합 및 지시 분석 실행]`** 만 다시 누르면 됩니다. 다만 정합을 다시 누르면 **지시서 체크가 모두 해제**되고 이번 라운드를 처음부터 처리해야 합니다. 브라우저만 새로고침한 경우에는 정합을 다시 누를 필요가 없고, 현재 라운드 체크가 유지됩니다.  
-   - **운용데이터 복원 직후이거나 업로드가 없으면**: 0621·0655를 **다시 올린 뒤** 정합을 실행하세요. (연속성 ZIP에 HTS CSV 없음)
+   - **운용데이터 복원 직후이거나 업로드가 없으면**: 0621·0655·8570·9380 등 HTS CSV를 **다시 올린 뒤** 정합을 실행하세요. (연속성 ZIP에 HTS CSV 없음. audit는 v6.1.22 ZIP에 포함)
 
 ### 2-5. 지시서 읽고 HTS에 입력
 
@@ -234,7 +245,7 @@ venv\Scripts\python.exe scripts\pack_ops_continuity.py unpack 경로\ops_handoff
 자동으로 한 줄씩 쌓입니다 (현금·슬롯·게이트·지시 사유·FMS 요약·검증 결과). 확정 취소는 원래 확정 줄을 지우지 않고 `commit_cancel` 한 줄을 더합니다.  
 콕핏 탭 **「배치 · 연속성」** → **운용 성과 분석 다운로드**에서 기간을 고르면
 해당 JSONL을 ZIP으로 받을 수 있습니다 (데이터 없는 달은 건너뜀).  
-continuity ZIP(`ops_handoff_*.zip`)에도 포함됩니다. HTS 원본 CSV·`audit/`는 포함되지 않습니다.
+continuity ZIP(`ops_handoff_*.zip`)에도 포함됩니다. HTS 원본 CSV는 포함되지 않습니다. 같은 날 재정합용 `audit/inputs`·`audit/traces`는 포함됩니다.
 
 ---
 

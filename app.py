@@ -1,4 +1,4 @@
-# KRW Momentum Radar - v6.1.21
+# KRW Momentum Radar - v6.1.22
 """v6 execution cockpit — 4-tab Streamlit UI (upload · portfolio · audit · batch/continuity)."""
 
 from __future__ import annotations
@@ -116,7 +116,7 @@ NAME_MAP_PATH = ROOT / "korean_universe.csv"
 SYMBOL_NAMES_CACHE_PATH = ROOT / "symbol_names_cache.json"
 SCREENED_UNIVERSE_PATH = ROOT / "screened_universe.csv"
 
-st.set_page_config(page_title="KRW Momentum Radar v6.1.21", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="KRW Momentum Radar v6.1.22", page_icon="⚡", layout="wide")
 # Tighten Streamlit chrome — default block-container top padding leaves a large blank above the title.
 st.markdown(
     """
@@ -151,7 +151,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("⚡ KRW Momentum Radar v6.1.21")
+st.title("⚡ KRW Momentum Radar v6.1.22")
 
 
 def _on_detail_nav(sym: str, idx: int) -> None:
@@ -2513,9 +2513,11 @@ with tab4:
 
     st.subheader("운용 연속성 (핸드오프)")
     st.caption(
-        "원장·세션·관심종목 등을 ZIP으로 옮겨 PC를 이어갑니다. "
-        "**HTS 원본 CSV(`state/uploads`)·audit·cache는 포함되지 않습니다.** "
-        "복원 후에는 「오늘의 실행」에서 0621·0655를 다시 올려 정합하세요."
+        "원장·세션·관심종목·같은 날 재정합에 쓰는 audit 입력을 ZIP으로 옮겨 PC를 이어갑니다. "
+        "**HTS 원본 CSV(`state/uploads`)·cache는 포함되지 않습니다.** "
+        "복원 직후 화면은 스냅샷 세션을 보여 줍니다. "
+        "다시 정합하려면 「오늘의 실행」에서 0621·0655·8570·9380 등을 다시 올리세요. "
+        "audit가 없는 옛 ZIP도 복원되지만, 같은 날 재정합 결과는 원본과 달라질 수 있습니다."
     )
     b_pack, b_up, b_go = st.columns([1.4, 2.2, 1.4])
     with b_pack:
@@ -2543,7 +2545,7 @@ with tab4:
             "복원 ZIP",
             type=["zip"],
             key="ops_handoff_upload",
-            help="USB·비공개로 받은 ops_handoff_*.zip (uploads/audit 제외)",
+            help="USB·비공개로 받은 ops_handoff_*.zip (HTS uploads 제외; audit 입력은 포함)",
         )
         ops_confirm = st.checkbox("덮어쓰기 확인", key="ops_unpack_confirm")
     with b_go:

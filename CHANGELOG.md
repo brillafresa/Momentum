@@ -5,6 +5,20 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.1.22] - 2027-01-02
+
+### 수정
+
+- **핸드오프 재현**: 운용 연속성 ZIP이 `audit/inputs/**`와 `audit/traces/**`를 포함한다. 같은 날 재정합은 오늘 유효한 확정의 `portfolio_state_pre.json`, 확정 트레이스, 아카이브된 8570/9380을 읽는다. 복원 시 ZIP에 audit 멤버가 있으면 대상 `audit/`를 지우고 스냅샷 audit를 쓴다. 대상 PC에 남아 있던 다른 audit는 재정합 결과를 바꾸지 않는다. HTS 원본 CSV(`state/uploads`)와 `cache/`는 계속 제외하며, 복원 뒤 0621·0655·8570·9380 등은 다시 올린다. 복원 직후 화면은 스냅샷 세션을 보여 준다. audit가 없는 옛 ZIP도 복원되고, 그 경우 대상 audit를 유지하되 같은 날 재정합은 원본과 달라질 수 있다.
+
+### 테스트
+
+- `test_pack_ops_continuity`: 팩에 확정 직전 원장·아카이브 감시·트레이스가 들어감 · 언팩 후 대상 leftover audit가 같은 날 prior를 바꾸지 않음 · audit 없는 옛 ZIP도 복원됨 · uploads는 계속 제외.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py` · DEPLOYMENT를 v6.1.22에 맞춤. 운용 매뉴얼에 복원 후 HTS 재업로드와, audit 없는 옛 ZIP에서는 재현이 달라질 수 있음을 적음.
+
 ## [6.1.21] - 2027-01-01
 
 ### 수정

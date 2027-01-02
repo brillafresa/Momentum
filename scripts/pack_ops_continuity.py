@@ -5,7 +5,8 @@
   python scripts/pack_ops_continuity.py unpack ops_handoff_YYYY-MM-DD.zip
 
 See adapters/ops_continuity.py for the continuity manifest (register new ops paths there).
-Never commit the resulting zip; never pack state/uploads or audit/.
+Never commit the resulting zip. Pack audit/inputs and audit/traces for same-day
+reconcile reproduction; never pack state/uploads or cache.
 """
 
 from __future__ import annotations
@@ -26,7 +27,9 @@ from adapters.ops_continuity import (  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="Pack/unpack Momentum ops continuity (no uploads/audit)")
+    p = argparse.ArgumentParser(
+        description="Pack/unpack Momentum ops continuity (no HTS uploads/cache)"
+    )
     sub = p.add_subparsers(dest="cmd", required=True)
 
     pp = sub.add_parser("pack", help="Create ops_handoff_YYYY-MM-DD.zip")
@@ -71,7 +74,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "unpack":
         if not args.yes:
-            print("This OVERWRITES local ops state (ledger, sessions, watchlists, universes…).")
+            print(
+                "This OVERWRITES local ops state (ledger, sessions, watchlists, "
+                "universes, and audit inputs/traces when the ZIP contains them)."
+            )
             ans = input("Type YES to continue: ").strip()
             if ans != "YES":
                 print("aborted")
@@ -84,6 +90,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"unpacked {len(result.files)} files into {result.root}")
         for n in result.files:
             print(f"  <- {n}")
+        print(
+            "HTS CSVs are not in the ZIP. Re-upload 0621/0655/8570/9380 "
+            "(and reservation files if needed) before re-running reconcile."
+        )
+        if not any(n.startswith("audit/") for n in result.files):
+            print(
+                "This ZIP has no audit inputs. Restore succeeded, but same-day "
+                "re-reconcile may differ from the original snapshot."
+            )
         return 0
 
     return 2

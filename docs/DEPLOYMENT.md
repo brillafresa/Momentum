@@ -29,7 +29,7 @@ GitHub `brillafresa/Momentum` 은 **공개 저장소**입니다.
 1. 코드: `git pull` (또는 신규 `git clone`)
 2. 원장·관심종목·유니버스 스냅샷: 실전 종료 후  
    - 콕핏 탭 **「배치 · 연속성」** 의 **`[운용데이터 스냅샷]`** / **`[운용데이터 복원]`**
-     (복원 후 HTS 0621·0655는 「오늘의 실행」에서 다시 업로드 — ZIP에 uploads 미포함), 또는  
+     (복원 후 HTS 0621·0655·8570·9380은 「오늘의 실행」에서 다시 업로드 — ZIP에 uploads 미포함. audit 입력은 포함), 또는  
 
    - `venv\Scripts\python.exe scripts\pack_ops_continuity.py pack`  
    → `ops_handoff_YYYY-MM-DD.zip` 을 USB·비공개 채널로 운영 PC에 복사  
@@ -38,8 +38,9 @@ GitHub `brillafresa/Momentum` 은 **공개 저장소**입니다.
 
 매니페스트 SSOT: `adapters/ops_continuity.py` (`CONTINUITY_MANIFEST` + `CONTINUITY_GLOBS`).  
 gitignored 런타임(`portfolio_state`·`sessions`·`ops_performance` JSONL·snapshots 등) +
-**운용이 덮어쓰는 배포 CSV**(watchlist / screened / KR·HK 유니버스)를 포함한다.  
-`state/uploads`·`audit`·`cache`는 절대 포함하지 않는다.
+**운용이 덮어쓰는 배포 CSV**(watchlist / screened / KR·HK 유니버스) +
+같은 날 재정합용 `audit/inputs`·`audit/traces`를 포함한다.  
+`state/uploads`·`cache`는 절대 포함하지 않는다. ZIP에 audit가 있으면 복원이 대상 PC의 `audit/`를 스냅샷으로 맞춘다. audit 없는 옛 ZIP도 복원되지만 같은 날 재정합은 원본과 달라질 수 있다.
 새 운용 상태 필드는 manifest/globs에 등록하고 `test_pack_ops_continuity`를 갱신한다
 (가이던스: `HARNESS_RULES.md` Ops-state field guidance).
 

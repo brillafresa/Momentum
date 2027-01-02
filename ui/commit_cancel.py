@@ -30,7 +30,7 @@ MSG_CANCEL_BLOCKED_VERIFY = (
 )
 MSG_CANCEL_BLOCKED_MISSING_PRE = (
     "확정 당시 원장 스냅샷이 없어 취소할 수 없습니다. "
-    "운용데이터 복원 뒤처럼 audit 파일이 없는 PC에서는 취소할 수 없습니다."
+    "audit가 없는 옛 운용 ZIP을 복원한 PC처럼 확정 당시 원장 스냅샷이 없으면 취소할 수 없습니다."
 )
 MSG_CANCEL_BLOCKED_NOT_COMMITTED = "확정된 지시서가 없어 취소할 수 없습니다."
 MSG_CANCEL_BLOCKED_NO_RUN = "확정 run 번호가 없어 취소할 수 없습니다."
