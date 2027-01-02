@@ -1,7 +1,7 @@
 # TODO — Harness Engineering & Refactor Roadmap
 
 > 세션 시작 시 `HARNESS_RULES.md` 다음으로 본 파일을 읽어 **직전 완료점 / 다음 액션**을 파악한다.  
-> 최종 갱신: **2027-01-02** (KST) · 제품 버전 **v6.1.22**
+> 최종 갱신: **2027-01-02** (KST) · 제품 버전 **v6.1.23**
 
 상태 범례: `[x]` 완료 · `[ ]` 미착수 · `[~]` 진행 중
 
@@ -9,12 +9,18 @@
 
 ## 완료됨
 
+### 2027-01-02 — v6.1.23 휴장일 트레일 재발화 방지
+
+- [x] 스냅샷 `Bar_Date` · 휴장 AsOf 전진만으로는 이미 평가한 완료 봉을 다시 발화하지 않음 · 새 봉 스톱 이탈은 발화 유지
+- [x] pytest 720 passed / 1 skipped · `check_momentum_sync --strict-fms` IN SYNC · `harness.run_fms_snapshot` 순위 TREND_UP > MILD_UP > FLAT > CRASHY
+- [x] SemVer patch v6.1.23 · 라이브 원장/오늘 세션/이름 캐시 미기록 · 안랩 수정은 커밋하지 않음
+
 ### 2027-01-02 — v6.1.22 핸드오프 재현
 
 - [x] 연속성 ZIP에 같은 날 재정합 입력(`audit/inputs`·`audit/traces`) 포함 · 복원 시 대상 audit를 스냅샷으로 맞춤 · HTS uploads 재업로드 유지
 - [x] audit 없는 옛 ZIP 복원 유지 · leftover audit가 재정합 prior를 바꾸지 않음
 - [x] pytest 718 passed / 1 skipped · `check_momentum_sync --strict-fms` IN SYNC · `harness.run_fms_snapshot` 순위 TREND_UP > MILD_UP > FLAT > CRASHY
-- [x] SemVer patch v6.1.22 · 라이브 원장/오늘 세션/이름 캐시 미기록 · 커밋·푸시 없음
+- [x] SemVer patch v6.1.22 · 라이브 원장/오늘 세션/이름 캐시 미기록 · 커밋 `e9ecd41` 푸시·풀 완료
 
 ### 2027-01-01 — v6.1.21 미체결 트레일 잠금 해제
 

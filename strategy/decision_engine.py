@@ -4,8 +4,8 @@ Operates on ``PortfolioState`` + batch snapshot DataFrame. Never writes files.
 Today's Low is checked only against the prior-session armed flag and HWM.
 After that check, MED3 arming and T2 rearm update state for the next session.
 After a confirmed trail, ``prev_hwm`` stores that day's fire HWM and rearm
-requires a strict MED3 breakout. A session already stored in ``last_trail_asof``
-is not re-evaluated.
+requires a strict MED3 breakout. A completed bar already stored in ``last_trail_asof``
+is not re-evaluated, even when a holiday advances market ``AsOf_Date``.
 Open BUY reservations occupy IN slots. Force circulation runs at most once per
 decision as-of unless a KR or US market as-of strictly advances.
 When a SELL is issued against a live BUY reservation, the ticker is recorded in
@@ -40,6 +40,7 @@ from strategy.trailing import (
     apply_confirmed_trail_fill,
     effective_post_entry_med3,
     refresh_trail_for_next_session,
+    snapshot_bar_asof,
     snapshot_row_asof,
     trail_pre_session_armed,
     trail_session_already_evaluated,
@@ -507,8 +508,11 @@ def run_daily_decision(
         # Prior-session armed means the ledger trailing_armed flag.
         # Today's MED3 arming / T2 rearm / HWM tracking wait until after this check.
         row_asof = snapshot_row_asof(row, pos, market_asof)
-        if trail_session_already_evaluated(pos, row_asof):
-            # Same completed session already committed: keep armed/HWM as-is.
+        bar_asof = snapshot_bar_asof(row)
+        trail_asof = bar_asof or row_asof
+        if trail_session_already_evaluated(pos, row_asof, bar_asof=bar_asof):
+            # Same completed bar already committed: keep armed/HWM as-is.
+            # Holiday AsOf advance with an unchanged Bar_Date is not a new bar.
             continue
         new_unarmed_no_close = (
             pos.post_entry_closes is not None
@@ -521,7 +525,7 @@ def run_daily_decision(
                 pos,
                 med3,
                 close=close,
-                row_asof=row_asof,
+                row_asof=trail_asof,
             )
         act_pct = float(rules.trail_activation_pct)
         drop_pct = float(rules.trail_drop_pct)
@@ -567,8 +571,8 @@ def run_daily_decision(
                 refresh_trail_for_next_session(
                     pos, med3=eff_med3, avg=avg, act_pct=act_pct
                 )
-        if ticker in next_state.positions and row_asof:
-            pos.last_trail_asof = row_asof
+        if ticker in next_state.positions and trail_asof:
+            pos.last_trail_asof = trail_asof
 
     # ----- Step 2: trend exit + IN buy sizing -----
     buy_capital_needed = 0.0

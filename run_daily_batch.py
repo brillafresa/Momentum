@@ -177,6 +177,24 @@ def _ohlc_field(ohlc: Optional[pd.DataFrame], symbol: str, field: str) -> pd.Ser
     return pd.Series(dtype=float)
 
 
+def _symbol_bar_date(
+    ohlc: Optional[pd.DataFrame],
+    native_panel: Optional[pd.DataFrame],
+    symbol: str,
+) -> Optional[date]:
+    """Last real completed bar date for ``symbol`` after session truncation."""
+    series = _decision_close_series(ohlc, native_panel, symbol)
+    if series is None or series.empty:
+        return None
+    last = series.dropna()
+    if last.empty:
+        return None
+    ts = pd.Timestamp(last.index[-1])
+    if pd.isna(ts):
+        return None
+    return ts.date()
+
+
 def _decision_close_series(
     ohlc: Optional[pd.DataFrame],
     native_panel: Optional[pd.DataFrame],
@@ -215,7 +233,9 @@ def build_snapshot_frame(
     the KRW/FX path. When OHLC Close is missing, decision MED3/EMA fall back
     to ``prices_native`` (Adj Close) for scale only; snapshot ``Close`` stays
     NaN. When ``prices_native`` is omitted, the KRW panel is reused
-    (KR-only callers).
+    (KR-only callers). ``AsOf_Date`` stays the market completed-session date.
+    ``Bar_Date`` is the last real bar on that series, so a holiday can advance
+    ``AsOf_Date`` without pretending a new trail bar printed.
     """
     rows = []
     native_panel = prices_native if prices_native is not None else prices_krw
@@ -278,6 +298,7 @@ def build_snapshot_frame(
                 "FX_to_KRW": fx,
                 "Close_KRW": close_krw if np.isfinite(close_krw) else close_native * fx,
                 "AsOf_Date": asof_by_symbol.get(sym),
+                "Bar_Date": _symbol_bar_date(ohlc, native_panel, sym),
             }
         )
     return pd.DataFrame(rows).set_index("Symbol", drop=False)

@@ -889,6 +889,93 @@ def test_same_day_redecide_skips_committed_trail_session():
     assert held.last_trail_asof == "2026-12-30"
 
 
+def test_holiday_asof_advance_does_not_refire_same_completed_bar():
+    """Holiday AsOf can move while Bar_Date stays on the already judged bar."""
+    prior = PortfolioState(
+        positions={
+            "053800.KQ": PositionState(
+                ticker="053800.KQ",
+                name="안랩",
+                market="KR",
+                slot_status=SlotStatus.IN.value,
+                shares=2,
+                avg_price=148621.0,
+                cost_basis_krw=297242.0,
+                highest_3d_median=383000.0,
+                trailing_armed=True,
+                trailing_sold=True,
+                trailing_disarmed=False,
+                prev_hwm=383000.0,
+                last_trail_asof="2026-12-31",
+            )
+        }
+    )
+    snap = _snap(
+        {
+            "053800.KQ": _row(
+                Close=383000.0,
+                Low=354500.0,
+                MED3=383000.0,
+                Close_KRW=383000.0,
+                AsOf_Date="2027-01-01",
+                Bar_Date="2026-12-30",
+            )
+        }
+    )
+    res = _decide(
+        prior, snap, "2027-01-02", market_asof={"KR": "2027-01-01", "US": "2027-01-01"}
+    )
+    sells = [i for i in res.intents if i.ticker == "053800.KQ" and i.note == "trailing_stop"]
+    assert sells == []
+    assert res.reason_by_ticker.get("053800.KQ") != ReasonCode.EXIT_MISSED_TRAILING.value
+    held = res.next_state.positions["053800.KQ"]
+    assert held.shares == 2
+    assert held.trailing_armed is True
+    assert held.highest_3d_median == 383000.0
+    assert held.last_trail_asof == "2026-12-31"
+
+
+def test_new_completed_bar_still_fires_when_low_breaks_prior_stop():
+    """A later real bar that breaks the prior stop must still fire."""
+    prior = PortfolioState(
+        positions={
+            "053800.KQ": PositionState(
+                ticker="053800.KQ",
+                name="안랩",
+                market="KR",
+                slot_status=SlotStatus.IN.value,
+                shares=2,
+                avg_price=148621.0,
+                cost_basis_krw=297242.0,
+                highest_3d_median=383000.0,
+                trailing_armed=True,
+                trailing_sold=True,
+                trailing_disarmed=False,
+                prev_hwm=383000.0,
+                last_trail_asof="2026-12-30",
+            )
+        }
+    )
+    snap = _snap(
+        {
+            "053800.KQ": _row(
+                Close=370000.0,
+                Low=354500.0,
+                MED3=378000.0,
+                Close_KRW=370000.0,
+                AsOf_Date="2027-01-04",
+                Bar_Date="2027-01-04",
+            )
+        }
+    )
+    res = _decide(
+        prior, snap, "2027-01-05", market_asof={"KR": "2027-01-04", "US": "2027-01-04"}
+    )
+    sells = [i for i in res.intents if i.ticker == "053800.KQ" and i.note == "trailing_stop"]
+    assert sells and sells[0].qty == 1
+    assert res.reason_by_ticker.get("053800.KQ") == ReasonCode.EXIT_MISSED_TRAILING.value
+
+
 def test_missing_row_asof_does_not_skip_first_trail_evaluation():
     """A blank session date must still run the Low/HWM check."""
     state = PortfolioState(

@@ -5,6 +5,21 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.0.0/)를 따르며,
 이 프로젝트는 [Semantic Versioning](https://semver.org/lang/ko/)을 준수합니다.
 
+## [6.1.23] - 2027-01-02
+
+### 수정
+
+- **휴장일 트레일 재발화 방지**: 일일 스냅샷에 종목별 실제 완료 봉 날짜 `Bar_Date`를 기록한다. 트레일 재평가 스킵은 `Bar_Date`를 우선하고, 없으면 기존처럼 `AsOf_Date`를 쓴다. 휴장으로 시장 AsOf만 전진하고 봉이 그대로이면 이미 평가한 Low·HWM으로 `EXIT_MISSED_TRAILING`을 다시 내지 않는다. 옛 원장이 시장 AsOf를 `last_trail_asof`에 갖고 있어도, 그 값이 현재 `Bar_Date` 이상이면 같은 봉으로 보고 건너뛴다. 새 거래일 봉에서 사전 무장·사전 HWM 스톱을 깨면 발화한다. v6.1.16 사전 HWM 검사, v6.1.19 같은 날 스킵, `row_asof` 결측 시 비스킵은 유지한다.
+
+### 테스트
+
+- `test_t2_trailing_rearm`: 휴장 AsOf 전진 + 동일 `Bar_Date`는 안랩형 재발화 없음 · 새 봉이 스톱을 깨면 발화 · 기존 같은 날 스킵·결측 asof 유지.
+- `test_snapshot_native_currency`: 스냅샷 `Bar_Date`가 마지막 완료 봉과 같음.
+
+### 문서
+
+- README · OPERATOR_MANUAL · HARNESS_RULES · `.cursorrules` · TODO · `app.py`를 v6.1.23에 맞춤. 수정 반영을 위해 배치를 다시 돌려 `Bar_Date`가 있는 스냅샷을 만들어야 한다고 적음.
+
 ## [6.1.22] - 2027-01-02
 
 ### 수정

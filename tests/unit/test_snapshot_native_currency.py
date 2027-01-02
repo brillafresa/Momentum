@@ -90,6 +90,7 @@ def test_us_snapshot_med3_ema_native_usd_not_krw():
 
     assert float(row["Close"]) == pytest.approx(CLOSE)
     assert float(row["Low"]) == pytest.approx(LOW)
+    assert str(row["Bar_Date"])[:10] == str(native.dropna().index[-1].date())
     assert float(row["FX_to_KRW"]) == pytest.approx(FX)
     assert float(row["Close_KRW"]) == pytest.approx(CLOSE_KRW)
     assert float(row["FMS"]) == 8.0

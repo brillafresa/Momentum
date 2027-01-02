@@ -67,7 +67,7 @@ run_batch_manual.bat --skip-universe-update
 | 경로 | 내용 |
 |------|------|
 | `state/latest_meta.json` | 배치 완료 메타 (기준일 · `run_at_kst`) |
-| `state/daily_snapshots/` | 일일 스코어 패널 스냅샷 |
+| `state/daily_snapshots/` | 일일 스코어 패널 스냅샷 (`AsOf_Date`는 시장 완료일, `Bar_Date`는 실제 완료 봉) |
 | `state/breadth_history.csv` | 브레드스 이력 (공백 백필) |
 | `cache/market_data/` | 가격 디스크 캐시 (gitignore; warm-only probe) |
 

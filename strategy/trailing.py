@@ -251,16 +251,37 @@ def refresh_trail_after_hold(
     pos.trailing_armed = _med3_armed(med3, avg, act_pct)
 
 
-def trail_session_already_evaluated(pos: PositionState, row_asof: Any) -> bool:
-    """True when this completed session was already committed on the ledger.
+def trail_session_already_evaluated(
+    pos: PositionState,
+    row_asof: Any,
+    *,
+    bar_asof: Any = None,
+) -> bool:
+    """True when this completed bar was already committed on the ledger.
 
-    A missing ``row_asof`` never skips: that would hide a real first evaluation.
+    ``bar_asof`` is the snapshot ``Bar_Date`` (last real completed bar). A
+    holiday can advance market ``AsOf_Date`` while the bar stays put; that
+    must not re-fire. Legacy ledgers that stored the market as-of still skip
+    when ``last_trail_asof`` is on or after that unchanged bar.
+
+    A missing evaluation date never skips: that would hide a real first
+    evaluation.
     """
-    day = _session_date(row_asof)
-    if not day:
+    bar = _session_date(bar_asof)
+    market = _session_date(row_asof)
+    identity = bar or market
+    if not identity:
         return False
     last = _session_date(pos.last_trail_asof)
-    return bool(last) and last == day
+    if not last:
+        return False
+    if last == identity:
+        return True
+    if market and last == market:
+        return True
+    if bar and last >= bar:
+        return True
+    return False
 
 
 def trail_pre_session_armed(pos: PositionState) -> bool:
@@ -319,6 +340,13 @@ def snapshot_row_asof(
     if mkt not in {"KR", "US"}:
         mkt = "KR" if str(pos.ticker).upper().endswith((".KS", ".KQ")) else "US"
     return _session_date(market_asof.get(mkt))
+
+
+def snapshot_bar_asof(row: Any) -> str:
+    """Last real completed bar date on a snapshot row; empty when ``Bar_Date`` is absent."""
+    if row is None:
+        return ""
+    return _session_date(row.get("Bar_Date"))
 
 
 def record_post_entry_close(pos: PositionState, close: Any, row_asof: Any) -> bool:
